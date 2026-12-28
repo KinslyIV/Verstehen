@@ -130,11 +130,17 @@ export function fileSelection(
 	return { text, page, range };
 }
 
+export const SIDE_CHAT_LATER = 'Side chat starts after the first lesson step';
+
 export const quoteTooLong = (text: string) => text.length > MAX_REFERENCE_QUOTE_CHARS;
 
-/** The Side chat quote: the passage under a `[name · p. N]` source line, within the quote limit. */
+/** `[name · p. N]`: where a Side chat quote or picture comes from. */
+export const sideSource = (name: string, page: number | null) =>
+	`[${name}${page ? ` · p. ${page}` : ''}]`;
+
+/** The Side chat quote: the passage under its source line, within the quote limit. */
 export function sideQuote(name: string, page: number | null, text: string): string {
-	const header = `[${name}${page ? ` · p. ${page}` : ''}]\n`;
+	const header = `${sideSource(name, page)}\n`;
 	return header + text.slice(0, Math.max(0, MAX_REFERENCE_QUOTE_CHARS - header.length));
 }
 

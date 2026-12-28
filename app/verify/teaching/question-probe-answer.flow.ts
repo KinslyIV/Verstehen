@@ -39,6 +39,26 @@ test('question-probe-answer', async ({ page, request }) => {
 		path: test.info().outputPath('dock-image.png'),
 		animations: 'disabled'
 	});
+
+	// Leaving the lesson and reopening the app both keep the whole unsent answer.
+	const lessonUrl = page.url();
+	const expectKeptAnswer = async () => {
+		await expect(dock.getByRole('radio', { name: optionName('Zero') })).toBeChecked();
+		await expect(dock.getByTestId('confidence-value')).toHaveText('70%');
+		await expect(thinking).toHaveText('The height does not change.');
+		await expect(dock.getByTestId('composer-image')).toHaveAttribute('data-status', 'ready');
+	};
+	await page.getByRole('link', { name: 'New session' }).click();
+	await expect(page).toHaveURL(/\/session\/new/);
+	await row.click();
+	await expect(page).toHaveURL(lessonUrl);
+	await expectKeptAnswer();
+	await page.reload();
+	await expectKeptAnswer();
+	await page.screenshot({
+		path: test.info().outputPath('answer-after-reload.png'),
+		animations: 'disabled'
+	});
 	await dock.getByRole('button', { name: 'Submit answer' }).click();
 	const card = page.getByTestId('answered-card');
 	await expect(card.getByText('correct', { exact: true })).toBeVisible();

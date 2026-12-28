@@ -47,6 +47,10 @@ test('code-session-files', async ({
 	const panes = page.locator('[data-terminal-pane]');
 	await expect(panes).toHaveCount(1);
 	await expectPrompt(panes.first(), 'workspace');
+	await panes.first().click();
+	await page.keyboard.type("printf 'kept-%s\\n' output");
+	await page.keyboard.press('Enter');
+	await expect(panes.first()).toContainText('kept-output');
 	await expect(page.getByRole('button', { name: 'Toggle right panel' })).toHaveAttribute(
 		'aria-expanded',
 		'false'
@@ -116,7 +120,7 @@ test('code-session-files', async ({
 	});
 
 	await page.reload();
-	await expectPrompt(panes.first(), /workspace|\/tmp\/versteh/);
+	await expectPrompt(panes.first(), 'kept-output');
 	await expect(page.getByTestId('files-panel')).toBeVisible();
 	await expect(page.getByTestId('file-tabs').getByRole('tab')).toHaveText([
 		'notes.md',

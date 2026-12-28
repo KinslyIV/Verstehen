@@ -37,7 +37,7 @@ types stay behind the client.
 | Sessions | `GET POST /api/sessions` (`POST` takes `kind`: `teach`, `practice`, or `chat`, and optional `folder_id` (400 when the folder is gone); list items carry `kind`, `pending_question`, `pending_problem`); `GET PATCH DELETE /api/sessions/{id}`; `GET …/item` (one list row, built as the list builds it; `null` once the session is gone), `GET …/coverage` (the snapshot's coverage alone), and `GET …/stats` (context, cache hit rate, per-turn usage, plan labels); `POST …/input`, `…/steer`, `…/dismiss`, `…/abort`; `POST …/rewind/preview` (`unextracted_count`) and `…/rewind` (optional `extract_before_revert`, default false, 409 `rewind_stale` with a fresh preview on changed history or 409 `extraction_failed` without deletion); `GET …/stream` (SSE); `PUT …/artifact-views/{entry_id}`; `POST …/settings-proposals/{tool_call_id}/apply` (`{item_ids}`) and `…/dismiss` (chat sessions; both reply `{tool_call_id, items}`) |
 | Stations | `GET /api/stations` (lessons with a plan, newest first: `{session_id, title}`); `GET /api/stations/{session_id}` (the plan's stations in order with status, ideas with practice counts, problems, last practice and `resume_session_id`; the ideas no station took; every attempt on a shown idea, newest first; and the lesson's `folder_id`; 404 for a missing session, a non-teaching one, or one without a plan). Everything is derived on read ([teaching](teaching.md#station-practice)) |
 | Events | `GET /api/events` (SSE) |
-| Jobs | `GET /api/jobs?session=…` (also runs the recovery sweep); `POST /api/jobs/{id}/abort` |
+| Jobs | `GET /api/jobs?session=…` (also runs the local-owner recovery sweep); `POST /api/jobs/{id}/abort?session=…` for one lesson link |
 | Side chat | `GET POST /api/sessions/{id}/side-chats`; `GET …/side-chats/{thread}/stream` (SSE); `POST …/side-chats/{thread}/stop` |
 | Graph | `GET /api/graph`; `GET /api/graph/titles`; `DELETE /api/graph/nodes/{id}`; `GET POST DELETE /api/graph/sources` (organization actions include `set-folder-instructions`: `{id, instructions}`, at most 10,000 characters, blank clears); `PUT /api/graph/positions`; `GET PUT /api/graph/render-settings`; `GET /api/graph/costs`; `GET /api/graph/status`; `POST /api/graph/coverage/extract`; `POST /api/graph/extractions/{source}/abort`; `POST /api/graph/import` |
 | Settings and models | `GET PUT PATCH /api/settings` (PATCH writes supplied fields); `GET /api/models` (saved catalog); `POST /api/models/refresh` (`?force=true` drops cached lists; 204); `POST /api/settings/default-model`; `PUT /api/settings/models/{slot}` changes one slot |
@@ -50,6 +50,8 @@ types stay behind the client.
 | Plugins | `GET /api/plugins`; `POST /api/plugins/refresh`; `PUT /api/plugins/{id}/enabled`; `POST /api/plugins/{id}/call/{name}` (JSON in and out); `GET /api/plugins/{id}/files/{path}` (the manifest's `main`, `styles`, and `assets/`). The list reports `error` for a plugins-level problem (an unreadable state file or folder). Plugins load only in the desktop app, or in browser-only mode with `VERSTEHEN_PLUGINS=1`; otherwise the list is empty ([plugins](plugins.md)). |
 | Code and terminals | `POST /api/code/sessions`; `GET /api/code/sessions/{id}` (folder, layout, running terminals); `PUT …/layout` (saves the layout and reconciles its terminals); `POST …/restore` (reconciles the saved layout, restarting exited panes); `GET /api/code/recent-folders`; `POST /api/code/pick-folder`; `GET /api/terminal/agents`; `GET /api/terminal/fonts`; `GET /api/terminal/font-file`; WebSocket `GET /api/terminals/{id}/ws` (desktop mode, or verification mode with `VERSTEHEN_VERIFY_TOKEN`; `404` elsewhere; cookie required; `Origin` must match; see [terminal](terminal.md)) |
 | Session files | `POST /api/files/pick-folder`; `POST /api/files/pick-files`; `GET /api/files/sessions/{id}` (attachments and viewer state); `POST DELETE /api/files/sessions/{id}/attachments`; `GET …/tree?root=&rel=` (one level); `GET …/content?path=` (an attached file, size-capped, `nosniff`); `PUT …/state` (viewer state, at most 64 KiB); `GET /api/files/folders/{id}` (a sidebar folder's attachments), `POST DELETE /api/files/folders/{id}/attachments` (same validation and 64 limit; `404` for an unknown folder); `GET /api/files/sessions/{id}` also lists `inherited` roots (attachment fields plus `folder_id`, `folder_name`); `POST /api/files/pasted-image` (`{path}`: the bytes of a PNG, JPEG, GIF, WebP, or BMP file at an absolute laptop path the learner pasted, at most 25 MB, protected locations refused). Desktop mode or verification mode only; `404` elsewhere, `403` without the cookie, `400` for Code sessions. `POST /api/sessions` also takes `attached_paths` |
+| Mapped folders | `GET /api/file-mappings` lists applicable mappings. `GET …/browse?path=`, `POST /api/file-mappings` and `DELETE …/{id}` require a trusted laptop window or its server management credential. |
+| Job restart | `POST /api/jobs/{id}/restart?session=` checks the current remote attempt and accepts an optional path or file upload. `POST …/source-search?session=` requires confirmation and only returns candidates. |
 | Antigravity | `POST /api/antigravity/mcp`: stateless streamable-HTTP MCP that `agy` calls with a turn's bearer token, live before `session/new` discovery (401 otherwise; other methods 405). Available in all launch modes before the Code gate; see [session](session.md) |
 | Other | `GET /api/images/{sha256}.{ext}`; `GET /api/health` |
 
@@ -81,6 +83,11 @@ A cancelled server switch restarts the sync loops for the pairing that survived 
 In server mode under systemd, `GET /api/health` includes `X-Verstehen-Invocation` and
 `X-Verstehen-Schema` headers so the provisioner can verify the responding deployment.
 
+The browser's `GET /api/events` response includes `X-Verstehen-Focus-Client`.
+`POST /api/sessions/focus` sets or clears that connection's focused lesson and carries an
+increasing sequence to resolve overlapping requests. The server clears the registration when
+the event stream ends.
+
 ## Access
 
 - **Desktop mode** (the Qt shell starts the server with its token; there is no environment
@@ -94,6 +101,8 @@ In server mode under systemd, `GET /api/health` includes `X-Verstehen-Invocation
   (never under `/api`), and every response carries the app's CSP (`DESKTOP_CSP` in `app.py`:
   `'self'`, plus `'unsafe-inline'` and `https:` so demos' inline scripts and CDN libraries run,
   `data:` and `blob:` images, and `data:` fonts).
+  The desktop allows frame sources on its own origin and `http://127.0.0.2:*` for plugin views.
+  Other ports on the app's `127.0.0.1` host would receive its cookie and remain blocked for frames.
 - **Server mode** (`VERSTEHEN_SERVER=1` or `--server`, default `127.0.0.1:8420`): every `/api`
   request except `/api/health` and `/api/auth/pair` carries a per-device token in
   `Authorization: Bearer <token>` or `x-verstehen-token`, verified against SHA-256 hashes in

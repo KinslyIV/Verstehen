@@ -28,6 +28,7 @@ from verstehen.terminal import (
 from verstehen.terminal.pty_process import (
     MAX_TERMINAL_DIMENSION,
     MIN_TERMINAL_DIMENSION,
+    SizedOutput,
 )
 
 
@@ -684,3 +685,65 @@ def test_terminal_remembers_its_pane_id_and_lists_per_session(tmp_path: Path):
             await service.close_all()
 
     assert asyncio.run(scenario()) == [("pane-a", "session-1")]
+
+
+class _ScriptedBackend:
+    """A PTY whose output the test writes itself."""
+
+    pid = 0
+
+    def start(self, on_output, on_exit) -> None:
+        self.output = on_output
+
+    def write(self, data: bytes) -> None: ...
+
+    def resize(self, rows: int, cols: int) -> None: ...
+
+    async def terminate(self, grace_seconds: float) -> None: ...
+
+
+def test_attach_splits_output_by_size_and_forgets_sizes_that_left_the_scrollback(
+    tmp_path: Path,
+):
+    backend = _ScriptedBackend()
+    terminal = PtyProcess(
+        terminal_id="t",
+        session_id="s",
+        pane_kind="shell",
+        pane_id=None,
+        cwd=tmp_path,
+        rows=24,
+        cols=80,
+        backend=backend,
+        max_scrollback_lines=2,
+    )
+
+    async def attach() -> TerminalSubscription:
+        return terminal.attach()
+
+    backend.output(b"wide\n")
+    terminal.resize(rows=24, cols=60)
+    terminal.resize(rows=24, cols=40)
+    backend.output(b"narrow\n")
+    first = asyncio.run(attach())
+    assert first.sized_undelivered == [
+        SizedOutput(80, 24, b"wide\n"),
+        SizedOutput(40, 24, b"narrow\n"),
+    ]
+    first.mark_delivered(len(b"wide\nnar"))
+    second = asyncio.run(attach())
+    assert second.sized_scrollback == [
+        SizedOutput(80, 24, b"wide\n"),
+        SizedOutput(40, 24, b"nar"),
+    ]
+    assert second.sized_undelivered == [SizedOutput(40, 24, b"row\n")]
+
+    backend.output(b"later\n")
+    terminal.resize(rows=24, cols=100)
+    backend.output(b"last\n")
+    assert len(terminal._size_changes) == 2
+    third = asyncio.run(attach())
+    assert third.sized_undelivered == [
+        SizedOutput(40, 24, b"later\n"),
+        SizedOutput(100, 24, b"last\n"),
+    ]

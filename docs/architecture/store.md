@@ -25,19 +25,20 @@ LearnHarness spec: [storage and events](../learnharness/storage-and-events.md).
 | `evidence_query.py` | `query_rows` behind `query_sessions`: LH's three evidence tables in a fresh in-memory SQLite database, one `SELECT` allowed by an authorizer, row, cell and 32 KiB result caps, and a progress-handler stop ([teaching](teaching.md)) |
 | `side_chats.py` | `SideChatsStore` reads a session or a single thread with one ordered left join, including threads without messages |
 | `graph.py` | `GraphStore` owns the ledger transaction and exposes its connection for atomic writes. Every mutation advances the revision and notifies after commit |
-| `session_files.py` | `SessionFilesStore`: a session's attached paths and viewer state (open tabs, active tab, tree state) as two JSON columns, saved independently; `inherited` and `roots` add the folder chain's attachments (targeted reads of the placement, folders, and `folder_files`); never synced |
-| `folder_files.py` | `FolderFilesStore`: a sidebar folder's attached paths (saving checks the folder exists); `delete_folder_files` runs in the graph transaction that removes folders; never synced |
+| `session_files.py` | `SessionFilesStore`: a session's attached paths and viewer state (open tabs, active tab, tree state) as two JSON columns, saved independently; `inherited` and `roots` add the folder chain's attachments (targeted reads of the placement, folders, and `folder_files`); mapped references sync separately |
+| `folder_files.py` | `FolderFilesStore`: a sidebar folder's attached paths (saving checks the folder exists); `delete_folder_files` runs in the graph transaction that removes folders; mapped references sync separately |
 | `code_sessions.py` | `CodeSessionsStore`: a Code session's folder and layout, recent folders; `CodeAgentConversationsStore`: each agent pane's resume row and the session's conversation history; never synced ([terminal](terminal.md)) |
 | `usage.py` | `UsageStore`: one row per billed call |
 | `devices.py` | `Device` and `DevicesStore`: paired devices, SHA-256-hashed bearer tokens, throttled `last_seen_at`, and revocation |
 | `sync_log.py`, `sync.py` | `SyncStore`, changelog helpers, tombstones, `server_seq` LWW tracking, initial snapshot seeding, and fork-on-conflict cloning |
-| `replace.py`, `backup.py` | `replace_contents` (delete every session, usage row, and graph row, then write a whole `StoreContents`, in one transaction) and `backup_database` (SQLite's backup API); used only by the LearnHarness import |
+| `transfer.py`, `backup.py` | `snapshot` reads transferable session data; `append_contents` uses normal sync-logged inserts in one transaction and preserves existing rows; `backup_database` uses SQLite's backup API |
 
 The insert statements shared with the LearnHarness import live in each store module as functions
 over a connection (`insert_entry`, `insert_session`, `insert_job`, `insert_side_thread`,
 `insert_side_exchange`, `set_inverted`, `insert_usage`); the stores call the same functions.
 For local writes, `record_usage` logs a newly inserted row for sync in the same transaction.
-Import and inbound sync use `insert_usage` directly to avoid echoing those rows.
+Inbound sync uses `insert_usage` directly to avoid echoing those rows. LearnHarness import uses
+`record_usage`, so its newly imported usage reaches paired devices.
 
 `store/atomic.py` writes to a temporary file in the destination directory, flushes it to disk
 and replaces the target. Credentials, model catalogs and plugin state request mode `0600`.
@@ -59,7 +60,7 @@ including during active sessions; it does not evict live application state.
 | `settings` | 0001 | key → JSON value, one row per top-level settings field, plus local keys outside the `Settings` model such as `notes_dir` |
 | `sessions`, `entries`, `session_create_requests` | 0002 (model columns in 0003; `kind` widened to `practice` in 0010 and `chat` + `session_create_requests` in 0011) | sessions with their model pick; the entry log (sequence, entry id, kind, JSON payload), deleted with its session; atomic `client_request_id` receipts for idempotent session creation |
 | `usage` | 0003, rebuilt in 0006 | per-call usage by request id, role, and source id; a trigger removes a deleted session's rows |
-| `jobs`, `artifact_views` | 0004 | kind, status, input, result, delivery state, usage; demo/figure inversion |
+| `jobs`, `session_jobs` | 0004, 0009, 0033, 0035 | Shared job with one current owner, replacement generation, attempt and revision, plus one link per conversation and tool call (`job_id` has no foreign key so links can arrive before their job row). Each link carries cancellation and any migrated delivery without a saved marker. Other deliveries are derived from entries. |
 | `side_threads`, `side_exchanges` | 0005 | side-chat threads per segment and their exchanges |
 | `session_rewinds` | 0029 | one row per rewind: the deleted ids (JSON, no content) and the last surviving entry; deleted with the session |
 | `schema_migrations` | created by the runner | applied migration numbers |
@@ -70,10 +71,17 @@ including during active sessions; it does not evict live application state.
 | `session_files` | 0016 | `session_id` (cascade delete), `attachments` and `viewer_state` JSON, `updated_at`; local only. The migration also raised the schema version because `UserEntry.references` now syncs inside entries, so older peers are refused at the handshake |
 | `session_notes` | 0023 | `session_id` (cascade delete), `state` JSON (open note `paths`, `active_path`), `updated_at`; local only. The note files stay on disk. The new table raised the schema version, so older peers are refused at the handshake |
 | `folder_files` | 0020 | `folder_id` (no foreign key: folders live in the graph ledger), `attachments` JSON, `updated_at`; local only. Rows are deleted when `write_ledger` sees a folder removed locally; folders removed by sync leave rows that are ignored |
+| `file_mappings`, `portable_attachments` | 0034 | Server-issued root pairs and relative attachment references for sessions and sidebar folders. Attachment writes log their portable projection in the same transaction. |
+| `job_sources` | 0034 | Job-local replacement path and upload flag. Attempts can recover with the source after a process restart. The rows and the upload directory stay local. |
 | `side_exchanges.images` | 0017 | a JSON array of `UserImage` (`sha256`, `extension`, `width`, `height`) per side-chat exchange, `[]` by default. `UserEntry.images` lives in the entry's JSON payload, so entries need no column. The migration raised the schema version because both sync inside their rows: older peers are refused at the handshake |
 | `entries` payload | 0022 | an empty migration: `UserEntry.references`, `QuestionAnswer.references` and the `practice-thinking` marker's `details.references` may hold `LessonReference`s, which sync inside entries, so older peers are refused at the handshake |
 | `devices` | 0007 | paired devices (`id`, `name`, `token_hash`, `created_at`, `last_seen_at`, `revoked_at`) |
 | `sync_state`, `sync_log`, `sync_tombstones`, `sync_versions`, `sync_prompt_state` | 0008, 0009 | two-way sync bookmarks (`ssh_user`, `ssh_port`, `server_device_id` added in 0009), changelog, delete tombstones, `server_seq` LWW versions, prompt override hashes; adds `sync_id` to graph ledger tables, `updated_at` to mutable tables, and `owner_device_id` to `jobs` |
+
+Migration 0033 retains old job sync receipts and publishes current job and link rows in the new
+format. Pending jobs stay eligible. Delivered jobs retain their saved markers or a legacy link flag.
+New worker usage is recorded per request with its job and attempt, and attributed to one surviving
+conversation if the original was deleted.
 
 How sync uses these tables is in [sync](sync.md). Migration 0008 also created
 `sync_session_baseline`. Sync no longer reads or writes it; leaving it in place avoids a
@@ -166,104 +174,82 @@ The unchanged path returns the same list without fetching or decoding the entrie
 - **Applied migrations never change.** Add a new numbered file and run `make lock-migrations`.
 - **A setting is never stored as `null`;** a missing setting reads as its typed default.
 
-## Importing from LearnHarness
+## LearnHarness import and export
 
-`verstehen import-learnharness <folder> [--dry-run]` (the installed binary is `/usr/bin/verstehen`,
-which links to `/usr/lib/verstehen/verstehen`) replaces
-Verstehen's sessions and graph with a LearnHarness data folder. It is one-way, runs while the app
-is closed, and uses the data directory from `VERSTEHEN_DATA_DIR` or the default. The code is
-`backend/src/verstehen/lh_import/`: `records.py` (strict Pydantic models of LH's files; any unknown
-field is refused), `reader.py` (reads the folder; names the file in every refusal), `entries.py`
-and `convert.py` (LH to Verstehen; practice chats are imported too, with their markers and
-`conclude` details remapped and usage role `practice`), `run.py` (summary, confirmation, backup, replace, report).
+Desktop Settings → LearnHarness uses `POST /api/files/learnharness/preview` and `/apply`.
+`lh_transfer/records.py` describes LearnHarness 0.9.3 (`0f4252e`) records; `reader.py` validates
+files without touching auth or credentials. `entries.py` and `convert.py` retain the import
+conversion; `export.py` reverses it with one native message per entry. `readable.py` puts an exported
+chat in the shape LearnHarness can show (argument objects, no `<br />` lines, no internal job
+fields); every export also repairs chats and jobs that an older export left without it, recognised by argument text
+or job internals, and import accepts them. Other LearnHarness chats stay byte for byte. Unsupported sessions are
+unavailable individually. Chat and Code cannot be exported.
 
-**Run sequence.**
+`models.py` holds the typed prepared-transfer snapshot, per-side conversion caches and public
+preview/results. `libraries.py` converts each portable session once and always builds native
+Verstehen histories, even for Chat, Code or sessions with missing image files. `preparation.py`
+coordinates typed session, notes, notebook, graph and prompt steps; `service.py` owns locks and the
+single commit. The store reads and decodes a pinned read-only SQLite snapshot in a worker; pure
+conversion, hashing and file reading also run through `asyncio.to_thread`.
 
-1. **Read and validate everything.** An unknown shape (including the plan `tree`), a time without
-   a zone, a chat `version` above 2, or a graph `format.json` above 1 stops the run with the file
-   and field; nothing is written. JSONL files are split on line feeds only, and corrupt lines
-   are skipped (as LH does) and listed.
-2. **Print a summary:** sessions, messages, jobs, side-chat threads, propositions, chains,
-   sources, coverage rows, usage rows, and what is skipped and any warnings. `--dry-run` stops here.
-3. **Confirm.** The prompt says to close Verstehen first and how many existing sessions and
-   propositions will be deleted; only the typed word `replace` continues. Replacement requires
-   an unpaired local data directory. Server mode or active devices also prevent replacement,
-   since the sync log cannot represent this local-only operation. The importer rechecks after
-   confirmation and inside the replacement transaction. Until the backup is
-   written the destination is only read: no directory, database, or migration is created, and the
-   counts come from a read-only look at the file as it is.
-4. **Back up** to `<data dir>/backups/before-learnharness-import-<UTC time>/`: the database as it
-   was before any migration (a consistent copy through SQLite's backup API; none when there is no
-   database yet) and `images/`. A failed backup aborts. Backups are never deleted automatically.
-5. **Replace in one transaction** (after migrating an older database): every session (with its entries, jobs, side chats, and artifact
-   views), the usage table, and every graph table are deleted and rewritten; settings, provider
-   settings, and ChatGPT accounts stay. Image files are written before the commit; they are
-   content-addressed, so an aborted run leaves only harmless extra files.
-6. **Report** what was imported, the backup path, and the restore commands.
+`matching.py` compares ordered ids. Inherited ids are equivalent to their hash under a proven copy
+id in either direction, including histories that mix inherited and new native ids. Existing entries
+and references map onto the destination's ids; new messages keep theirs. `sessions.py` applies that
+mapping and counts actual session changes. Native histories are checked inside the write transaction.
+Running jobs on either side block an extension, and destination jobs are rechecked before writing.
+Planning gives each destination one writing source (same id, then up to date, then longest prefix,
+then listing order); the others move on, become copies or, if identical, share it: they write no
+chat or jobs, only their notebooks and notes, planned after the writer's. Jobs keep the id the
+destination already uses for their tool call, in both directions. Unreadable
+LearnHarness chats and other sessions' job ids are reserved, and `sessions.py` refuses to replace
+any chat file but the planned extend or named overwrite target.
 
-**What is imported.** Ids are kept as LH wrote them (sessions, messages as entry ids, jobs, side
-threads, nodes, chains, sources), so graph provenance and coverage stay valid: Verstehen's
-coverage fingerprint equals LH's when the entry id is the LH message id, so imported messages are
-not extracted again. `updated_at` is kept, so the sidebar order matches.
+A deleted session or reverted child id produces a fresh deterministic copy, unchecked with the
+reason shown. Tombstone checks cover entries, jobs, side threads, side exchanges, job calls, and
+folder ids. A retired derived id advances to another deterministic id. Paired imports use fresh
+ids on the peer too. Job links are logged before job executions, like normal job creation.
 
-- **Messages** become entries: `toolUse` becomes `stop`; provider `chatgpt` becomes
-  `openai-chatgpt`; text signatures are dropped. ChatGPT thinking (provider `chatgpt`;
-  `thinkingSignature` is a JSON reasoning item) becomes `ThinkingPart(id, signature=encrypted_content)`,
-  which Verstehen replays to the same provider and model; a reasoning item without encrypted
-  content is kept as text only. Other providers' signatures are kept verbatim.
-- **Tool results** use Verstehen's shapes: question answers become `QuestionAnswer` (snake_case,
-  validated; `optionOrder` becomes `option_order`, answer `images` are dropped), `plan_init` keeps its validated tree,
-  job tool results carry no details, `show_image` and `read` images are saved to `images/` and
-  referenced as Verstehen's tools do. Markers use Verstehen's keys (`job_id`, `tool_call_id`,
-  `thread_id`, compaction ids); a plan block keeps its `planCallId` and `block`.
-- **Jobs** keep their ids. A missing `input` is rebuilt from the tool call's arguments. A saved
-  steer or abort marker settles delivery as `delivered` (even where LH says `pending`); a real LH
-  `pending` without a marker stays pending; a terminal job with neither `delivery` nor marker has
-  no delivery, so old results are never replayed. A job still `running` without a result becomes
-  `error` ("Interrupted by the LearnHarness import"); one still `running` with a saved result is
-  classified into `error` or `done` (`is_failure`) and gets pending result delivery when it has no
-  delivery or marker yet, matching LH's `normalizeLegacyResult`. An invert switch becomes an
-  artifact view.
-- **Side chats** keep their thread ids and exchanges. The anchor moves to the first assistant entry
-  of the teaching segment that holds LH's anchor message (`sidechat/segments.py`), which is how
-  the Side chat tab finds a thread; threads that cannot be placed are imported and listed in a
-  warning.
-- **Usage rows** come from the chat's `turns` (role `sideQuestion` for a side reply, `compaction`
-  for a compaction marker, `prober` before the `probe_done` result, else `teacher`), its
-  `extractions` and the sources' `extractions` (roles `extractor` and `auditor`), and job usage
-  (one row per recorded call, or one total row). The account is always `chatgpt:learnharness-import`
-  for ChatGPT models (history never claims a local account), `claude_code`, or the provider name
-  as written.
-- **The session's model** follows LH's chat settings when the provider is `chatgpt` and exactly
-  one ChatGPT account is signed in; otherwise the session uses the default and a warning says so.
-- **The graph**: nodes (later lines become links), chains, coverage, checkpoints, sources, source
-  folders and placements, and positions, written through `write_ledger`; the revision is 1. The
-  summary counts propositions and chains as the graph derives them (`get_graph`), with the ledger
-  line counts beside them.
-- **Warnings** also cover learner-message images (counted per session; the importer does not map
-  them to `UserEntry.images`), a derived
-  plan that differs from LH's saved `tree`, jobs of sessions that were not imported, and graph
-  rows that name sessions that were not imported.
+Export overwrite is scoped to the chosen session. If a distinct session already has the source id,
+write under a derived id for that chosen target and remap its children; the other session and its
+jobs stay intact. The replaced session's folder is kept unless Verstehen puts the session in one.
+The chosen target's LearnHarness note follows the replacing chat; with Notes ticked it is also the
+comparison base, so conflicting LearnHarness text is kept, with a warning. Results separately count added, extended, copied, overwritten and unchanged rows;
+up-to-date rows without side-chat or job additions contribute only to unchanged.
 
-**Skipped:** `settings.json`, `graph/render-settings.json`,
-`prompts/`, `themes/`, `plugins/`, `core-plugin-data/`, `debug/`, and `auth.json` (never read).
-Plugin problem submissions and plugin jobs are refused.
+The separate **Knowledge graph and folders** checkbox starts checked and includes knowledge from
+sessions left out of the transfer. With it unchecked, selected sessions still get their folder
+ancestry, but no graph, coverage or source rows move. Missing-source provenance survives; skipped
+sessions already present retain only provenance and coverage for messages that exist there.
 
-**Restore.** Close Verstehen, then copy the backup back; the command prints the exact, shell-quoted
-lines:
+`merge.py` unions graph records, provenance, aliases, coverage and folder organization. Destination
+wording and positions win. Folders match by id or name under the matched parent. Folder instructions
+and syllabi are not transferred. Existing source placements are retained.
 
-```
-cp <backup>/verstehen.db <data dir>/verstehen.db
-rm -f <data dir>/verstehen.db-wal <data dir>/verstehen.db-shm
-cp -r <backup>/images/. <data dir>/images/
-```
+Notes move only with `ApplyInput.notes` (the **Notes** checkbox, unticked by default). Without it no
+note file is written or opened, except that an overwritten chat's LearnHarness note moves with it.
+The preview plans with notes on and returns `note_warnings` apart from `warnings`, so the page shows
+them only while Notes is ticked. `notes.py` joins open
+Markdown notes for export; imports open a note in My notes. A text extension may replace a prefix;
+conflicting imported text gets a separate file and conflicting exported text stays behind.
+`notebooks.py` transfers Marimo records and revision files without settings or trust; differing
+shared revisions preserve the destination notebook. Required `sessionId: null` remains explicit,
+optional absent fork provenance stays absent, an existing record keeps its session, and the
+complete serialized index is validated. Copies get independent notebook ids. Shared
+prompt overrides are selected separately; differing destination text starts unchecked. Only keys
+shipped by both apps are offered. LearnHarness switches are nested under `agent.prompts` in JSON;
+Verstehen's SQLite key remains the literal `agent.prompts`. Other settings and the file version stay
+intact. One shared result conversion gives both demo job files and steer markers `tested: true`.
 
-The images copy only adds the backed-up files; images saved after the import stay.
+`service.py` prepares all writes before applying. Its fingerprint includes both sides' session,
+graph, note roots and candidate files, notebook, image, tombstone and shared-prompt state.
+`files.py` records file digests and directory listings and rechecks them before mutation. Export checks the desktop SingletonLock and
+warns to stop a source checkout's server. Symbolic links in transfer paths are refused.
+`backup.py` saves touched-file before-images and a manifest under Verstehen `backups/`; the same
+backup also contains a consistent `verstehen.db`. Failed writes restore only actually mutated files while SQLite rolls
+back the transaction, including its sync log. Restoration attempts every file; if any fail, the error
+lists each failed path and the backup directory. The running database is never restored from a file.
 
-## Traps found in M1–M9
-
-- **Store cannot import session**, which is why the entry models live in `store/entries.py`.
-- **Each graph mutation rewrites only the changed ledgers** and notifies `graph-changed` only after
-  the commit.
-
-**Chat graph proposals:** migration `0021_graph_proposal_outcome_marker.sql` advances the sync schema because `MarkerEntry` now accepts `graph-proposal-outcome`. Like 0012, it changes no table: the entry table checks entry kind and JSON, while the marker type is validated by the entry model. `GraphStore` already replaces changed ledger rows with fresh sync ids and tombstones the previous rows; graph proposal writes reuse that path. Graph writes and their outcome entry are atomic through `transaction_with_connection` and `EntriesStore.append_in_transaction`. Reads load `graph_nodes` before `graph_node_links`, retaining the kept identity after a synced merge.
+Imports use `store/transfer.py` within one database transaction. Sessions, entries, jobs, side
+exchanges, usage and graph changes are sync logged; imported images are installed before commit,
+so the existing image sync protocol sends the blobs with their references. Notes and notebooks
+remain local, with a paired-preview warning. The destructive CLI and `store/replace.py` are removed.

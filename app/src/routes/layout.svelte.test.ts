@@ -638,3 +638,62 @@ test('hidden_lesson_does_not_intercept_question_shortcuts_or_escape_while_tool_i
 	await userEvent.keyboard('{Escape}');
 	await expect.element(page.getByText('Dismiss this question?')).toBeVisible();
 });
+
+test('phone_side_chat_is_not_covered_by_the_lesson_composer_or_question_dock', async () => {
+	await page.viewport(360, 780);
+	for (const sessionId of ['one', 'with-question']) {
+		const screen = await render(Lesson, { page: SessionThreadPage, sessionId });
+		if (sessionId === 'with-question')
+			await expect.element(page.getByTestId('question-dock')).toBeVisible();
+		else await expect.element(page.getByText('Slope is rise over run.')).toBeVisible();
+
+		await page.getByRole('button', { name: 'Side chat', exact: true }).click();
+		const phoneScreen = page.getByTestId('phone-tab-screen');
+		const input = page.getByTestId('side-thread-input');
+		await expect.element(phoneScreen).toBeVisible();
+		await expect.element(input).toBeVisible();
+
+		const box = input.element().getBoundingClientRect();
+		const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+		expect(phoneScreen.element().contains(hit)).toBe(true);
+		await input.click();
+		await expect.element(input).toHaveFocus();
+
+		await page.getByTestId('phone-lesson').click();
+		await expect.element(phoneScreen).not.toBeInTheDocument();
+		await screen.unmount();
+	}
+});
+
+test('tablet_drawer_keeps_toggle_sidebar_available_regardless_of_desktop_cookie', async () => {
+	await page.viewport(800, 1280);
+	for (const cookieValue of ['true', 'false'] as const) {
+		document.cookie = `sidebar_state=${cookieValue}; path=/`;
+		const screen = await render(Lesson);
+		const headerTrigger = () =>
+			document.querySelector<HTMLElement>('main header [data-slot="sidebar-trigger"]');
+		await expect.poll(() => headerTrigger() !== null).toBe(true);
+		expect(headerTrigger()!.hasAttribute('aria-expanded')).toBe(false);
+
+		headerTrigger()!.click();
+		await expect
+			.poll(() =>
+				document.querySelector('[data-slot="sidebar"][data-mobile="true"][data-state="open"]')
+			)
+			.not.toBeNull();
+		const drawerTrigger = () =>
+			document.querySelector<HTMLElement>(
+				'[data-slot="sidebar"][data-mobile="true"] [data-slot="sidebar-header"] [data-slot="sidebar-trigger"]'
+			);
+		await expect.poll(() => drawerTrigger() !== null).toBe(true);
+		expect(drawerTrigger()!.hasAttribute('aria-expanded')).toBe(false);
+
+		drawerTrigger()!.click();
+		await expect
+			.poll(() =>
+				document.querySelector('[data-slot="sidebar"][data-mobile="true"][data-state="open"]')
+			)
+			.toBeNull();
+		await screen.unmount();
+	}
+});

@@ -34,6 +34,28 @@ class SessionDelivery:
         if all(update.entry.entry_id != entry.entry_id for update in self.updates):
             self.updates.append(PendingUpdate(kind, entry))
 
+    def reconcile_jobs(self, markers: list[MarkerEntry]) -> None:
+        pending = {marker.entry_id: marker for marker in markers}
+        kept: list[PendingUpdate] = []
+        for update in self.updates:
+            if update.kind != "job_result":
+                kept.append(update)
+                continue
+            current = pending.pop(update.entry.entry_id, None)
+            if update.holder is not None:
+                kept.append(update)
+            elif current is not None:
+                if (
+                    isinstance(update.entry, MarkerEntry)
+                    and update.entry.details != current.details
+                ):
+                    update.entry = current
+                kept.append(update)
+        self.updates = [
+            *kept,
+            *(PendingUpdate("job_result", marker) for marker in pending.values()),
+        ]
+
     def pending_markers(self) -> list[MarkerEntry]:
         return [
             update.entry

@@ -20,7 +20,7 @@ step and its open questions are in [status](status.md); how each area works is i
   picker, code-block and tool renderers, submission interceptors, learning-data reads, inference,
   managed agents, documents, action keyboard shortcuts, the action context's session snapshot, more `ctx.ui` widgets, LearnHarness's core plugins, server and Android) and flashcards.
 - **Excluded:** dictation (speech to text).
-- **LearnHarness data import** is a one-way command-line replace; see [store](architecture/store.md#importing-from-learnharness).
+- **LearnHarness transfer** is in desktop Settings: previewed additive import/export with explicit export-only Overwrite; see [store](architecture/store.md#learnharness-import-and-export).
 
 ## Done
 
@@ -196,9 +196,6 @@ merges.
   three-second test deadline during a concurrent sync and session check; all nine tests in
   `test_codex_turns.py` passed in isolation.
 
-- **A Code session reopened in a narrower pane can cut its terminal prompt.** When the prompt
-  is wider than the pane (for example with the Files panel open), the restored line ends early
-  until the next redraw. `code-session-files` checks the start of the prompt after its reload.
 - **Two-column PDF notes.** When a PDF draws left and right prose on each shared baseline,
   Verstehen can join the two columns row by row. Reproduced on a six-row generated page before
   Wave 4. LearnHarness (`069a6a11`, `src/agent/subagents/pdf-markdown.ts`, `splitColumns`)
@@ -224,6 +221,8 @@ merges.
   `model-menu.svelte.test.ts` passed all three tests; Vite reported that its initial scanner found
   every used dependency, with no late optimization or reload. The suspected optimizer cause is
   unproven; no dependency was speculatively prebundled and no test was weakened or retried.
+  A loaded scoped run on 2026-12-28 failed the same way in `markdown-input.svelte.test.ts`
+  (`typed_markdown_formats_live_and_emits_its_source`); it passed alone and in the next run.
 - **Long transcript rendering.** Off-screen rows are `content-visibility` placeholders on the
   Chromium-based desktop, so layout and paint skip them, but every row's DOM nodes still mount on
   open. Confirm the open time of a long lesson on the laptop.
@@ -276,6 +275,10 @@ merges.
   under a 6-process CPU load, and in the full backend suite alone (1827 passed). Pixal showed kernel
   `idle_inject` (thermal throttling) threads during the runs; the root cause is not confirmed. The
   probe now waits for the text each test expects, and the next full `make check` passed (1829).
+- **`settings-sync` Vitest cases beside the backend suite** (2026-12-28,
+  `t3/obsidian-notes-compatibility`). The two host-key cases timed out at 15 s while the full backend
+  suite ran alongside (one text fill took 10 s). The file passed alone, and the full frontend check
+  passed on its own. The time limits are load-sensitive; not fixed.
 - **Graph and demo timing on Pixal (2026-12-22).** During parallel backend tests the graph
   flow reached the 30 s limit after saving the drag and the demo flow while scrolling a long
   transcript. Graph search and display preferences now have their own case. The demo scrolling
@@ -285,10 +288,29 @@ merges.
   reached the 30 s limit during concurrent backend tests on Pixal. Pin, archive, reload, search
   and restore now run in an independent `sidebar-archive` flow. The browser component test
   also separates pin and rename from search recovery. The original timeouts are unchanged.
+- **Claude Code reply sometimes ends in an error (2026-12-27).** `make verify-live` failed once
+  with "SDK emitted data after message_stop." and a Retry after a complete Haiku reply, then
+  passed 3 of 3 runs with Claude Code 2.1.358. The cause is unknown: the extra event was not
+  captured. The check is in `_event` in `providers/claude_code/_transport.py`. Log the event type
+  there when it happens again before changing the check.
+- **Needless lesson copy after a restart (found 2026-12-27, also on `dev` before cross-device
+  jobs).** While a busy lesson holds the pull cursor, another lesson's remote entries are applied.
+  If the app restarts and the learner writes in that second lesson before the first sync, its old
+  entries are pulled again and taken for a conflict, which creates a "(Laptop copy)".
+  `_pulled_continuations` in `store/sync.py` should ignore entries that already exist locally.
+- **`connection.test.ts` import timeout (2026-12-28).** Its first test, which imports the module
+  dynamically, hit the 5 s limit when `make check-frontend` ran beside `make check-backend` on
+  Pixal. It passed alone and in a full frontend rerun.
+- **Codex sign-in test under load (2026-12-28, `t3/learnharness-import-export`).**
+  `test_listing_models_keeps_codex_running_for_a_pending_sign_in` failed once in the sidechat, graph
+  and providers run on Pixal; it passed five times alone and in a rerun. The error was not captured.
 - **Flaky tests and flows.** Under the flake rule these are bugs, and with zero retries CI now
   fails on them: the thinking auto-close timer,
   `teaching-handoff`,
-  `side-chat-reload`, `question-ask`, `job-research-live` (30 s timeout during concurrent
+  `side-chat-reload`, `question-ask`, `job-failure-timing` (setup consumed 15 s of its 30 s
+  budget under concurrent load. On 2026-12-27 the flow began copying its identical second PDF
+  and starting the lesson via the API, keeping the browser assertions and timeout. It passed
+  three times alone and alongside the jobs checks), `job-research-live` (30 s timeout during concurrent
   backend checks on Pixal on 2026-12-12, passed separately), `job-demo` (its `scrollTo('end')` poll timed out at
   "middle" once in a full `make verify` on `t3/code-terminal-keepalive`, 2026-12-07; it passed
   5 of 5 runs alone; again on `lh-catchup-prompts-caps-sidechat`, 2026-12-07,

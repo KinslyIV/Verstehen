@@ -75,6 +75,7 @@
 	let phoneTab = $state<string | null>(null);
 	const phone = $derived(layout.tier === 'phone');
 	const tablet = $derived(layout.tier === 'tablet');
+	const drawer = $derived(phone || tablet);
 	const desktopClient = clientMode() !== 'remote';
 	let watched = $state.raw<SessionController>();
 	let folderFiles = $state.raw<SessionFilesController>();
@@ -261,6 +262,14 @@
 		openTab('side-chat');
 	}
 
+	const noSession: AttachImagesResult = { ok: false, reason: 'Open a session first.' };
+
+	function sideChatWithArea(quote: string, picture: File): AttachImagesResult {
+		const result = watched?.sideChatWithImage(picture, quote) ?? noSession;
+		if (result.ok) openTab('side-chat');
+		return result;
+	}
+
 	/** Puts a plugin's images where it asked, and shows the panel they went to. */
 	async function attachImages(
 		files: File[],
@@ -335,7 +344,7 @@
 	let workspace: HTMLElement;
 	let opener: string | undefined;
 	function restoreSidebarTriggerFocus(event: MouseEvent) {
-		if (event.detail !== 0) return;
+		if (drawer || event.detail !== 0) return;
 		void tick().then(() => {
 			document.querySelector<HTMLElement>('[data-slot="sidebar-trigger"]')?.focus();
 		});
@@ -489,10 +498,16 @@
 						canSideChat={!onSyllabus &&
 							!isCodeSession &&
 							Boolean(watched?.record?.side_segments.current)}
+						askAcceptsImages={watched?.composerAcceptsImages ?? true}
+						sideChatAcceptsImages={watched?.acceptsImages ?? true}
 						onask={onSyllabus || isCodeSession
 							? undefined
 							: (reference) => watched?.addReference(reference)}
 						onsidechat={onSyllabus || isCodeSession ? undefined : openSideChatWithQuote}
+						onaskarea={onSyllabus || isCodeSession
+							? undefined
+							: (reference, picture) => watched?.askWithImage(picture, reference) ?? noSession}
+						onsidechatarea={onSyllabus || isCodeSession ? undefined : sideChatWithArea}
 						oneditnote={(path) => editInNotes(path, notesOwner)}
 					/>{/key}
 			{/if}
@@ -559,10 +574,10 @@
 		<Sidebar.Header class="gap-0.5 px-2.5 pt-[calc(var(--safe-top)+0.5rem)] pb-0.5">
 			<div class="mb-1 flex h-8 items-center justify-between gap-2 pr-0.5 pl-2">
 				<span class="truncate text-sm font-semibold tracking-tight text-foreground">Verstehen</span>
-				{#if phone || sidebarOpen}
+				{#if drawer || sidebarOpen}
 					<Sidebar.Trigger
 						title="Toggle sidebar (Ctrl+B)"
-						aria-expanded={phone ? undefined : true}
+						aria-expanded={drawer ? undefined : true}
 						class="text-muted-foreground hover:bg-sidebar-accent hover:text-foreground aria-expanded:bg-transparent"
 						onclick={restoreSidebarTriggerFocus}
 					/>
@@ -679,10 +694,10 @@
 							phone ? 'px-2' : 'px-3'
 						)}
 					>
-						{#if phone || !sidebarOpen}
+						{#if drawer || !sidebarOpen}
 							<Sidebar.Trigger
 								title="Toggle sidebar (Ctrl+B)"
-								aria-expanded={phone ? undefined : false}
+								aria-expanded={drawer ? undefined : false}
 								onclick={restoreSidebarTriggerFocus}
 							/>
 						{/if}
@@ -807,14 +822,14 @@
 					{@render topNotices()}
 					<div class="relative min-h-0 flex-1">
 						<div
-							class={cn('h-full', shownMainTab && 'hidden')}
+							class={cn('h-full', shownPhoneTab && 'invisible isolate', shownMainTab && 'hidden')}
 							inert={shownPhoneTab || shownMainTab ? true : undefined}
 						>
 							{@render children()}
 						</div>
 						{#if shownPhoneTab}
 							<section
-								class="absolute inset-0 z-10 flex flex-col bg-background"
+								class="absolute inset-0 z-30 flex flex-col bg-background pb-(--safe-bottom)"
 								aria-label={shownPhoneLabel}
 								data-testid="phone-tab-screen"
 							>

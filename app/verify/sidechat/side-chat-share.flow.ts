@@ -22,6 +22,15 @@ test('side-chat-share', async ({ page, request }, testInfo) => {
 	await page.getByText('Send to main').click();
 	await expect(toggle).not.toBeChecked();
 	await expect(page.getByTestId('side-share-hint')).toContainText('stay here');
+
+	// Reopening the app keeps the unsent side question and its Send to main choice.
+	const field = sideThread(page).getByRole('textbox');
+	await field.fill('What is a tan');
+	await page.reload();
+	await openFirstThread();
+	await expect(field).toHaveText('What is a tan');
+	await expect(toggle).not.toBeChecked();
+	await page.screenshot({ path: testInfo.outputPath('draft-after-reload.png') });
 	await askSideQuestion(page, 'What is a tangent?');
 	await expect(sideThread(page).getByTestId('side-helper-message')).toContainText(
 		'touches the curve'

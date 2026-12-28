@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { untrack, type Snippet } from 'svelte';
+	import { onMount, untrack, type Snippet } from 'svelte';
 	import { ArrowDown, Check, ChevronDown, Play } from '@lucide/svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import DockFooter from '#lib/questions/dock-footer.svelte';
@@ -87,8 +87,8 @@
 		onsubmit: (answer: QuestionAnswer, draft: QuestionDraft) => void;
 		onstop: () => void;
 		onworking?: (text: string) => void;
-		/** Receives the live draft while the dock is mounted, then undefined. */
-		ondraft?: (draft: QuestionDraft | undefined) => void;
+		/** Receives the live draft once, on mount; later edits change that same object. */
+		ondraft?: (draft: QuestionDraft) => void;
 		/** The passages quoted for this question; they are sent with its answer. */
 		references?: Reference[];
 		onremovereference?: (index: number) => void;
@@ -143,10 +143,7 @@
 		onworking?.((isText ? draft.text : draft.thinking).trim());
 		return () => onworking?.('');
 	});
-	$effect(() => {
-		ondraft?.(draft);
-		return () => ondraft?.(undefined);
-	});
+	onMount(() => ondraft?.(draft));
 	const rowClass = cn(
 		'flex w-full items-center gap-3 rounded-lg border px-3 py-2 text-left text-sm',
 		'outline-none transition-colors hover:bg-accent/50 focus-visible:ring-1 focus-visible:ring-ring'
@@ -205,8 +202,10 @@
 		if (!block || !frame || !content || !panel) return;
 		if (!columnHeight) return clearDockHeight(frame);
 		let raf = 0;
-		const measure = () =>
-			syncDockHeight(
+		const measure = () => {
+			const wasWhole = frame.style.overflowY === 'auto';
+			const focusedBefore = wasWhole ? visibleFocused(frame) : null;
+			const budget = syncDockHeight(
 				{ block, viewport: frame, body: content, card: panel },
 				columnHeight,
 				expanded,
@@ -234,6 +233,15 @@
 					};
 				}
 			);
+			if (
+				wasWhole &&
+				budget.scrollWholeContent &&
+				focusedBefore?.closest('form') &&
+				frame.ownerDocument.activeElement === focusedBefore
+			) {
+				revealFocused(frame);
+			}
+		};
 		const schedule = () => {
 			if (raf) return;
 			raf = requestAnimationFrame(() => {
@@ -588,12 +596,12 @@
 					data-dock-height-region={columns ? '' : undefined}
 					class={columns
 						? 'grid grid-cols-[minmax(0,3fr)_minmax(23rem,2fr)]'
-						: 'max-h-[var(--dock-max-h,42dvh)] overflow-y-auto overscroll-contain px-4 pt-1'}
+						: 'overscroll-y-[var(--dock-overscroll,contain)] max-h-[var(--dock-max-h,42dvh)] overflow-y-auto px-4 pt-1'}
 				>
 					<div
 						data-dock-scroll-area={columns ? '' : undefined}
 						class={columns
-							? 'max-h-[var(--dock-max-h,42dvh)] min-w-0 overflow-y-auto overscroll-contain pt-1 pr-3 pb-2 pl-4'
+							? 'overscroll-y-[var(--dock-overscroll,contain)] max-h-[var(--dock-max-h,42dvh)] min-w-0 overflow-y-auto pt-1 pr-3 pb-2 pl-4'
 							: 'contents'}
 					>
 						<div bind:this={questionPart} data-question-part="" data-source-entry-id={entryId}>
@@ -613,7 +621,7 @@
 							<div
 								data-dock-scroll-area={columns ? '' : undefined}
 								class={columns
-									? 'flex min-h-0 flex-col overflow-y-auto overscroll-contain pt-1 pr-4 pl-3'
+									? 'overscroll-y-[var(--dock-overscroll,contain)] flex min-h-0 flex-col overflow-y-auto pt-1 pr-4 pl-3'
 									: 'contents'}
 							>
 								<div bind:this={optionsPart} data-question-options="">
@@ -717,6 +725,13 @@
 				</div>
 				<form
 					class="border-t p-2"
+					onfocusin={() => {
+						if (viewport?.style.overflowY === 'auto') {
+							requestAnimationFrame(() => {
+								if (viewport) revealFocused(viewport);
+							});
+						}
+					}}
 					onsubmit={(event) => {
 						event.preventDefault();
 						submit();

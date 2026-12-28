@@ -33,12 +33,17 @@ Frontend, `app/src/lib/graph/` and the `/graph` route:
 | `layout.ts`, `layout-settle.ts` | the d3-force layout and the page-side settle |
 | `chain-table*.ts/.svelte`, `source-*.svelte`, `source-*.ts`, `tree-*.ts` | the chains table, folders, drag moves (`source-drop.svelte.ts`, shared with the sidebar), the sidebar tree builder in `source-organization.ts`, keyboard navigation |
 | `graph-folder-filter.svelte`, `graph-folder-selection.svelte.ts`, `search.ts` | the folder filter: the funnel popover, its remembered choice, and the visibility ids that combine it with the node search |
-| `picks*.ts`, `node-picker.svelte` | the shared pick selection for starting a session |
+| `picks*.ts`, `node-picker.svelte` | the shared pick selection for starting a session. The graph toolbar wraps the selection and launch actions on narrow screens. |
 | `confirm-delete-dialog.svelte`, `delete-*-dialog.svelte` | Shared confirmation, busy and retry controls. Node, source and session dialogs own the choices and deletion requests. |
 | `coverage-ring.svelte`, `coverage-menu-block.svelte`, `extract-now-button.svelte` | coverage in the lesson header and session menu |
 | `render-settings*.ts/.svelte`, `cost-control.svelte`, `pipeline-pills.svelte`, `import-notes.svelte` | settings panel, cost pill, running extractions, notes import |
 
 ## How it works
+
+- **Narrow Chains view.** Below 640 px, search sits under the count. The tree uses 12 px
+  indentation per level and hides row dates while keeping the Created sort button. The selection
+  bar sits below the scrolling list so wrapped actions leave the last row accessible. On touch
+  screens the checkbox and expand controls each have a 44 px target.
 
 - **Extraction.** When a turn settles, `ExtractionService.trigger` runs if extraction is on, enough
   teacher prose is uncovered (`graph.extraction_chunk_tokens`, default 4,096), and background

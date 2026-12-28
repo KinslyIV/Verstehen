@@ -97,7 +97,9 @@ test('a_short_window_uncaps_the_area_and_scrolls_the_whole_card_then_restores_th
 	expect(parts.viewport.style.getPropertyValue('--dock-max-h')).toBe('none');
 	expect(parts.viewport.style.overflowY).toBe('auto');
 	expect(parts.viewport.style.maxHeight).toBe(`${250 - 32 - 40}px`);
+	expect(parts.viewport.style.getPropertyValue('--dock-overscroll')).toBe('auto');
 	expect(syncDockHeight(parts, 700, true).scrollWholeContent).toBe(false);
+	expect(parts.viewport.style.getPropertyValue('--dock-overscroll')).toBe('');
 	expect(parts.viewport.style.overflowY).toBe('visible');
 	expect(parts.viewport.style.getPropertyValue('--dock-max-h')).toMatch(/px$/);
 });
@@ -188,11 +190,17 @@ test('shortening_to_whole_card_scroll_keeps_the_reading_position_and_focused_thi
 	await expect.poll(() => area.scrollTop).toBeGreaterThan(0);
 	expect(inBox(area.getBoundingClientRect(), p8)).toBe(true);
 
-	// Focusing Your thinking before switching to whole-card scroll keeps the editor revealed.
+	// Focusing Your thinking before switching to whole-card scroll keeps the editor and submit revealed.
 	const thinking = screen.getByRole('textbox', { name: 'Your thinking' }).element() as HTMLElement;
+	const submit = screen.getByRole('button', { name: 'Submit answer' }).element();
 	thinking.focus();
-	await screen.rerender({ ...baseProps, columnHeight: 200 });
+	await screen.rerender({ ...baseProps, columnHeight: 240 });
 	await expect.poll(() => viewport.style.overflowY).toBe('auto');
+	await expect
+		.poll(
+			() => submit.getBoundingClientRect().bottom <= viewport.getBoundingClientRect().bottom + 1
+		)
+		.toBe(true);
 	expect(inBox(viewport.getBoundingClientRect(), thinking)).toBe(true);
 });
 

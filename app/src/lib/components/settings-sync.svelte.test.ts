@@ -25,6 +25,7 @@ vi.mock('#lib/api/client.js', async (original) => ({
 	getServerChatGPTSignIn: vi.fn(),
 	removeServerChatGPTAccount: vi.fn(),
 	listServerDevices: vi.fn(),
+	listFileMappings: vi.fn(),
 	createServerPairingCode: vi.fn(),
 	revokeServerDevice: vi.fn(),
 	openExternal: vi.fn(),
@@ -91,6 +92,7 @@ beforeEach(() => {
 	vi.clearAllMocks();
 	vi.mocked(api.getSyncStatus).mockResolvedValue(unconfiguredStatus);
 	vi.mocked(api.getServerInstallStatus).mockResolvedValue(idleInstall);
+	vi.mocked(api.listFileMappings).mockResolvedValue([]);
 	vi.mocked(api.listServerChatGPTAccounts).mockResolvedValue([
 		{ id: 'acc-1', kind: 'chatgpt', label: 'server@example.com', state: 'ready' }
 	]);

@@ -247,13 +247,32 @@ test('folder-syllabus', async ({ page, request, appendEntries, seedGraph, projec
 	);
 	await expect(page.getByTestId('syllabus-coverage-stale')).toBeHidden();
 
-	// Phone width defaults to List view and reflects in_progress status.
+	// Marking the block done extracts the lesson's new teaching, then rates the block again by itself.
+	await appendEntries(sessionId, [
+		{
+			kind: 'assistant',
+			entry_id: 'a-star-lesson',
+			stop_reason: 'stop',
+			parts: [{ type: 'text', text: 'A star schema joins one fact table to its dimensions.' }]
+		}
+	]);
+	await page.getByTestId('block-status-trigger').click();
+	await page.getByTestId('block-status-done').click();
+	const summary = page.getByTestId('block-coverage-summary');
+	await expect(summary).toContainText('Refreshed after you marked the block done.');
+	await expect(summary.getByText('Covered', { exact: true })).toBeVisible();
+	await expect(page.getByText('Star schema layout', { exact: true })).toBeVisible();
+	// The new concept is course evidence, so the block that was not reassessed is now outdated.
+	await expect(page.getByTestId('syllabus-coverage-stale')).toBeVisible();
+	await page.screenshot({
+		path: test.info().outputPath('done-refreshed.png'),
+		animations: 'disabled'
+	});
+
+	// Phone width defaults to List view and reflects done status.
 	await page.setViewportSize({ width: 390, height: 844 });
 	await page.goto(`/folder/${folder.id}/syllabus`);
 	await expect(page.getByTestId('syllabus-list')).toBeVisible();
-	await expect(page.getByTestId('block-status-trigger')).toHaveAttribute(
-		'data-status',
-		'in_progress'
-	);
+	await expect(page.getByTestId('block-status-trigger')).toHaveAttribute('data-status', 'done');
 	await page.screenshot({ path: test.info().outputPath('phone.png'), animations: 'disabled' });
 });

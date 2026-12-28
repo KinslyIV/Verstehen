@@ -83,6 +83,18 @@ test('practice-session', async ({ page, request }) => {
 	await bar.click();
 	await expect(field).toHaveText('Bring down the exponent');
 
+	// Reopening the app keeps the unsent thinking.
+	await page.reload();
+	await expect(async () => {
+		if (await bar.isVisible()) await bar.click();
+		await expect(dock).toBeVisible({ timeout: 500 });
+	}).toPass();
+	await expect(field).toHaveText('Bring down the exponent');
+	await page.screenshot({
+		path: test.info().outputPath('thinking-after-reload.png'),
+		animations: 'disabled'
+	});
+
 	await page.setViewportSize({ width: 360, height: 780 });
 	await expect(page.getByTestId('phone-heading')).toBeVisible();
 	await expect(field).toBeInViewport({ ratio: 1 });

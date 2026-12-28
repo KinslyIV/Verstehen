@@ -302,8 +302,9 @@ class SettingsStore:
     The key interface also retains prompt-override switches used by prompt composition.
     """
 
-    def __init__(self, database: Database):
+    def __init__(self, database: Database, *, default_restricted: bool = False):
         self.database = database
+        self.default_restricted = default_restricted
 
     async def read(self) -> Settings:
         settings, _ = await self.read_with_file_access_status()
@@ -320,7 +321,7 @@ class SettingsStore:
         }
         error = None
         try:
-            policy = decode_file_access(rows.get("file_access"))
+            policy = self.decode_file_policy(rows.get("file_access"))
         except ValidationError:
             policy = FileAccessSettings(restricted=True)
             error = FILE_ACCESS_UNREADABLE
@@ -328,9 +329,16 @@ class SettingsStore:
 
     async def read_file_access(self) -> FileAccessSettings:
         try:
-            return decode_file_access(await self._get_encoded("file_access"))
+            return self.decode_file_policy(await self._get_encoded("file_access"))
         except (DatabaseError, ValidationError) as error:
             raise ValueError(FILE_ACCESS_ERROR) from error
+
+    def decode_file_policy(self, encoded: str | None) -> FileAccessSettings:
+        return (
+            FileAccessSettings(restricted=self.default_restricted)
+            if encoded is None
+            else decode_file_access(encoded)
+        )
 
     async def read_models(self) -> ModelSlots:
         encoded = await self._get_encoded("models")

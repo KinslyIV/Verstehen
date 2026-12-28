@@ -1358,3 +1358,21 @@ def test_a_chat_turn_calls_a_plugin_tool_and_saves_its_result(tmp_path: Path):
         detail = client.get(url).json()
     assert "chat:hello" in json.dumps(detail["entries"])
     assert detail["turn_in_flight"] is False
+
+
+def test_dynamic_instructions_take_effect_on_the_next_turn(tmp_path: Path):
+    async def scenario():
+        service = service_with(tmp_path, "agent-hooks")
+        await enabled(service, "agent-hooks")
+        context = service.plugins["agent-hooks"].context
+        assert context is not None
+        preference = "Ask before running."
+        context.register_instructions(["practice"], lambda: preference)
+        first = await service.toolset_for("practice", "s1")
+        preference = "Python enabled."
+        second = await service.toolset_for("practice", "s1")
+        assert await instructions_of(first) == ["Ask before running."]
+        assert await instructions_of(second) == ["Python enabled."]
+        await service.close()
+
+    asyncio.run(scenario())

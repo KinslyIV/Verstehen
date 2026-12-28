@@ -11,12 +11,16 @@ from urllib.error import HTTPError
 from urllib.request import urlopen
 
 from verstehen.store.database import open_database
+from verstehen.store.plugins import PluginsStore
 from verstehen.store.settings import SettingsStore
 
 START_TIMEOUT_SECONDS = 60
 STOP_TIMEOUT_SECONDS = 20
 LISTENING_PORT = re.compile(r"Starting mode=desktop .* port=(\d+)")
 PAGE_API_CALL = re.compile(r'"GET /api/(?!health)\S+ HTTP/1\.1" 200')
+MARIMO_STATE = re.compile(
+    r'"POST /api/plugins/marimo-visualizer/call/request HTTP/1\.1" 200'
+)
 
 
 async def check_migration(path: Path) -> None:
@@ -125,6 +129,7 @@ def smoke(binary: Path) -> None:
     with tempfile.TemporaryDirectory(prefix="verstehen-smoke-") as directory:
         env = smoke_env(directory)
         subprocess.run([binary, "--self-check"], env=env, check=True, timeout=120)
+        PluginsStore(Path(directory)).set_enabled("marimo-visualizer", True)
         with subprocess.Popen(
             [binary], env=env, start_new_session=True, stdout=subprocess.DEVNULL
         ) as process:
@@ -133,6 +138,9 @@ def smoke(binary: Path) -> None:
                     wait_for_log(directory, LISTENING_PORT, "server start").group(1)
                 )
                 wait_for_log(directory, PAGE_API_CALL, "API call from the window")
+                wait_for_log(
+                    directory, MARIMO_STATE, "Marimo settings from the desktop plugin"
+                )
                 check_the_page_is_served(port)
                 process.send_signal(signal.SIGTERM)
                 assert process.wait(timeout=STOP_TIMEOUT_SECONDS) == 0
@@ -141,7 +149,7 @@ def smoke(binary: Path) -> None:
                 assert (Path(directory) / "verstehen.db").exists()
                 asyncio.run(check_migration(Path(directory) / "verstehen.db"))
                 print(
-                    "window API calls with the cookie: 200; / served; health without cookie: 403; "
+                    "window and Marimo settings API calls with the cookie: 200; / served; health without cookie: 403; "
                     "SIGTERM: exit 0, no process left; migrations: OK"
                 )
             except Exception:

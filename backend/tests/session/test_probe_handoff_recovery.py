@@ -54,6 +54,7 @@ def test_idle_probe_handoff_recovers_once(tmp_path: Path, trigger: str):
                 delivery,
             )
             if trigger == "job wake":
+                delivery.focus["open-lesson"] = (1, session_id)
                 job = await service.jobs_store.create(
                     session_id, "research", "research-call", {"question": "Why?"}
                 )

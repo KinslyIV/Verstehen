@@ -1,16 +1,56 @@
 # Status
 
+LearnHarness transfer: desktop Settings now previews import/export against LearnHarness 0.9.3,
+with additive matching, stable copies, explicit export-only Overwrite, backups and stale-preview
+checks. Review corrections now preserve copy lineage, avoid retired ids, scope overwrite to its
+chosen target, validate notebook indices, and resolve nested LearnHarness prompt switches. Typed
+preparation runs off the event loop. Exports are written in the shape LearnHarness reads, and repair what older exports left unreadable. Session notes move only when **Notes** is ticked. Notes and
+notebooks stay local while paired records and images use normal sync.
+See [storage](architecture/store.md#learnharness-import-and-export).
+
 > One page: where the project is, the next step, and open questions. History lives in git and the
-> PRs. Last update: 2026-12-24 (Chat settings proposals).
+> PRs. Last update: 2026-12-28 (syllabus coverage refresh after a done block, saved answer drafts,
+> Codex idle stop, Marimo Visualizer).
 
 ## Where we are
+
+- **0.4.1** is being released. Reopening a Code session [replays its terminal](architecture/terminal.md)
+  at the sizes the output was written for, so a narrow pane no longer loses output or cuts the
+  prompt. In a short window the mouse wheel scrolls the question card again.
+- Google Antigravity no longer shows **Needs sign-in** on a machine without a keyring, such as
+  the sync server: `agy`'s [login file](architecture/providers.md) is linked into its private folder.
+- Codex no longer stays running after the app-launch model refresh: listing models
+  [stops it again](architecture/providers.md) unless a conversation or sign-in still uses it.
+- [Marimo Visualizer](architecture/plugins.md#marimo-visualizer) adds optional inline Python
+  notebooks to lessons and practice through the new plugin tool renderer API. The built-in
+  plugin and local Python execution each start off. macOS support is unverified and
+  depends on whether the host can bind the separate loopback address `127.0.0.2`.
+- Desktop plugin views can embed local web apps on `127.0.0.2` without receiving the desktop
+  cookie. See [plugin authoring](plugin-authoring.md#embedding-a-local-web-app).
+- **[PDF area selection](plans/pdf-area-selection.md)** is built: **Select area** on a PDF page sends
+  the picture to Ask, Side chat, or the Drawing Pad. Its choices wait for review in
+  [decisions](decisions.md#waiting-for-your-review). Pen and touch drawing are not yet checked by
+  hand.
+- On phones, quiz feedback stacks below the answer, and short question and practice docks
+  scroll to show the submit arrow while typing. Practice recap actions leave room for the
+  scroll button. Graph selection controls wrap, and the Chains view gives labels more space.
+  On tablets, the sidebar opens regardless of the desktop preference. Rotation tests cover
+  both the lesson and Side chat drafts.
+
+- Phone right-panel screens (Side chat, Plan, Jobs) now isolate and hide the mounted lesson
+  underneath and stack above its floating `z-20` dock/composer (with bottom safe-area padding), so
+  the lesson composer and question dock no longer cover Side chat on phones. Question and practice
+  dock footers now use the compact arrow submit button (`ArrowUp`) so the attach, model, and submit
+  controls stay on one row on phones.
 
 - Chat now declares the fields of all twelve settings changes to Antigravity, including
   `folder_id` and `instructions`. The user still reviews and applies each proposal.
 
 - [Syllabus lessons](architecture/session.md#syllabus-launches) use prior work and direct
   prerequisites. **Learn this** keeps its original target. Automatic coverage checks run
-  only for new blocks and targeted launches, and failures allow study to continue.
+  for new blocks, targeted launches and, after extracting the lesson, for a block that becomes
+  done; failures allow study to continue and are logged. Objectives are matched by number, so
+  a model that shortens their text no longer fails the check.
 
 - **0.4.0** includes a [sync fix](architecture/sync.md) that stops a pending sign-in from
   polling the previous server after a switch. Drawing Pad keeps the current send target across
@@ -51,7 +91,9 @@
 - **Persisted composer drafts:** unsent composer text, quotes, and uploaded images are saved per
   session and for `/session/new` in device-local `localStorage` (`verstehen-composer-drafts`,
   capped at 100 entries) across lesson switches, navigation, and app restarts, and cleared on send
-  or session delete. See [session](architecture/session.md) and [decisions](decisions.md).
+  or session delete. Unsent question answers, practice thinking and side questions are now
+  saved the same way. See [session](architecture/session.md) and
+  [decisions](decisions.md).
 
 - **Antigravity for Cheap and Vision (v0.3.12):** Google Antigravity (`agy`) now serves Main,
   Cheap, and Vision (`session_kinds = None`) and can complete model setup alone. `AntigravityModel`
@@ -85,6 +127,11 @@
   `shared/20-question-tools.md`. Chat's `propose_settings_change` accepts `"both"`, and empty
   sync-guard migration `0031_quizzing_both.sql` requires paired servers to update before sync
   resumes. See [teaching](architecture/teaching.md) and [decisions](decisions.md).
+
+- **Notes work in Obsidian:** saved notes keep wikilinks, embeds, callouts and tags intact, use
+  image links Obsidian can follow, and contain no `<br />` lines except
+  where an empty list item or two numbered lists need one. Older notes are repaired when
+  opened, and callouts show as coloured boxes. See [decisions](decisions.md).
 
 - **Sidebar folder Delete & Notes extraction placement:** sidebar folder **Delete** now ports
   LearnHarness `069a6a11`'s `DELETE /api/graph/sources/folders/{id}` with a confirmation dialog for
@@ -340,6 +387,13 @@
   keeps stdio MCP server connections and discovered tool schemas warm across turns with a 15-minute
   idle timeout (reaping idle subprocesses and restarting on command/arg/env changes or plugin
   shutdown).
+
+- **Cross-device jobs.** Laptop and server share the current execution and keep each lesson's
+  delivery and cancellation independent. A result already synced behind a question travels in the
+  answer turn even when its execution owner is offline. Idle wakes require a focused lesson.
+  Jobs shows the execution owner and wait reason, previews results, and offers explicit restart
+  after the owner becomes unreachable and progress stalls. Settings → Sync manages mapped folders.
+  The phone lists mappings in Settings → Connection.
 
 ## Next
 

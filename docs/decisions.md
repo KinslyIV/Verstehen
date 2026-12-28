@@ -14,6 +14,51 @@ constraint. A new decision replaces the one it contradicts. History lives in git
 Orchestrator decisions made during implementation wait here, each with what was decided, the
 alternative, and the consequence, until the user reviews them at the end of the milestone.
 
+**Cross-device jobs.** SSH setup authorizes mapping management on the existing laptop pairing
+instead of replacing its token. A laptop connected with a pairing code can still sync and list
+mappings. The phone lists mappings under its existing Connection section. Temporary uploads use
+the same 25 MiB limit as learner images. A larger source must already be readable on the backend
+or be made available through a mapping.
+Before replying to a result synced from the server, a focused laptop waits 0.3 s and pulls again,
+so two open devices don't both answer. Alternative: locks between devices. On a very slow
+connection a double reply and a lesson copy remain possible. A device keeps a job only while a
+lesson links to it, instead of marking deleted jobs and reviving them. A path that exists on the
+device wins over a mapping. The same path on both devices then means each device's own file.
+
+**PDF area selection ([plan](plans/pdf-area-selection.md)):**
+
+- **Text selection is off while Select area is on** (wheel scrolling still works). Alternative:
+  draw with a modifier key. A touch drag over a page draws instead of scrolling.
+- **Ask and Side chat attach the picture first.** A refused picture adds no citation or source line,
+  keeps the rectangle and shows why. Alternative: add the citation anyway.
+- **Side chat always goes to the current step's thread,** like text selection, even while an older
+  thread is open.
+- **Code sessions and syllabus pages show Select area only while Drawing Pad is available,** with
+  only that action.
+- **A rectangle with a side under 8 px on screen counts as a click** and clears.
+- **Esc in the PDF search box still closes search;** elsewhere in the viewer it clears the
+  rectangle, then leaves the mode, then closes search.
+- **The action bar hides while any text is selected,** so it never shows beside the text-selection
+  bar.
+
+**Coverage refresh after a done block** ([plan](plans/syllabus-continuity.md)):
+
+- **Every successful `mark_syllabus_block_done` refreshes,** also on a block already done; a
+  learner's change refreshes only when the status turns to Done. Alternative: the tool refreshes
+  only on that transition too. Re-marking can cost one more extraction and check.
+- **Saving the whole syllabus or applying a Chat proposal never refreshes,** only the block
+  status change and the tool. Alternative: compare statuses on every write.
+- **A turn aborted by a rewind starts no refresh,** so discarded teaching is not extracted. The
+  block stays done and the next launch that needs it checks it.
+- **Only the finished block is reassessed.** New concepts are course evidence, so other blocks
+  can then show *Outdated*. Alternative: reassess every outdated block, at more model usage.
+- **Saved coverage shows *Outdated* once after this update,** because the numbered prompt is part
+  of each block's fingerprint. Alternative: leave the prompt out of the fingerprint.
+- **A launch check and a done refresh can assess the finished block at the same time** when the
+  next block is started at once. Alternative: share the running check; it costs one extra call.
+- **The log names a failed model call's error type only,** because provider messages can repeat
+  the prompt. Alternative: log a cleaned message, which says more about the cause.
+
 **Manual Android builds.** Signed APK artifacts expire after one day instead of using the repository
 default. This limits how long anyone signed in to GitHub can download a development build from the
 public repository. A missed download requires a fresh run.
@@ -90,6 +135,8 @@ stale grade.
   prerequisites. Compare assessment
   inputs per block so unrelated graph edits leave results valid. Manual checks cover
   the course. Failure warns and allows study to continue.
+- **User decision (2026-12-28):** coverage also refreshes after a block is done, once the
+  remaining concepts of its lessons are extracted.
 - **Learn this** preserves the original objective across edits and cannot complete a
   whole block. Only whole-block Teaching and Practice retain that tool.
 - **Implementation choice for review.** Use the existing `not_started` status to identify
@@ -171,6 +218,9 @@ stale grade.
 - **Before the first model listing, a signed-in Codex account shows `untested` with no warning**,
   then `ready`; a newer-than-tested binary stays `untested` with its warning. Alternative: probe
   `codex` at startup. Consequence: matches Antigravity and keeps app startup fast.
+- **Listing models stops Codex again when nothing uses it** (user's choice, 2026-12-27).
+  Alternative: never start Codex for the app-launch refresh. Consequence: the model list stays current
+  without an idle process of about 130 MB; the first Codex message starts Codex again.
 - **Sign-out deletes `<data dir>/codex/auth.json` even if `codex` cannot run or refuses logout.**
   Alternative: fail sign-out when `account/logout` errors. Consequence: a broken CLI never traps a
   saved login in Verstehen.
@@ -417,9 +467,9 @@ stale grade.
   their folder. Consequence: renaming a folder never invalidates a session's prompt cache.
 - **The window event is `verstehen:folder-files-changed`**, like the app's other window events.
   Alternative: the bare name in the plan. Consequence: none beyond the name.
-- **Folder-file cleanup lives in `write_ledger`**, and `replace_contents` (LearnHarness re-import)
-  clears every row. Alternative: clean up in the delete actions only. Consequence: every local
-  ledger write that drops a folder cleans its row, and a re-import never inherits old attachments.
+- **Folder-file cleanup lives in `write_ledger`.** Alternative: clean up in the delete actions
+  only. Consequence: every local ledger write that drops a folder cleans its row. Additive
+  LearnHarness transfer keeps existing folders and their local attachments intact.
 - **The panel's `inherited` groups are not de-duplicated across folders**; the effective roots
   are. Alternative: show a path only under its nearest folder. Consequence: a path attached to a
   folder and its parent appears in both groups.
@@ -481,12 +531,6 @@ stale grade.
 - **A change to what sync sends** (for example a new entry or marker type) needs a migration, even
   an empty one, so mismatched peers are refused at the handshake.
 
-## Decided, not yet implemented
-
-**Session files & document viewer, Step 2 (visual PDF snipping):**
-
-- **Deferred:** visual drag-box PDF region snipping remains deferred.
-
 ## Deliberate differences from LearnHarness
 
 ### Session and turns
@@ -504,9 +548,12 @@ stale grade.
 - **No subscription staging.** Background consent is asked before automatic input is added. Automatic
   input is saved before dispatch; if the request fails, a Retry delivers it once. LH stages and
   retries as foreground instead.
-- **Wakes** are triggered by events (settled turn, finished job, any session change, finished
-  compaction, settings save, jobs poll). A pending delivery shares an owed probe handoff's wake
-  when its background policy allows it. Signing in is not a trigger.
+- **Job wakes** require a visible, focused lesson and use activation and existing change events.
+  Probe handoff recovery retains its existing triggers. The answer turn and other active turns may
+  accept job input even when their client loses focus.
+- **Session deletion while jobs run.** Deleting a session is allowed while background jobs are
+  running: it unlinks that conversation's jobs and stops physical work once no link remains.
+  LearnHarness refuses session deletion with 409 while any job is running.
 - **The compaction marker is appended** at the end of the log, with `last_summarized_entry_id`;
   readers of a session's tail skip it (Retry still stops at it). LH inserts it in place.
 - **No "include reasoning" compaction switch.** Same-model ChatGPT replies with signed thinking,
@@ -523,6 +570,12 @@ stale grade.
   text to LH's notes import (`importNotes`, `create_folders=False`). Extracted notes land in the
   active Folder View folder or the session's folder (or unfiled at top level), never mirroring disk
   paths into sidebar folders.
+- **Notes stay readable in Obsidian.** The editor writes wikilinks, embeds, callouts and tags without
+  escapes, image links the way Obsidian decodes them, and no `<br />` for an empty line
+  (only an empty list item or a gap between numbered lists keeps it, or the list would change). LH's
+  CodeMirror note saves the typed source. Alternative: keep Crepe's `<br />`. Consequence: extra empty
+  lines vanish when the note is reopened. Opening a note that has the old markup rewrites it; the
+  alternative was to wait for the next edit, leaving old notes broken in Obsidian until then.
 - **Sidebar folder Delete confirmation.** Like LH `069a6a11`, deleting a sidebar folder deletes its
   subfolders and sessions (`preserve-graph` or `delete-nodes`) and moves imported notes up to the
   parent. Unlike LH (which deletes immediately whenever no sessions are inside), Verstehen also
@@ -545,7 +598,9 @@ stale grade.
 - **Persisted composer drafts.** Unsent composer text, quotes, and uploaded images are saved per
   session and for `/session/new` in device-local `localStorage` (`verstehen-composer-drafts`,
   capped at 100 entries) across lesson switches and app restarts, and cleared on send or session
-  delete. LearnHarness keeps composer drafts in memory only.
+  delete. Unsent question answers and practice thinking are saved with them until the question or
+  problem closes, and so are unsent side questions. Pressing Send forgets
+  the saved draft at once, so sent work never looks unsent; only a failed send brings it back. LearnHarness keeps all of these in memory only.
 
 ### Teaching and questions
 
@@ -602,6 +657,16 @@ stale grade.
   NULL. Side threads anchor only to an entry (`anchor_message_id`).
 
 ### Background jobs
+
+- **Shared execution, independent delivery.** Laptop and server sync one logical job and its
+  current attempt. Conflict copies share execution and usage through independent session links.
+  Cancellation and rewind affect the relevant link. Saved lesson markers determine whether a
+  result still needs delivery. LearnHarness has no cross-device execution or focus gate.
+
+- **Explicit remote recovery and previews.** Restart needs an unreachable owner and 60 seconds
+  without progress. The destination checks model access, consent and sources before changing the
+  attempt. A replacement applies to all links still waiting. Preview reuses the result card and
+  leaves delivery to the lesson. LearnHarness has no peer restart or independent result preview.
 
 - **Worker errors appear at dispatch.** Unlike a failure card shown at delivery, the expandable
   error belongs to the attempt that failed. This avoids attributing an old error to a retry.
@@ -764,7 +829,10 @@ stale grade.
   rendered as read-only citation cards (they do not open the file); Code sessions keep `Files`
   viewer-only (explicit attachments plus inherited sidebar-folder roots, no Side chat, Ask/quote
   buttons, or Code agent prompt/MCP wiring, and hidden on remote clients and `code_session_not_local`
-  stubs). Visual PDF snipping waits for Step 2.
+  stubs). A PDF area can still go to the Drawing Pad there.
+- **PDF area selection.** **Select area** in the PDF toolbar draws a rectangle whose picture, cut
+  from the PDF itself, goes to **Ask** (with a page citation), **Side chat**, or **Send to Drawing
+  Pad**. LearnHarness has no in-app PDF viewer. Its snipping of tutor messages (Cite) is not built.
 - **Manual Refresh files:** re-read roots, refresh the expanded tree, and reload the active viewer
   with saved reading positions; image/PDF URLs bypass browser caches. Automatic root refreshes stay
   lightweight. Disk changes appear on demand, without a filesystem watcher.
@@ -773,8 +841,10 @@ stale grade.
   it is created. Consequence: moving a session into or out of a folder changes its files at once.
 - **Inherited roots cannot be detached from a session:** Alternative: a per-session hide.
   Consequence: remove them from the folder instead; the session's own attachments detach as before.
-- **Folder files are laptop-only and never synced**, like session files. Alternative: sync them.
-  Consequence: other devices show no **Files…** item and no inherited roots.
+- **Mapped folders.** Settings → Sync grants global read to matching roots on laptop and server
+  using a laptop credential authorized at server setup. Learning tools trust relative paths within
+  those roots. Only portable session and inherited attachment references sync. The Files viewer and
+  temporary sources stay local. LearnHarness has no cross-device file mappings.
 - **Orphan rows from sync-deleted folders are ignored, not cleaned.** Alternative: sweep them.
   Consequence: a few unused rows can stay; deleting a folder locally removes its row at once.
 
@@ -823,6 +893,18 @@ stale grade.
 
 ### Plugins
 
+- **Marimo Visualizer** ships built in and disabled. It ports
+  [the community plugin at 13ee50c](https://github.com/yualk/learnharness-marimo/tree/13ee50c54b4d15ba67556015702cf3b73a2d3bda)
+  to a Python backend. Teacher and practice call the same five tools directly. A separate
+  local Python permission gates execution. The frontend uses Verstehen's generic tool renderer
+  and a single `ctx.backend.request({op, input})` bridge because the original operation names
+  contain hyphens. Null inputs to optional tool arguments mean omitted. The plugin needs no
+  Node.js runtime. Python processes inherit a POSIX ownership lock in place of LearnHarness's
+  claim files. uv can repair an existing venv after a Python upgrade. The launcher targets
+  Linux and macOS, with no Windows-specific startup code.
+- **Desktop plugin frames use `127.0.0.2`**, a separate loopback address from the desktop
+  cookie host. LearnHarness Marimo uses `127.0.0.1` and needs its bind address, host checks
+  and generated URLs adapted for Verstehen. Cookies are shared across ports on one host.
 - **`@ctx.expose` and `ctx.backend.<name>(input)`** replace LH's `ctx.handle` and `ctx.call`: a
   backend function is exposed by decorator, and the frontend calls it through a Proxy over one
   host route, so plugin authors write no endpoints.
@@ -973,3 +1055,104 @@ stale grade.
 ### Chat graph proposals
 
 - Chat is Verstehen-only. `propose_graph_changes` shows learner-approved additions, edits, deletion and merges; nothing is written until selected Apply. Additions use the fixed auditor before preview, graph writes have Chat-session provenance and no coverage/checkpoints, and Code agents remain read-only.
+
+### LearnHarness transfer
+
+- **Verstehen is the principal copy; import never replaces a session.** Matching uses ordered
+  message ids because conversion can change content. Export alone permits a named, explicit
+  per-session overwrite; default choices remain extend, copy or skip. LearnHarness has no
+  corresponding Verstehen transfer interface. See [the approved plan](plans/learnharness-transfer.md).
+- **Notes are opt-in** (the user's decision, 2026-12-28). Session notes do not move unless **Notes**
+  is ticked, in either direction. An overwritten chat keeps its LearnHarness note either way.
+- **Notes and notebooks stay on this device while paired.** The orchestrator confirmed they keep
+  their ordinary local-only semantics. Session, graph, prompt and image transfers use sync-logged
+  transactions; failures roll back the log before any peer can receive it.
+
+### LearnHarness transfer review queue
+
+- **Unreadable or foreign-host SingletonLock refuses export.** Alternative: assume no live local
+  process. Consequence: the user must close LearnHarness and resolve the stale lock before export;
+  this avoids overwriting a potentially active folder on a shared filesystem.
+- **Transfer refuses symlinked paths.** Alternative: follow their targets. Consequence: choose a
+  real data folder and regular note/notebook files; destination boundaries stay explicit.
+- **Native Antigravity resume references are accepted as input but not exported.** Alternative:
+  carry local process references into another app. Consequence: imported history is replayed rather
+  than resuming an unrelated native process; LearnHarness itself treats these references as local.
+
+- **The separate Knowledge graph and folders checkbox starts checked.** It unions the whole graph,
+  including knowledge from skipped or absent sessions; disabling it still transfers the selected
+  sessions' folder ancestry. Provenance to absent sources stays intact. For skipped sessions already
+  present, only references and coverage for messages that destination lacks are left out. Alternative:
+  implicitly filter graph knowledge by selected sessions. Consequence: the checkbox explains the
+  independent scope and avoids losing knowledge from deleted, Chat or Code sessions.
+- **Extraction usage deduplicates by bucket counts.** LearnHarness stages cannot encode arbitrary
+  Verstehen call ids. Compare source, role, time, model and token counts while retaining each bucket's
+  multiplicity. Alternative: presence-only deduplication. Consequence: two real identical calls stay
+  two calls, while re-importing the same log adds none.
+- **Shared Verstehen jobs get independent LearnHarness records on export.** LearnHarness stores
+  one owner per job; Verstehen can link one execution to several sessions. Derive a stable job id
+  per owning session, and match the original tool call on re-import to reuse the local link.
+  Alternative: export a single record owned by only one session. Consequence: every exported
+  session can render its jobs without duplicating local executions on the return trip.
+- **New imported sessions use Verstehen's configured model defaults.** Provider/model attribution
+  stays in message and usage history; existing destination model choices are never changed.
+  Alternative: guess a local account from LearnHarness provider coordinates. Consequence: import
+  never binds portable history to an unrelated local subscription or reads credentials to do so.
+
+### LearnHarness transfer review corrections
+
+- **Native ids and copy lineage decide matching.** A session that cannot be exported is still a
+  destination. Existing ids and inherited hashes compare in either direction; new messages keep
+  native ids. Alternative: match against lossy exported snapshots or repeatedly hash whole copies.
+  Consequence: return transfers extend existing histories without duplicate sessions.
+- **Retired ids require an explicit copy selection.** Deleted sessions and reverted children get
+  fresh deterministic ids, unchecked with a reason; this includes child ids and folder ids that
+  peers reject. Alternative: reuse ids and rely on local inserts. Consequence: a selected restore
+  survives sync instead of being silently dropped by tombstones.
+- **Overwrite names the only session replaced.** A source-id collision with an unchosen session
+  produces a derived output id for the chosen target. The target's note is the comparison base;
+  conflicting LearnHarness text stays. Alternative: write under the source id regardless.
+  Consequence: unchosen sessions, jobs and notes remain intact.
+- **Portable prompt switches are nested JSON.** LearnHarness uses `agent.prompts` as a nested
+  object; Verstehen uses a literal SQLite key. Export preserves other settings and version, and
+  offers only the shipped intersection. Alternative: a flat JSON key. Consequence: LearnHarness's
+  own settings and prompt-resolution code activate the selected overrides.
+- **Preparation runs off the event loop.** Typed snapshots cache conversions, pin the SQLite read,
+  and fingerprint files, note roots and directory listings. Locks and final history/job checks
+  still guard the write. Alternative: several-hundred-line synchronous preparation on the API loop.
+  Consequence: previewing a library lets other requests continue without weakening stale checks.
+- **Rollback reports partial restoration.** Track actual mutations, attempt every restoration, and
+  report all failed paths plus the backup. Alternative: record attempted writes and stop on the
+  first restore failure. Consequence: an untouched file is never spuriously restored, and recovery
+  evidence remains available when one destination is unwritable.
+- **One source writes each destination.** Same id wins, then up to date, longest common prefix and
+  listing order. Identical sources share an up-to-date session: they never write its chat or jobs,
+  but add their notebooks and note under the normal rules, after the writer's. Alternative: let
+  both write. Consequence: a fork never merges into or replaces the original's tail; a note or
+  notebook that conflicts stays behind with a warning, and the row still counts as unchanged.
+- **A notebook keeps its owning session.** A newer revision updates an existing record without
+  moving it to the incoming session. Alternative: take the incoming session. Consequence: a shared
+  notebook coming back does not leave the Verstehen session that made it.
+- **An export repairs what older exports wrote wrongly.** Verstehen keeps tool arguments as the
+  provider's JSON text, editor blank lines as `<br />`, and job attempts; LearnHarness reads only
+  argument objects and shows the breaks as text. Every export writes its shape, and also rewrites
+  chats and jobs already in the folder, selected or not, that still have our argument text or job
+  fields (backed up and named in the preview). Breaks go only from text the learner typed, never
+  from code. Consequence: chats LearnHarness wrote itself are never rewritten by the repair.
+- **Notes compare as the Notes editor repairs them.** Blank-line `<br />`, image links and line
+  endings do not make two notes differ; code is compared literally. Alternative: compare raw text.
+  Consequence: opening an imported note does not make the next import add another copy.
+- **Exported jobs are found again by tool call.** An ordinary export reuses the job id LearnHarness
+  already has for that chat and tool call, even when the execution became shared or stopped being
+  shared. Alternative: derive the id afresh. Consequence: a chat never holds two job files for one
+  call, which a later import would refuse.
+- **A written session takes folder and checkpoint only from its own source.** An unselected session
+  whose id is the destination's lends neither; with no folder the destination keeps its own.
+  Alternative: match records by id alone. Consequence: an unticked original never files or
+  checkpoints the chat its fork extends.
+- **Unreadable chats and taken job ids are reserved.** A session matching an unreadable chat is
+  unavailable; a new one whose job id is taken becomes a copy. Alternative: treat the id as free or
+  skip the job. Consequence: the user fixes or removes that chat in LearnHarness to transfer.
+- **The root is not a Verstehen placement.** An overwrite keeps the replaced folder unless the
+  Verstehen session is in a folder. Alternative: move it to the root. Consequence: LearnHarness
+  filing is never lost to an unfiled session.

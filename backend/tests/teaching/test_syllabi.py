@@ -367,6 +367,7 @@ def test_launch_session_injects_brief_and_mark_done_tool(tmp_path: Path):
                 service.provider_policy,
                 service.usage_store,
                 notifications,
+                service.extraction_service,
             )
             service.syllabus_service = syllabus_service
             service.notifications = notifications
@@ -475,12 +476,12 @@ def test_coverage_check_with_function_model_and_staleness(tmp_path: Path):
                                     "reason": "Covers OLAP but misses star schema.",
                                     "objectives": [
                                         {
-                                            "objective": "Compare OLTP and OLAP",
+                                            "number": 1,
                                             "status": "covered",
                                             "reason": "Covered by OLAP concept.",
                                         },
                                         {
-                                            "objective": "Design a star schema",
+                                            "number": 2,
                                             "status": "missing",
                                             "reason": "No star schema concept yet.",
                                         },
@@ -492,7 +493,7 @@ def test_coverage_check_with_function_model_and_staleness(tmp_path: Path):
                                     "reason": "No ETL concepts extracted.",
                                     "objectives": [
                                         {
-                                            "objective": "Explain slowly changing dimensions",
+                                            "number": 1,
                                             "status": "missing",
                                             "reason": "No ETL concepts extracted.",
                                         }
@@ -840,11 +841,9 @@ def test_unlinked_session_loses_brief_and_mark_done_permission(tmp_path: Path):
     asyncio.run(scenario())
 
 
-def test_sync_prunes_deleted_session_in_both_orders_and_replace_clears_syllabi(
+def test_sync_prunes_deleted_session_in_both_orders(
     tmp_path: Path,
 ):
-    from verstehen.store.replace import StoreContents, replace_contents
-
     async def scenario():
         async with (
             open_database(tmp_path / "a.db") as db_a,
@@ -912,10 +911,6 @@ def test_sync_prunes_deleted_session_in_both_orders_and_replace_clears_syllabi(
             assert got_b2 is not None
             assert got_b2.title == "Course v2"
             assert got_b2.blocks[0].session_ids == [s2.id]
-
-            # Full data replacement clears folder_syllabi.
-            await replace_contents(db_a, StoreContents())
-            assert await store_a.get("f_s") is None
 
     asyncio.run(scenario())
 
@@ -1065,6 +1060,7 @@ def test_turn_instructions_uses_problem_first_only_for_linked_teach_sessions(
                 service.provider_policy,
                 service.usage_store,
                 notifications,
+                service.extraction_service,
             )
             launched = await service.syllabus_service.launch_block_session(
                 "f_opt", "b1", SyllabusLaunchInput(kind="teach")

@@ -7,6 +7,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
 
+from . import binary
+
 if TYPE_CHECKING:
     import mcp_types as types
     from acp import RequestError
@@ -152,6 +154,15 @@ def is_sign_in_error(error: RequestError) -> bool:
     return error.code == -32000 or any(hint in message for hint in SIGN_IN_HINTS)
 
 
+def link_login(gemini: Path) -> None:
+    """Let `agy` find its own login file, which it uses when the system has no keyring."""
+    login = binary.login_file()
+    if login.is_file():
+        folder = gemini / binary.APP_DATA_DIR
+        folder.mkdir()
+        (folder / login.name).symlink_to(login)
+
+
 class AgyProcess:
     """One `agy acp` process with its single ACP session, running in a private workspace.
     The listener hears its updates; the caller owns `close`.
@@ -213,7 +224,9 @@ class AgyProcess:
                 }
             )
         )
-        (self.directory / "gemini").mkdir()
+        gemini = self.directory / "gemini"
+        gemini.mkdir()
+        link_login(gemini)
         (agents / f"{AGENT_NAME}.md").write_text(
             AGENT_FILE.format(name=AGENT_NAME, instructions=instructions)
         )
@@ -226,9 +239,9 @@ class AgyProcess:
                     "--agent",
                     AGENT_NAME,
                     "--gemini-dir",
-                    str(self.directory / "gemini"),
+                    str(gemini),
                     "--app-data-dir",
-                    "antigravity-cli",
+                    binary.APP_DATA_DIR,
                     cwd=workspace,
                     env={"AGY_CLI_DISABLE_AUTO_UPDATE": "true", "BROWSER": "true"},
                     stderr=asyncio.subprocess.DEVNULL,

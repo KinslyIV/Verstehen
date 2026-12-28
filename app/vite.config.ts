@@ -144,6 +144,8 @@ export default defineConfig({
 						'remark-gfm',
 						'remark-math',
 						'remark-breaks',
+						'mdast-util-gfm-task-list-item',
+						'mdast-util-to-markdown',
 						'remark-rehype',
 						'rehype-raw',
 						'rehype-sanitize',

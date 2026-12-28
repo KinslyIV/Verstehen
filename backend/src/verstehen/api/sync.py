@@ -5,7 +5,7 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel, Field
-from starlette.responses import JSONResponse
+from starlette.responses import JSONResponse, Response
 
 from verstehen.api.sessions import ApiError, Ok
 from verstehen.session.rewind import RewindService
@@ -90,6 +90,26 @@ class PullResponse(BaseModel):
     has_more: bool
 
 
+SYNC_ID_HEADER = "X-Verstehen-Sync-Id"
+
+
+async def identify_sync_peer(request: Request, sync_id: str | None) -> bool:
+    if sync_id is None:
+        return True
+    state = request.app.state
+    pairing_id = request.state.device_id
+    if sync_id == await state.sync_store.device_id():
+        return False
+    if not await state.devices_store.bind_sync_identity(pairing_id, sync_id):
+        return False
+    state.sync_service.note_peer_activity(sync_id)
+    return True
+
+
+def invalid_sync_identity() -> JSONResponse:
+    return JSONResponse({"error": "Sync identity does not match this pairing."}, 409)
+
+
 def _missing_images_response(missing: list[str]) -> JSONResponse:
     return JSONResponse(
         MissingImagesError(
@@ -147,6 +167,12 @@ async def sync_push(
     if body.schema_version != server_schema:
         return _schema_mismatch_response(server_schema, body.schema_version)
 
+    sync_id = request.headers.get(SYNC_ID_HEADER)
+    if sync_id is not None and (
+        sync_id != body.device_id or not await identify_sync_peer(request, sync_id)
+    ):
+        return invalid_sync_identity()
+
     data_dir = request.app.state.data_dir
     runtimes: RuntimeRegistry = request.app.state.runtimes
     prompt_lock: asyncio.Lock = request.app.state.prompt_lock
@@ -156,9 +182,13 @@ async def sync_push(
 
     try:
         push = InboundPush(body.changes)
+        job_sessions = await sync_store.job_sessions(push.changes)
+        linked_sessions = set().union(*job_sessions.values())
         async with (
             prompt_lock,
-            lock_sync_sessions(runtimes, push.session_ids) as busy_sessions,
+            lock_sync_sessions(
+                runtimes, push.session_ids | linked_sessions
+            ) as busy_sessions,
             rewind_service.receiving(
                 [c for c in push.changes if c.session_id not in busy_sessions]
             ) as winding_down,
@@ -168,7 +198,16 @@ async def sync_push(
             tombstoned = await sync_store.tombstoned_sessions(push.session_ids)
             applicable = _applicable_changes(push.changes, tombstoned, busy_sessions)
             image_refs = extract_image_refs(applicable, data_dir)
-            async with request.app.state.images_lock if image_refs else nullcontext():
+            affects_jobs = any(
+                change.entity in ("job", "session_job", "rewind")
+                or (change.entity == "session" and change.op == "delete")
+                for change in applicable
+            )
+            async with (
+                request.app.state.images_lock
+                if image_refs or affects_jobs
+                else nullcontext()
+            ):
                 if image_refs:
                     missing = await asyncio.to_thread(
                         missing_local_images, data_dir, image_refs
@@ -215,6 +254,7 @@ async def sync_push(
 )
 async def sync_pull(
     request: Request,
+    response: Response,
     sync_store: SyncStoreDependency,
     schema_version: int = Query(...),
     since: int = Query(default=0, ge=0),
@@ -223,6 +263,10 @@ async def sync_pull(
     server_schema = await sync_store.schema_version()
     if schema_version != server_schema:
         return _schema_mismatch_response(server_schema, schema_version)
+
+    if not await identify_sync_peer(request, request.headers.get(SYNC_ID_HEADER)):
+        return invalid_sync_identity()
+    response.headers[SYNC_ID_HEADER] = await sync_store.device_id()
 
     prompt_lock: asyncio.Lock = request.app.state.prompt_lock
     async with prompt_lock:

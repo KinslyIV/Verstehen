@@ -26,7 +26,7 @@ Backend, `backend/src/verstehen/teaching/`:
 | `plan/` | `plan_init` (`tool.py`), the tree and statuses (`tree.py`), Mermaid parsing, `current_plan` and plan blocks (`history.py`) |
 | `delivery.py` | `send_to_user` and the `NarrationGuard`, used by both agents when prose delivery is on (Claude models) |
 | `prose.py` | `teacher_prose`: which text counts as teacher prose (shared by side chat and graph coverage) |
-| `files/` | the learner-file tools `read`, `ls`, `find`, `grep`, with protected locations (including plugin data, the app database, and `backups/`) and the File access policy. `SourceAccess` takes the session's `extra_folders` and `extra_files` (attached paths): they are readable even when File access is restricted, a single attached file exposes only that file, and `denied()` still wins inside them. `session_source_access` builds it fresh per call, so a mid-session attach applies at once; the agent's file tools, `show_image`, and the `pdf` and `visual` workers (`jobs/runner.py`) all inherit the same session's paths and no other session's |
+| `files/` | the learner-file tools `read`, `ls`, `find`, `grep`, with protected locations (including plugin data, the app database, and `backups/`) and the File access policy. `SourceAccess` takes the session's `extra_folders` and `extra_files` (attached paths): they are readable even when File access is restricted, a single attached file exposes only that file, and `denied()` still wins inside them. `session_source_access` builds it fresh per call, so a mid-session attach applies at once; the agent's file tools, `show_image`, and the `pdf` and `visual` workers (`jobs/runner.py`) all inherit the same session's paths, plus global mapped roots |
 | `images.py`, `image_dimensions.py` | `show_image` and learner-image loading and normalization |
 | `job_tools.py` | the `research`, `pdf`, `visual`, `demo` tools; they call an injected `start_job` |
 | `graph_tools.py` | the prober's `list_sessions` and `list_propositions` |
@@ -44,6 +44,11 @@ Frontend, `app/src/lib/`:
 | `questions/` | `question-dock.svelte` (replaces the composer while a question is pending; its fields are `markdown-input.svelte`), `answered-card.svelte` (answers and thinking render through `learner-markdown.svelte`), `question-core.ts` (LH's `buildAnswer`, grading, shuffle, pending detection), keyboard rules, confidence inputs, the Esc dialogs, `tool-content.svelte`; adaptive layout in `question-layout.svelte.ts` (shared by pending and answered cards), `dock-switch.ts` (reading position and focus), `dock-height.ts` (the dock's height budget: caps the areas to the transcript's height, else scrolls the whole card) |
 | `stations/` | the Station Practice page: `stations-page.svelte` (lessons list, plan, states), `station-card.svelte`, `stations.svelte.ts` (`StationsState`: reads, refetch on `verstehen:graph-changed` and `verstehen:sessions-changed`, a slower older response never wins), `practice-launch.svelte.ts` (`PracticeLaunch`: models, setup dialog, one request id per attempt, `stashOpening`, navigate), `stations.ts` (labels and the launch payload) |
 | `teaching/` | phases and dividers, the probe assessment, the plan diagram (`plan-diagram.svelte`, `plan-layout.ts`, `plan-navigation.ts`: clickable live nodes jump to teaching passages, and Expand opens a full-window pan/zoom dialog), `send_to_user` prose and the shared index of tool replies and acknowledged job calls (`delivery.ts`), live tool results (`response-prose.ts`), image card (click to zoom edge-to-edge in the shared zoom dialog, see [jobs](jobs.md)), file-access helpers |
+
+Mapped roots resolve local paths, the other backend's absolute paths, and portable
+`mapped:<id>/<relative path>` references. Resolution still checks protected locations and refuses
+symlink segments in mapped paths. Server file access defaults to restricted. A job-only upload
+is readable only through that job's source override.
 
 ## How it works
 
@@ -71,14 +76,17 @@ retry counts still belong to the same run. `AgyTurn` owns stopping and persisten
   with the question on the left, options and confidence on the right, and thinking below.
   Short questions stay at the default width, with long code lines scrolling inside the block.
   Answered cards wait until they are near the viewport before measuring their own available
-  width. The same controls stay mounted across a switch.
+  width. In narrow option rows, the result tag sits below the answer text. The same controls
+  stay mounted across a switch.
   `dock-switch.ts` tracks visible blocks and options so a resize can preserve the reading position
   without finding individual characters.
 - **Dock height.** `dock-height.ts` subtracts fixed controls (the card's header with its
   Collapse button and `dock-footer.svelte` with the model picker, keyboard hint and submit
   controls) from the available height for both questions and practice. When the remaining scroll
   area would show fewer than about three lines, the whole card scrolls instead. The focused editor
-  stays reachable. An arrangement change with no visible focus or reading anchor leaves the
+  stays reachable. On focus or resize, the dock reveals the form when it fits and otherwise
+  brings the submit button into view as far as the focused field allows.
+  An arrangement change with no visible focus or reading anchor leaves the
   height change free to restore the current paragraph.
 
 - **Which agent runs** is derived: the prober until a successful `probe_done`, then the teacher.

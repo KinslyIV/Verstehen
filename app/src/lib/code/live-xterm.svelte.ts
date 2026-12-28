@@ -258,7 +258,9 @@ export class LiveXterm {
 				if (payload?.type === 'replay-start') {
 					this.#replaying = true;
 					gate.start(replaySize(payload.cols, payload.rows), payload.undelivered === true);
-				} else if (payload?.type === 'replay-end') gate.end();
+				} else if (payload?.type === 'replay-size')
+					gate.resize(replaySize(payload.cols, payload.rows));
+				else if (payload?.type === 'replay-end') gate.end();
 				else if (payload?.type === 'replay-settled') gate.settle();
 				else if (payload?.type === 'exit') {
 					exited = true;

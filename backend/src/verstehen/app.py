@@ -31,10 +31,12 @@ from verstehen.api.code import router as code_router
 from verstehen.api.code_agent import router as code_agent_router
 from verstehen.api.codex import router as codex_router
 from verstehen.api.demo_browser import router as demo_browser_router
+from verstehen.api.file_mappings import router as file_mappings_router
 from verstehen.api.graph import router as graph_router
 from verstehen.api.health import router
 from verstehen.api.images import router as images_router
 from verstehen.api.jobs import router as jobs_router
+from verstehen.api.lh_transfer import router as lh_transfer_router
 from verstehen.api.mcp import StatelessMcpEndpoint
 from verstehen.api.plugins import router as plugins_router
 from verstehen.api.prompts import router as prompts_router
@@ -66,6 +68,7 @@ from verstehen.jobs.workers.browser import (
     playwright_runner_provider,
 )
 from verstehen.jobs.workers.headless import DemoRunner
+from verstehen.lh_transfer.service import TransferService
 from verstehen.memory import trim_memory
 from verstehen.plugins.core import CORE_PLUGINS
 from verstehen.plugins.mcp_servers import read_mcp_access
@@ -163,6 +166,7 @@ DESKTOP_CSP = (
     "style-src 'self' 'unsafe-inline' https:; "
     "img-src 'self' data: blob: 'unsafe-inline' https:; "
     "font-src 'self' data: 'unsafe-inline' https:; "
+    "frame-src 'self' http://127.0.0.2:*; "
     "connect-src 'self' http://127.0.0.1:* ws://127.0.0.1:* 'unsafe-inline' https:"
 )
 
@@ -224,7 +228,7 @@ def create_app(
             state.session_files_store = session_files_store = SessionFilesStore(
                 database
             )
-            settings_store = SettingsStore(database)
+            settings_store = SettingsStore(database, default_restricted=settings.server)
             session_notes_store = SessionNotesStore(database)
             state.notes_collection = notes_collection = NotesCollection(
                 settings_store, session_notes_store, settings.data_dir
@@ -336,6 +340,7 @@ def create_app(
                 session_files_store=session_files_store,
             )
 
+            await job_runner.clean_sources()
             state.images_lock = images_lock = job_runner.images_lock
 
             async def wait_for_compaction(session_id: str) -> None:
@@ -376,6 +381,18 @@ def create_app(
                 lambda revision: notifications.publish(
                     Notification(type="graph-changed", revision=revision)
                 ),
+            )
+
+            def imported():
+                notifications.publish(Notification(type="chats-changed"))
+                notifications.publish(Notification(type="graph-changed"))
+
+            state.lh_transfer_service = TransferService(
+                database,
+                settings.data_dir,
+                runtimes,
+                imported,
+                (prompt_lock, prompt_edit_lock),
             )
 
             state.extraction_service = extraction_service = ExtractionService(
@@ -460,6 +477,7 @@ def create_app(
                 provider_policy,
                 usage_store,
                 notifications,
+                extraction_service,
                 settings.provider_events,
             )
             state.stats_service = StatsService(
@@ -486,12 +504,6 @@ def create_app(
                         "A turn is running in this session — try again when it finishes",
                         409,
                         "turn_in_flight",
-                    )
-                if await jobs_store.running(session_id):
-                    raise GraphRefused(
-                        "Background jobs are still running in this session — try again when they finish",
-                        409,
-                        "jobs_running",
                     )
 
             async def delete_graph_session(
@@ -616,6 +628,7 @@ def create_app(
                 runtimes,
                 delivery_service,
             )
+            turn_service.job_service = state.job_service
 
             state.prompt_overrides_service = prompt_overrides_service = (
                 PromptOverridesService(
@@ -669,6 +682,7 @@ def create_app(
                 forget_rewound=rewind_service.forget,
                 receive_rewinds=rewind_service.receiving,
             )
+            state.job_service.peer_connection = sync_service.owner_connection
             server_proxy = ServerProxy(sync_service)
             server_install_service = ServerInstallService(sync_store, sync_service)
             server_oauth_service = ServerOAuthService(server_proxy, callback_port)
@@ -687,6 +701,7 @@ def create_app(
             shutdown.push_async_callback(side_chat_service.close)
             shutdown.push_async_callback(note_edit_service.close)
             shutdown.push_async_callback(extraction_service.close)
+            shutdown.push_async_callback(syllabus_service.close)
             shutdown.push_async_callback(delivery_service.close)
             shutdown.push_async_callback(sync_service.close)
             shutdown.push_async_callback(server_install_service.close)
@@ -702,6 +717,7 @@ def create_app(
                 )
             else:
                 database.on_sync_write = sync_service.notify_local_change
+                delivery_service.pull_before_wake = sync_service.sync_now
                 sync_service.start()
 
             async def watch_settled_turns() -> None:
@@ -714,7 +730,7 @@ def create_app(
                     ):
                         await plugin_service.turn_settled(event.session_id)
 
-            delivery_service.start_watching()
+            delivery_service.start_watching(job_runner.reconcile)
             settled_watcher = asyncio.create_task(watch_settled_turns())
             shutdown.push_async_callback(cancel_task, settled_watcher)
             state.code_mcp = code_mcp = knowledge_mcp_app(
@@ -846,10 +862,12 @@ def create_app(
             allow_origins=["http://localhost"],
             allow_methods=["*"],
             allow_headers=["authorization", "x-verstehen-token", "content-type"],
+            expose_headers=["X-Verstehen-Focus-Client"],
         )
 
     app.include_router(auth_router)
     app.include_router(sync_router)
+    app.include_router(file_mappings_router)
     app.include_router(sync_status_router)
     app.include_router(server_setup_router)
     app.include_router(graph_router)
@@ -862,6 +880,7 @@ def create_app(
     app.include_router(syllabi_router)
     app.include_router(session_files_router)
     app.include_router(session_notes_router)
+    app.include_router(lh_transfer_router)
     app.include_router(code_router)
     app.include_router(code_agent_router)
     app.router.routes.append(

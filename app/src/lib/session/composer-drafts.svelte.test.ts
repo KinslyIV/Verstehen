@@ -1,5 +1,6 @@
 import { beforeEach, expect, test, vi } from 'vitest';
 import type { Reference, UserImage } from '#lib/api/client.js';
+import { emptyDraft } from '#lib/questions/question-core.js';
 import {
 	COMPOSER_DRAFTS_STORAGE_KEY,
 	NEW_SESSION_DRAFT_KEY,
@@ -67,6 +68,65 @@ test('saving_empty_or_whitespace_only_draft_removes_entry_and_clears_empty_stora
 	});
 	expect(readComposerDraft(sessionDraftKey('s1'))).toBeUndefined();
 	expect(localStorage.getItem(COMPOSER_DRAFTS_STORAGE_KEY)).toBeNull();
+});
+
+test('answers_and_thinking_round_trip_even_when_the_composer_is_empty', () => {
+	const docks = {
+		q1: {
+			answer: {
+				...emptyDraft(),
+				selection: { selected: new Set([0, 2]), otherSelected: true, dontKnow: false },
+				thinking: 'Because',
+				other: 'Something else',
+				confidenceIndex: 1
+			},
+			references: sampleReferences,
+			images: [sampleImage]
+		},
+		p1: { thinking: 'Power rule', references: [], images: [] }
+	};
+	saveComposerDraft(sessionDraftKey('s1'), { text: '', references: [], images: [], docks });
+	expect(readComposerDraft(sessionDraftKey('s1'))?.docks).toEqual(docks);
+});
+
+test('side_chat_drafts_round_trip_and_malformed_ones_are_dropped', () => {
+	const side = {
+		threads: { side_a: { text: 'Why?', images: [sampleImage], share: false } },
+		quote: { segment: 'a', text: 'A passage' }
+	};
+	saveComposerDraft(sessionDraftKey('s1'), { text: '', references: [], images: [], side });
+	expect(readComposerDraft(sessionDraftKey('s1'))?.side).toEqual(side);
+
+	localStorage.setItem(
+		COMPOSER_DRAFTS_STORAGE_KEY,
+		JSON.stringify({ [sessionDraftKey('s1')]: { side: { threads: { a: 1 }, quote: 'x' } } })
+	);
+	expect(readComposerDraft(sessionDraftKey('s1'))).toBeUndefined();
+});
+
+test('a_malformed_stored_answer_falls_back_to_safe_values', () => {
+	localStorage.setItem(
+		COMPOSER_DRAFTS_STORAGE_KEY,
+		JSON.stringify({
+			[sessionDraftKey('s1')]: {
+				docks: {
+					q1: { answer: { selection: { selected: [1, 'x'] }, text: 'Kept', confidenceIndex: 99 } },
+					q2: 'broken'
+				}
+			}
+		})
+	);
+	expect(readComposerDraft(sessionDraftKey('s1'))?.docks).toEqual({
+		q1: {
+			answer: {
+				...emptyDraft(),
+				selection: { selected: new Set([1]), otherSelected: false, dontKnow: false },
+				text: 'Kept'
+			},
+			references: [],
+			images: []
+		}
+	});
 });
 
 test('ignores_corrupt_storage_and_malformed_items', () => {

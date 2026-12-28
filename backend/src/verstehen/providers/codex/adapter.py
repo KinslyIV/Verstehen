@@ -47,7 +47,7 @@ def unavailable(error: CodexError) -> AccountUnavailable:
 
 class CodexAccountAdapter:
     """Own the one Codex account in `<data dir>/codex`: its login, models, and shared process.
-    Reporting the account never starts that process; listing models or running one does.
+    Reporting the account never starts it; listing models does, then stops it if unused.
     """
 
     def __init__(
@@ -126,6 +126,8 @@ class CodexAccountAdapter:
                 raise AccountUnavailable(
                     "Codex did not answer in time.", TRANSIENT_STATE
                 ) from error
+            finally:
+                await self.client.stop_if_unused()
             if epoch == self.models_epoch:
                 self.cached = catalog
                 self.login_refused = catalog is None

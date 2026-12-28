@@ -12,7 +12,7 @@
 	class="flex min-w-0 flex-1 flex-wrap items-center gap-x-0.5 gap-y-1 text-[13px] leading-tight"
 >
 	{#each members as id, i (id)}
-		<span class="flex items-center">
+		<span class="flex max-w-full min-w-0 items-center">
 			{#if i > 0}
 				{#if i === members.length - 1}
 					<LatexGlyph
@@ -30,7 +30,7 @@
 			{/if}
 			<span
 				data-testid="prop-chip-{id}"
-				class="rounded border border-border/70 bg-muted/30 px-1.5 py-0.5"
+				class="min-w-0 rounded border border-border/70 bg-muted/30 px-1.5 py-0.5 break-words"
 			>
 				{nameOf(id)}
 			</span>

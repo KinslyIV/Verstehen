@@ -53,9 +53,12 @@ table cell).
   displayed (shuffled for quizzes) order, answered ones prefix `A. ` to each lettered option (saved
   `option_order`, else the older-answer rule in [teaching](teaching.md)); other questions keep
   `1. label`.
+- **A PDF area** (**Select area** → **Side chat**) arrives as an image attached to the current
+  segment's thread, with `[name · p. N]` as its pending quote
+  ([frontend shell](frontend-shell.md#pdf-area-selection)).
 - **One thread per segment**, stored in `side_threads` and `side_exchanges`. With no thread
-  opened, the tab shows the current segment's thread; Ctrl+J opens it and a second press closes
-  the panel.
+  opened, the tab shows the current segment's thread; Ctrl+J opens it, dropping a quote
+  that waits in another thread, and a second press closes the panel.
 - **An answer streams like a turn.** `POST …/side-chats` saves the question and returns the thread;
   `GET …/side-chats/{thread}/stream` replays and then streams live, and also reattaches after a
   reload. A repeated request id returns the existing thread (reattach); a second ask while one is
@@ -129,4 +132,5 @@ table cell).
 - **Keep text valid Unicode.** LH's UTF-16 clipping can split a surrogate pair; the clip helper
   drops the incomplete character.
 - **Not ported:** LH's floating, draggable, docked window, the thread list, and the
-  window-state route. Cite's comment, clickable cards, and snipping are not built either.
+  window-state route. Cite's comment, clickable cards, and snipping of tutor messages are not built
+  either.

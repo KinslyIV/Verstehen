@@ -1,4 +1,5 @@
 import json
+from collections.abc import Iterable
 from datetime import UTC, datetime
 from typing import Literal
 
@@ -26,7 +27,8 @@ SESSION_OWNED_ENTITIES = frozenset(
         "entry",
         "side_thread",
         "side_exchange",
-        "job",
+        "session_job",
+        "portable_attachment",
         "artifact_view",
         "rewind",
     }
@@ -34,7 +36,7 @@ SESSION_OWNED_ENTITIES = frozenset(
 
 REWOUND_SYNC_LOG_PREDICATE = (
     "(sync_log.entity IN "
-    "('entry', 'side_thread', 'side_exchange', 'job', 'artifact_view') "
+    "('entry', 'side_thread', 'side_exchange', 'session_job', 'artifact_view') "
     "AND EXISTS (SELECT 1 FROM sync_tombstones t WHERE "
     "(t.entity = CASE sync_log.entity WHEN 'artifact_view' THEN 'entry' ELSE sync_log.entity END "
     "AND t.entity_id = sync_log.entity_id) "
@@ -43,14 +45,28 @@ REWOUND_SYNC_LOG_PREDICATE = (
 )
 """SQL that matches the stored changes of content a rewind deleted."""
 
+ACTIVE_JOB_SYNC_LOG_PREDICATE = (
+    "(sync_log.entity != 'job' OR ("
+    "sync_log.payload != '{}' AND EXISTS (SELECT 1 FROM session_jobs sj WHERE sj.job_id = sync_log.entity_id) "
+    "AND (json_extract(sync_log.payload, '$.result') IS NULL OR EXISTS ("
+    "SELECT 1 FROM jobs j WHERE j.id = sync_log.entity_id "
+    "AND COALESCE(json_extract(sync_log.payload, '$.generation'), 0) = j.generation "
+    "AND json_extract(sync_log.payload, '$.attempt') = j.attempt "
+    "AND json_extract(sync_log.payload, '$.owner_device_id') = j.owner_device_id "
+    "AND json_extract(sync_log.payload, '$.status') = j.status "
+    "AND json_extract(sync_log.payload, '$.revision') = j.revision))))"
+)
+"""SQL that hides unlinked jobs and superseded job results while keeping creation rows."""
+
 ACTIVE_SYNC_LOG_PREDICATE = (
-    "NOT (sync_log.entity IN "
-    "('session', 'entry', 'side_thread', 'side_exchange', 'job', 'artifact_view', 'rewind') "
+    "sync_log.entity != 'legacy_job' AND NOT (sync_log.entity IN "
+    "('session', 'entry', 'side_thread', 'side_exchange', 'session_job', 'portable_attachment', 'artifact_view', 'rewind') "
     "AND NOT (sync_log.entity = 'session' AND sync_log.op = 'delete') "
     "AND sync_log.session_id IS NOT NULL "
     "AND EXISTS (SELECT 1 FROM sync_tombstones t "
     "WHERE t.entity = 'session' AND t.entity_id = sync_log.session_id)) "
-    f"AND NOT {REWOUND_SYNC_LOG_PREDICATE}"
+    f"AND NOT {REWOUND_SYNC_LOG_PREDICATE} "
+    f"AND {ACTIVE_JOB_SYNC_LOG_PREDICATE}"
 )
 """SQL that hides rows of a deleted session or rewound content; they stay stored so origin sequences never repeat."""
 
@@ -142,6 +158,36 @@ async def redact_rewound(connection: Connection, session_id: str) -> None:
         f"AND {REWOUND_SYNC_LOG_PREDICATE}",
         (session_id,),
     )
+
+
+async def prune_unlinked_jobs(
+    connection: Connection,
+    job_ids: Iterable[str],
+) -> list[str]:
+    """Delete jobs left without links and redact their log payloads."""
+    ids = sorted(set(job_ids))
+    if not ids:
+        return []
+    rows = await connection.execute_fetchall(
+        "SELECT value FROM json_each(?) "
+        "WHERE NOT EXISTS (SELECT 1 FROM session_jobs WHERE job_id = value)",
+        (json.dumps(ids),),
+    )
+    unlinked = [str(row[0]) for row in rows]
+    if not unlinked:
+        return []
+    encoded = json.dumps(unlinked)
+    await connection.execute(
+        "DELETE FROM jobs WHERE id IN (SELECT value FROM json_each(?))",
+        (encoded,),
+    )
+    await connection.execute(
+        "UPDATE sync_log SET payload = '{}' "
+        "WHERE entity = 'job' AND payload != '{}' "
+        "AND entity_id IN (SELECT value FROM json_each(?))",
+        (encoded,),
+    )
+    return unlinked
 
 
 async def is_code_session(connection: Connection, session_id: str) -> bool:

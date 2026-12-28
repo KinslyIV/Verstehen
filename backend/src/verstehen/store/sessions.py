@@ -13,6 +13,7 @@ from verstehen.store.settings import ModelPick, ThinkingLevel
 from verstehen.store.syllabi import prune_session_from_syllabi
 from verstehen.store.sync_log import (
     append_sync_log,
+    prune_unlinked_jobs,
     record_tombstone,
 )
 
@@ -41,6 +42,11 @@ class Session(BaseModel):
             thinking_level=self.thinking_level,
         )
 
+
+SYNC_PEERS = (
+    "(EXISTS (SELECT 1 FROM sync_state WHERE server_url IS NOT NULL) "
+    "OR EXISTS (SELECT 1 FROM devices WHERE revoked_at IS NULL))"
+)
 
 IMAGE_HASH = re.compile(r"[0-9a-f]{64}")
 
@@ -208,11 +214,23 @@ class SessionsStore:
 
     async def delete(self, session_id: str) -> bool:
         async with self.database.transaction() as connection:
+            job_ids = [
+                str(row[0])
+                for row in await connection.execute_fetchall(
+                    "SELECT DISTINCT job_id FROM session_jobs WHERE session_id = ?",
+                    (session_id,),
+                )
+            ]
             async with connection.execute(
                 "DELETE FROM sessions WHERE id = ?", (session_id,)
             ) as cursor:
                 deleted = cursor.rowcount > 0
             if deleted:
+                await prune_unlinked_jobs(connection, job_ids)
+                await connection.execute(
+                    "DELETE FROM portable_attachments WHERE id = ?",
+                    (f"session:{session_id}",),
+                )
                 await prune_session_from_syllabi(connection, session_id, log_sync=True)
                 await record_tombstone(
                     connection, entity="session", entity_id=session_id
@@ -251,12 +269,24 @@ class SessionsStore:
                 await write_ledger(connection, ledger, previous, log_sync=True)
                 changed = True
                 self.database.mark_sync_dirty()
+            job_ids = [
+                str(row[0])
+                for row in await connection.execute_fetchall(
+                    "SELECT DISTINCT job_id FROM session_jobs WHERE session_id = ?",
+                    (session_id,),
+                )
+            ]
             orphaned = await find_unreferenced_image_hashes(connection, session_id)
             async with connection.execute(
                 "DELETE FROM sessions WHERE id = ?", (session_id,)
             ) as cursor:
                 deleted = cursor.rowcount > 0
+            await connection.execute(
+                "DELETE FROM portable_attachments WHERE id = ?",
+                (f"session:{session_id}",),
+            )
             if deleted:
+                await prune_unlinked_jobs(connection, job_ids)
                 affected = await prune_session_from_syllabi(
                     connection, session_id, log_sync=True
                 )
@@ -284,7 +314,8 @@ class SessionsStore:
             self.database.read() as connection,
             connection.execute(
                 "SELECT payload FROM entries "
-                "UNION ALL SELECT result FROM jobs WHERE result IS NOT NULL "
+                "UNION ALL SELECT result FROM jobs j WHERE result IS NOT NULL "
+                f"AND ({SYNC_PEERS} OR EXISTS (SELECT 1 FROM session_jobs WHERE job_id = j.id)) "
                 "UNION ALL SELECT images FROM side_exchanges"
             ) as cursor,
         ):
@@ -305,7 +336,8 @@ async def find_unreferenced_image_hashes(
 ) -> set[str]:
     async with connection.execute(
         "SELECT payload FROM entries WHERE session_id = ? "
-        "UNION ALL SELECT result FROM jobs WHERE session_id = ? AND result IS NOT NULL "
+        "UNION ALL SELECT j.result FROM jobs j JOIN session_jobs l ON l.job_id = j.id "
+        "WHERE l.session_id = ? AND j.result IS NOT NULL "
         "UNION ALL SELECT e.images FROM side_exchanges e "
         "JOIN side_threads t ON t.id = e.thread_id WHERE t.session_id = ?",
         (session_id, session_id, session_id),
@@ -315,13 +347,17 @@ async def find_unreferenced_image_hashes(
     for image_hash in mentioned:
         async with connection.execute(
             "SELECT 1 FROM entries WHERE session_id != ? AND payload LIKE ? "
-            "UNION ALL SELECT 1 FROM jobs WHERE session_id != ? AND result LIKE ? "
+            "UNION ALL SELECT 1 FROM jobs j JOIN session_jobs l ON l.job_id = j.id "
+            "WHERE l.session_id != ? AND j.result LIKE ? "
+            "UNION ALL SELECT 1 FROM jobs j WHERE j.result LIKE ? "
+            f"AND NOT EXISTS (SELECT 1 FROM session_jobs l WHERE l.job_id = j.id) AND {SYNC_PEERS} "
             "UNION ALL SELECT 1 FROM side_exchanges e JOIN side_threads t ON t.id = e.thread_id "
             "WHERE t.session_id != ? AND e.images LIKE ? LIMIT 1",
             (
                 session_id,
                 f"%{image_hash}%",
                 session_id,
+                f"%{image_hash}%",
                 f"%{image_hash}%",
                 session_id,
                 f"%{image_hash}%",

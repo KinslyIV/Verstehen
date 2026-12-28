@@ -1,15 +1,17 @@
-import { mkdir, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, writeFile } from 'node:fs/promises';
 import { test, expect } from '../fixtures';
 import { openJobsTab } from '../jobs';
 import { writePdf } from '../files';
-import { selectOption, startLesson } from '../questions';
+import { createSession } from '../compaction';
+import { selectOption } from '../questions';
 
 test.use({
 	viewport: { width: 1440, height: 1080 },
 	script: async ({ client }, use, info) => {
 		await mkdir(info.outputDir, { recursive: true });
 		const paths = ['notes.pdf', 'examples.pdf'].map((name) => info.outputPath(name));
-		for (const path of paths) await writePdf(path, ['Horizontal lines have zero slope.']);
+		await writePdf(paths[0], ['Horizontal lines have zero slope.']);
+		await copyFile(paths[0], paths[1]);
 		const readers = (attempt: string) =>
 			paths.map((path, i) => ({
 				name: 'pdf',
@@ -55,7 +57,12 @@ test.use({
 });
 
 test('job-failure-timing', async ({ page, request }, info) => {
-	await startLesson(page, 'Check my two PDFs about slope.');
+	const id = await createSession(request, 'Check two PDFs');
+	const started = await request.post(`/api/sessions/${id}/input`, {
+		data: { type: 'text', text: 'Check my two PDFs about slope.' }
+	});
+	expect(started.ok()).toBe(true);
+	await page.goto(`/session/${id}`);
 	const dock = page.getByTestId('question-dock');
 	await expect(dock).toBeVisible();
 	const failures = page.getByTestId('dispatch-settled').filter({ hasText: 'failed' });
@@ -79,7 +86,6 @@ test('job-failure-timing', async ({ page, request }, info) => {
 	]);
 	await expect(page.getByTestId('pdf-complete-badge')).toHaveCount(2);
 	await expect(page.getByTestId('pdf-brief-card').filter({ hasText: 'failed' })).toHaveCount(0);
-	const id = new URL(page.url()).pathname.split('/').at(-1)!;
 	const { entries } = await (await request.get(`/api/sessions/${id}`)).json();
 	expect(
 		entries.filter(

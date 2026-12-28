@@ -174,6 +174,26 @@ test('the_socket_connects_at_the_fitted_size_and_refits_after_replay_while_detac
 	);
 });
 
+test('replayed_output_is_laid_out_at_the_size_it_was_written_for', async () => {
+	const { live, element } = attachTerminal('s1', startSession().terminalId);
+	const socket = TestSocket.instances[0]!;
+	const send = (text: string) => socket.receive(new TextEncoder().encode(text).buffer);
+	socket.open();
+	socket.receive({ type: 'replay-start', cols: 60, rows: 24 });
+	send('kept-output\r\n' + 'p'.repeat(30));
+	socket.receive({ type: 'replay-size', cols: 20, rows: 24 });
+	// A shell redrawing a prompt that takes two rows at this width: up one, clear, print it again.
+	send('\r\n\x1b[A\r\x1b[J' + 'q'.repeat(30));
+	socket.receive({ type: 'replay-end' });
+	await vi.waitFor(() => expect(live.ready).toBe(true));
+	await vi.waitFor(() => {
+		const text = element.querySelector('.xterm-rows')?.textContent;
+		expect(text).toContain('kept-output');
+		expect(text).toContain('q'.repeat(20));
+		expect(text).not.toContain('ppp');
+	});
+});
+
 test.each([
 	['closing the pane', (layout: CodeLayoutState, paneId: string) => closePaneById(layout, paneId)],
 	[

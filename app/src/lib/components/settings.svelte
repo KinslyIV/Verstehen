@@ -27,8 +27,10 @@
 	import SettingsPrompts from './settings-prompts.svelte';
 	import SettingsAccounts from './settings-accounts.svelte';
 	import SettingsSync from './settings-sync.svelte';
+	import SettingsFileMappings from './settings-file-mappings.svelte';
 	import SettingsConnection from './settings-connection.svelte';
 	import SettingsNotes from './settings-notes.svelte';
+	import SettingsLearnHarness from './settings-learnharness.svelte';
 	import SettingsTerminal from './settings-terminal.svelte';
 	import SettingsPlugins from './settings-plugins.svelte';
 
@@ -49,7 +51,7 @@
 			items: ['Appearance', 'Lesson', 'Graph', ...(remote ? [] : (['Notes', 'Terminal'] as const))]
 		},
 		{ label: 'Tutor', items: ['Models', 'Accounts', 'Prompts', 'Tools'] },
-		{ label: 'System', items: remote ? ['Connection'] : ['Plugins', 'Sync'] }
+		{ label: 'System', items: remote ? ['Connection'] : ['Plugins', 'Sync', 'LearnHarness'] }
 	] as const;
 	const sections = groups.flatMap((group) => [...group.items]);
 	type Section = (typeof sections)[number];
@@ -187,10 +189,13 @@
 		{:else}
 			<SettingsPlugins />
 		{/if}
+	{:else if active === 'LearnHarness'}
+		<SettingsLearnHarness />
 	{:else if active === 'Sync'}
 		<SettingsSync />
 	{:else if active === 'Connection'}
 		<SettingsConnection />
+		<div class="mt-6"><SettingsFileMappings readonly /></div>
 	{:else}
 		<SettingsLesson />
 	{/if}

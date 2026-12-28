@@ -50,11 +50,11 @@ The backend is `backend/src/verstehen/`, one package per LearnHarness topic. The
 by import-linter (`backend/pyproject.toml`):
 
 ```
-desktop  →  api | lh_import  →  sync  →  session  →  jobs | sidechat | graph | plugins | terminal  →  teaching | providers  →  store
+desktop  →  api  →  lh_transfer  →  sync  →  session  →  jobs | sidechat | graph | plugins | terminal  →  teaching | providers  →  store
 ```
 
-`terminal` owns the Code session PTYs and fonts. `lh_import` is the one-off LearnHarness import ([store](architecture/store.md#importing-from-learnharness)),
-run from the command line instead of the API. `desktop` is the Qt shell: the only package that
+`terminal` owns the Code session PTYs and fonts. `lh_transfer` is the desktop LearnHarness import/export service ([store](architecture/store.md#learnharness-import-and-export)),
+called through the Settings API. `desktop` is the Qt shell: the only package that
 imports PySide6 (a ruff rule enforces it), and it starts `api` through `create_app`.
 
 - A package imports only packages to its right. `session` calls `jobs`, `sidechat`, and `graph`
@@ -136,7 +136,7 @@ settles. Details: [session and turns](architecture/session.md).
 | Terminal (Code sessions) | [terminal](architecture/terminal.md) | `terminal/`, `store/code_sessions.py`, `api/code.py`, `api/terminal_ws.py`, `desktop/folder_picker.py` | `lib/code/`, Settings → Terminal, `/session/new?mode=code` | none (Verstehen-only) |
 | Providers and models | [providers](architecture/providers.md) | `providers/` | `lib/models/`, model menu, Accounts, setup | [providers](learnharness/providers.md) |
 | Sync and server setup | [sync](architecture/sync.md) | `sync/`, `store/sync.py`, `store/sync_log.py`, `api/sync*.py`, `api/server_setup.py`, `api/auth.py` | Settings → Sync and Connection, `sync-badge`, `/pair`, `lib/api/connection.ts` | none (Verstehen-only) |
-| Storage | [store](architecture/store.md) | `store/`, migrations, `lh_import/` | — | [storage and events](learnharness/storage-and-events.md) |
+| Storage | [store](architecture/store.md) | `store/`, migrations, `lh_transfer/` | — | [storage and events](learnharness/storage-and-events.md) |
 | API and events | [API and events](architecture/api-and-events.md) | `api/`, `session/events.py` | `lib/api/` | [storage and events](learnharness/storage-and-events.md#event-flow-to-the-ui) |
 | Frontend shell | [frontend shell](architecture/frontend-shell.md) | `desktop/` | routes, layout, settings, markdown, what the page expects of the Qt shell | [overview](learnharness/overview.md) |
 | Tooling and packaging | [tooling](architecture/tooling.md) | `cli.py`, `self_check.py`, fake model | verify flows | — |

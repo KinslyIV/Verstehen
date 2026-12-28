@@ -17,7 +17,6 @@ from pydantic import (
 )
 
 from verstehen.store.database import Database
-from verstehen.store.jobs import mark_delivered
 from verstehen.store.sync_log import append_sync_log, is_tombstoned
 from verstehen.store.usage import UsageRecord, record_usage
 
@@ -272,7 +271,7 @@ def learner_images(entry: Entry) -> list[UserImage]:
 
 
 def delivered_job_id(entry: Entry) -> str | None:
-    """The job a saved job marker delivers, so its delivery is acknowledged with it."""
+    """The shared job a saved delivery marker represents."""
     if (
         isinstance(entry, MarkerEntry)
         and entry.marker_type in JOB_MARKER_TYPES
@@ -353,9 +352,6 @@ class EntriesStore:
                         "created_at": entry.created_at.isoformat(),
                     },
                 )
-            job_id = delivered_job_id(entry)
-            if job_id is not None:
-                await mark_delivered(connection, job_id, log_sync=True)
         if inserted:
             await connection.execute(
                 "UPDATE sessions SET updated_at = ? WHERE id = ?",

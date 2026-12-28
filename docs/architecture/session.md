@@ -76,6 +76,13 @@ Frontend, `app/src/`:
   `SessionController` and `new-session.svelte` restore their draft on mount, write on changes and
   flush synchronously on `pagehide` and unmount; sending clears the draft (restoring on failure),
   and deleting a session removes its draft without `dispose()` rewriting it (`isLeaving`).
+  The session's entry also holds `docks`: the unsent answer (options, confidence, texts) or
+  practice thinking of each open question or problem, with its quotes and images. The question
+  dock shares its live draft with the controller through `openDraft`. A dock's draft is dropped
+  once its question or problem closes. Work being sent is not a draft: the request goes on after
+  the lesson is left, and only a failed send puts the work back (`returnToDraft`).
+  `side` holds the side chat's unsent text, images and unsaved Send to main choice per thread, and
+  the waiting quote with its segment. Drafts of deleted segments are dropped.
 - **Session launch.** New sessions, prepared sessions and station practice share model readiness,
   opening-message storage and launch errors in `opening.ts`. Prepared cards keep the two request
   IDs in session storage until navigation succeeds. Retrying a lost reply after a reload reuses
@@ -128,7 +135,9 @@ Frontend, `app/src/`:
   blocks → release the claim (keeping `turn_in_flight` true via `handoff_starting` when a probe
   handoff is owed, deferring `turn-settled` until the handoff claim is taken or its start fails)
   → start an owed handoff → kick compaction → pump deliveries → trigger extraction. If the save
-  throws, the error is remembered and published, and the claim is released anyway.
+  throws, the error is remembered and published, and the claim is released anyway. Then `run`
+  starts the [refresh of a block](#syllabus-launches) the turn marked done, unless a rewind
+  aborted it.
 - **Recovering an owed probe handoff.** An idle teaching session recovers a saved conclusion
   when read or when its jobs are listed. A pending job delivery checks for the same handoff
   before starting its wake. The runtime lock reserves one Teacher turn, and the saved handoff
@@ -159,8 +168,9 @@ Frontend, `app/src/`:
   the ring and the session menu use `GET …/coverage`, which reads this session's coverage rows, the
   entry count, and only the entries with teacher prose (`EntriesStore.coverage_entries`), and sends no
   transcript. Other entries have no tokens, so the counts match the whole-transcript rules.
-- **Deletion** is refused while a turn or job runs (409) or while extraction winds down (503). It
-  stops side answers, removes graph traces by mode, and deletes images no other session uses.
+- **Deletion** is refused while a turn runs (409) or while extraction winds down (503). It
+  unlinks the session's jobs (stopping physical work when no link remains), stops side answers,
+  removes graph traces by mode, and deletes images no other session uses.
 - **Titles.** The first accepted text input starts a foreground cheap-slot call in parallel with
   the turn. A successful title replaces the current one, including a rename made before it
   arrived; a failure keeps whatever title the session has, with no retry.
@@ -173,6 +183,21 @@ for that block and its direct prerequisites. It runs before creating the session
 the write lock. Failure travels with the opening message as a notice. The lesson can start
 and **Check coverage** remains available for a full retry. Reading a session, answering a
 question and handing off to the Teacher never start an assessment.
+
+A block that becomes done is refreshed in the background: the `mark_syllabus_block_done` tool
+once its turn has ended (completed, failed or stopped), and a learner's change to **Done** at
+once. `SyllabusService` owns the task and `close` cancels it before extraction closes. It runs
+`ExtractionService.extract_remaining` for each linked Teaching session (after any run in flight,
+whatever the chunk size), then assesses only that block if its coverage is missing or outdated,
+then saves and publishes `syllabus-changed`. Extraction that is off, refused or failing is
+logged and the block is assessed with the concepts that exist. Failures are only logged. If the
+app closes first, the next launch that needs the block checks it.
+
+Both automatic checks use background consent and, when their inputs change during the model
+call, try once more with fresh inputs; **Check coverage** does not. The model returns each
+objective by its number in the prompt, and the report stores the saved objective text. A block
+missing a number is incomplete and keeps its previous report. Every assessment that is not
+saved is logged with its reason, never with concept text, objective text or model output.
 
 The opening graph-context marker carries the folder and block IDs and, for **Learn this**,
 the original objective text. The live syllabus supplies background after edits. An unlinked
@@ -320,6 +345,14 @@ tokens, reserve 16,384 tokens below the model's limit, default limit 150,000, fl
 - **The projection** sends the summary first, then entries from the kept entry on, skipping every
   compaction marker. A missing kept entry replays the full history.
 
+## Job context
+
+An answer refreshes pending jobs before its first model request. This lets a phone carry the already
+synced outcome of work done on the laptop, even if the laptop has closed. Saved job marks are scoped
+to one lesson, so the same outcome can be shared with a conflict copy. A focused idle lesson may wake
+for work, and a background or hidden lesson waits for learner input or activation. The turn
+instructions report current work without starting a turn or granting permission to run it again.
+
 ## Rewind
 
 Reverting a learner action returns the session to just before it, for good. Targets are learner
@@ -337,7 +370,7 @@ messages, submitted or dismissed questions, `practice-thinking`, `practice-next`
    requested extraction first. Reverting a steer the turn has not taken yet only withdraws that steer.
    A final check for new learner work can return a fresh preview and require confirmation again.
 4. **Delete** in one transaction (`store/rewinds.py`): the target and everything after it, side
-   threads anchored there, and jobs dispatched there. A checkpoint survives when its
+   threads anchored there, and this conversation's links to jobs dispatched there. A checkpoint survives when its
    `last_summarized_entry_id` does. Tombstones stop late writes; a surviving job whose delivered
    result was deleted becomes deliverable again. Decisions attached to surviving proposal cards
    remain settled even when made after the target action. A title request can only write while
@@ -422,7 +455,7 @@ messages, submitted or dismissed questions, `practice-thinking`, `practice-next`
   margins; Copy keeps the raw Markdown.
 
 - **Session files:** any local desktop session (`teach`, `practice`, `chat`, or `code`) can have
-  attached folders and files (`session_files`, laptop-only, never synced; non-local synced Code
+  attached folders and files (`session_files` holds local paths and viewer state; non-local synced Code
   stubs return `409 code_session_not_local`). `UserEntry.references` (up to 5 `FileReference`
   items: `path`, `name`, optional `page`, optional `quote` of at most 4,000 characters) are saved
   on the learner's entry by normal sends and mid-turn steers in Teaching/Practice/Chat, formatted
@@ -440,9 +473,11 @@ messages, submitted or dismissed questions, `practice-thinking`, `practice-next`
   question key or problem call id, so neither leaks into the other; a refused submit keeps them. The
   streaming message's `data-source-entry-id` is the id the reply is saved under. Each turn's instructions list the attached paths (`attached_files_block`, nothing when none,
   never the live page, so prompt caching holds). Detaching never touches disk. A sidebar folder can
-  have attachments too (`folder_files`, never synced): every session placed in that folder or below
+  have attachments too (`folder_files`): every session placed in that folder or below
   reads them live, after its own, nearest folder first (`SessionFilesStore.roots`, used by the
-  tools, jobs, instructions, and the Files panel). An inherited root cannot be detached from the
+  tools, jobs, instructions, and the Files panel). A mapped attachment also has a portable reference.
+  Teaching tools and instructions can use synced references, including those from ancestor folders.
+  The Files panel uses local attachments and keeps local reading positions. An inherited root cannot be detached from the
   session; moving the session changes it at once. Code sessions expose `Files` viewer-only (no
   Side chat, Ask/quote actions, or Code agent prompt/MCP wiring); all sessions and folder-files
   dialogs have a **Copy path** action on every attached or browsed file and folder.

@@ -246,7 +246,7 @@
 	data-testid="practice-summary-card"
 	class="space-y-4 rounded-xl border bg-card p-4 text-sm text-card-foreground"
 >
-	<div class="flex flex-wrap items-center justify-between gap-2">
+	<div class="flex flex-wrap items-center justify-between gap-2 max-md:pe-8">
 		<div class="text-xs font-medium tracking-wide text-muted-foreground uppercase">
 			Practice recap
 		</div>
@@ -293,7 +293,7 @@
 
 	{#if needsPractice.length > 0}
 		<section data-testid="practice-summary-needs-practice" class="space-y-2">
-			<div class="flex flex-wrap items-center justify-between gap-2">
+			<div class="flex flex-wrap items-center justify-between gap-2 max-md:pe-8">
 				<div class="flex items-center gap-1.5 text-xs font-medium text-warning">
 					<RotateCcw class="size-3.5" aria-hidden="true" />
 					Needs more practice
@@ -328,7 +328,7 @@
 
 	{#if remedialTeach.length > 0}
 		<section data-testid="practice-summary-remedial" class="space-y-2">
-			<div class="flex flex-wrap items-center justify-between gap-2">
+			<div class="flex flex-wrap items-center justify-between gap-2 max-md:pe-8">
 				<div class="flex items-center gap-1.5 text-xs font-medium text-destructive">
 					<BookOpen class="size-3.5" aria-hidden="true" />
 					Needs remedial teaching

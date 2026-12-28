@@ -123,6 +123,58 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/file-mappings': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** List Mappings */
+		get: operations['list_mappings_api_file_mappings_get'];
+		put?: never;
+		/** Add Mapping */
+		post: operations['add_mapping_api_file_mappings_post'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/file-mappings/browse': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Browse Folders */
+		get: operations['browse_folders_api_file_mappings_browse_get'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/file-mappings/{mapping_id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		post?: never;
+		/** Remove Mapping */
+		delete: operations['remove_mapping_api_file_mappings__mapping_id__delete'];
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/sync/status': {
 		parameters: {
 			query?: never;
@@ -934,6 +986,23 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/sessions/focus': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Lesson Focus */
+		post: operations['lesson_focus_api_sessions_focus_post'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/stations': {
 		parameters: {
 			query?: never;
@@ -1548,6 +1617,57 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/files/learnharness/defaults': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Defaults */
+		get: operations['defaults_api_files_learnharness_defaults_get'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/files/learnharness/preview': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Preview */
+		post: operations['preview_api_files_learnharness_preview_post'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/files/learnharness/apply': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Apply */
+		post: operations['apply_api_files_learnharness_apply_post'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/code/sessions': {
 		parameters: {
 			query?: never;
@@ -1895,6 +2015,40 @@ export interface paths {
 		put?: never;
 		/** Abort Job */
 		post: operations['abort_job_api_jobs__job_id__abort_post'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/jobs/{job_id}/restart': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Restart Job */
+		post: operations['restart_job_api_jobs__job_id__restart_post'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/jobs/{job_id}/source-search': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Find Job Sources */
+		post: operations['find_job_sources_api_jobs__job_id__source_search_post'];
 		delete?: never;
 		options?: never;
 		head?: never;
@@ -2402,6 +2556,36 @@ export interface components {
 			/** Error */
 			error: string;
 		};
+		/** ApplyInput */
+		ApplyInput: {
+			/**
+			 * Direction
+			 * @enum {string}
+			 */
+			direction: 'import' | 'export';
+			/** Folder */
+			folder: string;
+			/** Fingerprint */
+			fingerprint: string;
+			/** Sessions */
+			sessions: string[];
+			/** Prompts */
+			prompts?: string[];
+			/** Overwrite */
+			overwrite?: {
+				[key: string]: string;
+			};
+			/**
+			 * Graph
+			 * @default true
+			 */
+			graph: boolean;
+			/**
+			 * Notes
+			 * @default false
+			 */
+			notes: boolean;
+		};
 		/** ApplyProposalInput */
 		ApplyProposalInput: {
 			/** Item Ids */
@@ -2529,6 +2713,13 @@ export interface components {
 			objectives?: components['schemas']['ObjectiveCoverage'][];
 			/** Input Fingerprint */
 			input_fingerprint?: string | null;
+		};
+		/** Body_restart_job_api_jobs__job_id__restart_post */
+		Body_restart_job_api_jobs__job_id__restart_post: {
+			/** Path */
+			path?: string | null;
+			/** Upload */
+			upload?: string | null;
 		};
 		/** BrowserDownloadProgress */
 		BrowserDownloadProgress: {
@@ -2822,6 +3013,19 @@ export interface components {
 			/** Folders */
 			folders?: string[];
 		};
+		/** FileMapping */
+		FileMapping: {
+			/** Id */
+			id: string;
+			/** Laptop Id */
+			laptop_id: string;
+			/** Server Id */
+			server_id: string;
+			/** Laptop Root */
+			laptop_root: string;
+			/** Server Root */
+			server_root: string;
+		};
 		/**
 		 * FileReference
 		 * @description A passage of an attached file the learner quoted into a message.
@@ -2859,6 +3063,15 @@ export interface components {
 			inherited?: components['schemas']['InheritedItem'][];
 			/** Notes Collection */
 			notes_collection?: string | null;
+		};
+		/** FolderListing */
+		FolderListing: {
+			/** Path */
+			path: string;
+			/** Parent */
+			parent: string | null;
+			/** Folders */
+			folders: string[];
 		};
 		/** FolderSyllabusView */
 		FolderSyllabusView: {
@@ -3215,7 +3428,7 @@ export interface components {
 		/** JobList */
 		JobList: {
 			/** Jobs */
-			jobs: components['schemas']['JobRecord'][];
+			jobs: components['schemas']['JobView'][];
 			/** Turn In Flight */
 			turn_in_flight: boolean;
 		};
@@ -3230,52 +3443,9 @@ export interface components {
 			/**
 			 * Reason
 			 * @default not_running
-			 * @constant
-			 */
-			reason: 'not_running';
-		};
-		/** JobRecord */
-		JobRecord: {
-			/** Id */
-			id?: string;
-			/** Session Id */
-			session_id: string;
-			/**
-			 * Kind
 			 * @enum {string}
 			 */
-			kind: 'research' | 'demo' | 'visual' | 'pdf';
-			/** Tool Call Id */
-			tool_call_id: string;
-			input: components['schemas']['JsonValue'];
-			/**
-			 * Status
-			 * @default running
-			 * @enum {string}
-			 */
-			status: 'running' | 'done' | 'error';
-			/**
-			 * Activity
-			 * @default starting
-			 */
-			activity: string;
-			result?: components['schemas']['JsonValue'] | null;
-			/** Error */
-			error?: string | null;
-			delivery?: components['schemas']['JobDelivery'] | null;
-			usage?: components['schemas']['JobUsage'] | null;
-			/**
-			 * Created At
-			 * Format: date-time
-			 */
-			created_at?: string;
-			/**
-			 * Updated At
-			 * Format: date-time
-			 */
-			updated_at?: string;
-			/** Owner Device Id */
-			owner_device_id?: string | null;
+			reason: 'not_running' | 'session_required';
 		};
 		/**
 		 * JobUsage
@@ -3317,20 +3487,93 @@ export interface components {
 			 */
 			steps: number;
 		};
-		/** JobsRunning */
-		JobsRunning: {
-			/** Error */
-			error: string;
+		/** JobView */
+		JobView: {
+			/** Id */
+			id?: string;
+			/** Session Id */
+			session_id: string;
 			/**
-			 * Code
-			 * @default jobs_running
-			 * @constant
+			 * Kind
+			 * @enum {string}
 			 */
-			code: 'jobs_running';
-			/** Job Ids */
-			job_ids: string[];
+			kind: 'research' | 'demo' | 'visual' | 'pdf';
+			/** Tool Call Id */
+			tool_call_id: string;
+			input: components['schemas']['JsonValue'];
+			/**
+			 * Status
+			 * @default running
+			 * @enum {string}
+			 */
+			status: 'running' | 'done' | 'error';
+			/**
+			 * Activity
+			 * @default starting
+			 */
+			activity: string;
+			result?: components['schemas']['JsonValue'] | null;
+			/** Error */
+			error?: string | null;
+			delivery?: components['schemas']['JobDelivery'] | null;
+			usage?: components['schemas']['JobUsage'] | null;
+			/**
+			 * Created At
+			 * Format: date-time
+			 */
+			created_at?: string;
+			/**
+			 * Updated At
+			 * Format: date-time
+			 */
+			updated_at?: string;
+			/** Owner Device Id */
+			owner_device_id?: string | null;
+			/**
+			 * Attempt
+			 * @default 1
+			 */
+			attempt: number;
+			/**
+			 * Revision
+			 * @default 0
+			 */
+			revision: number;
+			/**
+			 * Generation
+			 * @default 0
+			 */
+			generation: number;
+			/**
+			 * Owner
+			 * @default Other device
+			 */
+			owner: string;
+			/**
+			 * Here
+			 * @default false
+			 */
+			here: boolean;
+			/**
+			 * Owner Connected
+			 * @default false
+			 */
+			owner_connected: boolean;
+			/** Restart After */
+			restart_after?: string | null;
+			/** Wait Reason */
+			wait_reason?: string | null;
 		};
 		JsonValue: unknown;
+		/** LessonFocus */
+		LessonFocus: {
+			/** Client */
+			client: string;
+			/** Sequence */
+			sequence: number;
+			/** Session Id */
+			session_id?: string | null;
+		};
 		/**
 		 * LessonReference
 		 * @description A passage of an earlier tutor message the learner quoted into a message.
@@ -3340,6 +3583,13 @@ export interface components {
 			entry_id: string;
 			/** Quote */
 			quote: string;
+		};
+		/** MappingInput */
+		MappingInput: {
+			/** Laptop Root */
+			laptop_root: string;
+			/** Server Root */
+			server_root: string;
 		};
 		/** MarkerEntry */
 		MarkerEntry: {
@@ -3759,6 +4009,17 @@ export interface components {
 			/** Text */
 			text: string;
 		};
+		/** OverwriteCandidate */
+		OverwriteCandidate: {
+			/** Id */
+			id: string;
+			/** Title */
+			title: string;
+			/** Messages */
+			messages: number;
+			/** Note Warning */
+			note_warning?: string | null;
+		};
 		/** PairInput */
 		PairInput: {
 			/** Code */
@@ -3983,6 +4244,29 @@ export interface components {
 			miss_class: ('cue' | 'discrimination' | 'execution' | 'careless' | 'structural') | null;
 			/** Targets */
 			targets: string[];
+		};
+		/** PreviewInput */
+		PreviewInput: {
+			/**
+			 * Direction
+			 * @enum {string}
+			 */
+			direction: 'import' | 'export';
+			/** Folder */
+			folder: string;
+		};
+		/** PromptChoice */
+		PromptChoice: {
+			/** Key */
+			key: string;
+			/** Incoming */
+			incoming: string;
+			/** Destination */
+			destination: string | null;
+			/** Enabled */
+			enabled: boolean;
+			/** Checked */
+			checked: boolean;
 		};
 		/** PromptSegment */
 		PromptSegment: {
@@ -4656,6 +4940,41 @@ export interface components {
 			/** Sessions */
 			sessions: components['schemas']['SessionItem'][];
 		};
+		/** SessionMatch */
+		SessionMatch: {
+			/** Id */
+			id: string;
+			/** Title */
+			title: string;
+			/** Target Id */
+			target_id: string;
+			/** Target Title */
+			target_title: string;
+			/**
+			 * Action
+			 * @enum {string}
+			 */
+			action: 'new' | 'extend' | 'up-to-date' | 'ahead' | 'copy' | 'unavailable';
+			/**
+			 * Checked
+			 * @default true
+			 */
+			checked: boolean;
+			/** Reason */
+			reason?: string | null;
+			/** Overwrite Candidates */
+			overwrite_candidates?: components['schemas']['OverwriteCandidate'][];
+			/**
+			 * Added Messages
+			 * @default 0
+			 */
+			added_messages: number;
+			/**
+			 * Label
+			 * @default New
+			 */
+			label: string;
+		};
 		/** SessionNotes */
 		SessionNotes: {
 			/** Notes */
@@ -4966,6 +5285,16 @@ export interface components {
 			folder_id?: string | null;
 			/** Name */
 			name?: string | null;
+		};
+		/** SourceSearch */
+		SourceSearch: {
+			/**
+			 * Confirmed
+			 * @constant
+			 */
+			confirmed: true;
+			/** Guidance */
+			guidance: string;
 		};
 		/** StageUsage */
 		StageUsage: {
@@ -5436,6 +5765,65 @@ export interface components {
 			 * @default true
 			 */
 			pdf: boolean;
+		};
+		/** TransferDefaults */
+		TransferDefaults: {
+			/** Folder */
+			folder: string;
+		};
+		/** TransferPreview */
+		TransferPreview: {
+			/**
+			 * Direction
+			 * @enum {string}
+			 */
+			direction: 'import' | 'export';
+			/** Folder */
+			folder: string;
+			/** Fingerprint */
+			fingerprint: string;
+			/** Sessions */
+			sessions: components['schemas']['SessionMatch'][];
+			/** Prompts */
+			prompts: components['schemas']['PromptChoice'][];
+			/** Warnings */
+			warnings: string[];
+			/** Note Warnings */
+			note_warnings: string[];
+		};
+		/** TransferResult */
+		TransferResult: {
+			/**
+			 * Added
+			 * @default 0
+			 */
+			added: number;
+			/**
+			 * Extended
+			 * @default 0
+			 */
+			extended: number;
+			/**
+			 * Copied
+			 * @default 0
+			 */
+			copied: number;
+			/**
+			 * Overwritten
+			 * @default 0
+			 */
+			overwritten: number;
+			/**
+			 * Unchanged
+			 * @default 0
+			 */
+			unchanged: number;
+			/** Backup Path */
+			backup_path: string;
+			/** Warnings */
+			warnings: string[];
+			/** Sessions */
+			sessions: number;
 		};
 		/** TreeEntry */
 		TreeEntry: {
@@ -5983,6 +6371,121 @@ export interface operations {
 				};
 				content: {
 					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Validation Error */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HTTPValidationError'];
+				};
+			};
+		};
+	};
+	list_mappings_api_file_mappings_get: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Successful Response */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['FileMapping'][];
+				};
+			};
+		};
+	};
+	add_mapping_api_file_mappings_post: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['MappingInput'];
+			};
+		};
+		responses: {
+			/** @description Successful Response */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['FileMapping'];
+				};
+			};
+			/** @description Validation Error */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HTTPValidationError'];
+				};
+			};
+		};
+	};
+	browse_folders_api_file_mappings_browse_get: {
+		parameters: {
+			query?: {
+				path?: string;
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Successful Response */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['FolderListing'];
+				};
+			};
+			/** @description Validation Error */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HTTPValidationError'];
+				};
+			};
+		};
+	};
+	remove_mapping_api_file_mappings__mapping_id__delete: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				mapping_id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Successful Response */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Ok'];
 				};
 			};
 			/** @description Validation Error */
@@ -8636,8 +9139,7 @@ export interface operations {
 					[name: string]: unknown;
 				};
 				content: {
-					'application/json':
-						components['schemas']['TurnInFlight'] | components['schemas']['JobsRunning'];
+					'application/json': components['schemas']['TurnInFlight'];
 				};
 			};
 			/** @description Validation Error */
@@ -9241,6 +9743,57 @@ export interface operations {
 				};
 				content: {
 					'application/json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	lesson_focus_api_sessions_focus_post: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['LessonFocus'];
+			};
+		};
+		responses: {
+			/** @description Successful Response */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Ok'];
+				};
+			};
+			/** @description Bad Request */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Not Found */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Validation Error */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HTTPValidationError'];
 				};
 			};
 		};
@@ -12161,6 +12714,146 @@ export interface operations {
 			};
 		};
 	};
+	defaults_api_files_learnharness_defaults_get: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Successful Response */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['TransferDefaults'];
+				};
+			};
+			/** @description Bad Request */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Conflict */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	preview_api_files_learnharness_preview_post: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['PreviewInput'];
+			};
+		};
+		responses: {
+			/** @description Successful Response */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['TransferPreview'];
+				};
+			};
+			/** @description Bad Request */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Conflict */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Validation Error */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HTTPValidationError'];
+				};
+			};
+		};
+	};
+	apply_api_files_learnharness_apply_post: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['ApplyInput'];
+			};
+		};
+		responses: {
+			/** @description Successful Response */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['TransferResult'];
+				};
+			};
+			/** @description Bad Request */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Conflict */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Validation Error */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HTTPValidationError'];
+				};
+			};
+		};
+	};
 	create_code_session_api_code_sessions_post: {
 		parameters: {
 			query?: never;
@@ -13193,7 +13886,9 @@ export interface operations {
 	};
 	abort_job_api_jobs__job_id__abort_post: {
 		parameters: {
-			query?: never;
+			query?: {
+				session?: string | null;
+			};
 			header?: never;
 			path: {
 				job_id: string;
@@ -13227,6 +13922,98 @@ export interface operations {
 				};
 				content: {
 					'application/json': components['schemas']['JobNotRunning'];
+				};
+			};
+			/** @description Validation Error */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HTTPValidationError'];
+				};
+			};
+		};
+	};
+	restart_job_api_jobs__job_id__restart_post: {
+		parameters: {
+			query: {
+				session: string;
+			};
+			header?: never;
+			path: {
+				job_id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: {
+			content: {
+				'multipart/form-data': components['schemas']['Body_restart_job_api_jobs__job_id__restart_post'];
+			};
+		};
+		responses: {
+			/** @description Successful Response */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Ok'];
+				};
+			};
+			/** @description Not Found */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Validation Error */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HTTPValidationError'];
+				};
+			};
+		};
+	};
+	find_job_sources_api_jobs__job_id__source_search_post: {
+		parameters: {
+			query: {
+				session: string;
+			};
+			header?: never;
+			path: {
+				job_id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['SourceSearch'];
+			};
+		};
+		responses: {
+			/** @description Successful Response */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': string[];
+				};
+			};
+			/** @description Not Found */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
 				};
 			};
 			/** @description Validation Error */

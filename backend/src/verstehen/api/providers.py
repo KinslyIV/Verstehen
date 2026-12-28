@@ -42,9 +42,27 @@ async def write_settings(
     turn_service: TurnServiceDependency,
     request: Request,
 ):
+    state = request.app.state
+    restricted = state.settings.server and not await state.devices_store.manages_files(
+        request.state.device_id
+    )
+    if restricted and "file_access" in body.model_fields_set:
+        current, _ = await provider_service.settings()
+        if body.file_access != current.file_access:
+            return JSONResponse(
+                {"error": "Manage file access from the connected laptop."}, 403
+            )
+        body.model_fields_set.discard("file_access")
+    if (
+        state.settings.server
+        and "file_access" not in body.model_fields_set
+        and not restricted
+    ):
+        current, _ = await provider_service.settings()
+        body.file_access = current.file_access
     try:
         saved = await provider_service.save_settings(
-            body, partial=request.method == "PATCH"
+            body, partial=restricted or request.method == "PATCH"
         )
         await turn_service.delivery_service.pump_all()
         return saved

@@ -34,10 +34,26 @@ COOKIE_HEADERS = {"Cookie": f"{TOKEN_COOKIE}={TOKEN}"}
 
 
 def receive_replay_start(ws) -> dict:
-    """The replay-start frame's `cols` (widest the PTY was), `rows`, and `undelivered`."""
+    """The replay-start frame's `cols` and `rows` (of the first output), and `undelivered`."""
     frame = ws.receive_json()
     assert frame.pop("type") == "replay-start"
     return frame
+
+
+def receive_sized_output(ws, start: dict, end: str) -> list[tuple[int, int, bytes]]:
+    """Output up to the `end` frame, each part with the size announced for it."""
+    size = (start["cols"], start["rows"])
+    parts: list[tuple[int, int, bytes]] = []
+    while True:
+        message = ws.receive()
+        if message.get("bytes"):
+            parts.append((size[0], size[1], message["bytes"]))
+            continue
+        frame = json.loads(message["text"])
+        if frame["type"] == end:
+            return parts
+        assert frame["type"] == "replay-size"
+        size = (frame["cols"], frame["rows"])
 
 
 def _data_dir(path: Path) -> Path:
@@ -462,10 +478,9 @@ def test_websocket_roundtrip_resize_reattach_and_exit(
             f"/api/terminals/{terminal_id}/ws", headers=ws_headers
         ) as ws:
             start = receive_replay_start(ws)
-            assert (start["cols"], start["rows"]) == (110, 35)
-            scrollback = ws.receive_bytes()
-            assert b"__WS_ECHO_35 110__" in scrollback
-            assert ws.receive_json() == {"type": "replay-end"}
+            cols, rows, output = receive_sized_output(ws, start, "replay-end")[-1]
+            assert (cols, rows) == (110, 35)
+            assert b"__WS_ECHO_35 110__" in output
             if start["undelivered"]:
                 ws.receive_bytes()
                 assert ws.receive_json() == {"type": "replay-settled"}
@@ -1409,8 +1424,7 @@ def test_websocket_connect_resizes_the_pty_before_replay(
             f"/api/terminals/{terminal_id}/ws?cols=61&rows=30",
             headers={"host": HOST, "origin": ORIGIN},
         ) as ws:
-            start = receive_replay_start(ws)
-            assert (start["cols"], start["rows"]) == (80, 30)
+            receive_replay_start(ws)
             assert (terminal.cols, terminal.rows) == (61, 30)
 
 
@@ -1471,30 +1485,32 @@ def test_output_whose_send_failed_is_live_again_for_the_next_attach(
                 live.extend(ws.receive_bytes())
 
 
-def test_replay_start_announces_the_widest_the_pty_was_and_its_current_rows(
+def test_replay_sends_each_output_at_the_size_it_was_written_for(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
     _configure_clean_shell(monkeypatch, tmp_path)
-    project = tmp_path / "widest-project"
+    project = tmp_path / "sized-project"
     project.mkdir()
     app = create_app(Settings(_data_dir(tmp_path / "data"), desktop=True, token=TOKEN))
     with TestClient(app, base_url=ORIGIN) as client:
         headers = {"host": HOST, "origin": ORIGIN, "x-verstehen-token": TOKEN}
-        session_id, terminal_id = _create_desktop_code_session(client, project)
+        _, terminal_id = _create_desktop_code_session(client, project)
         client.cookies.set(TOKEN_COOKIE, TOKEN)
         url = f"/api/terminals/{terminal_id}/ws"
         with client.websocket_connect(url, headers=headers) as ws:
-            start = receive_replay_start(ws)
-            assert (start["cols"], start["rows"]) == (80, 24)
-            ws.send_text(json.dumps({"type": "resize", "cols": 120, "rows": 40}))
-            ws.send_text(json.dumps({"type": "resize", "cols": 61, "rows": 30}))
-            ws.send_bytes(b'printf "__SIZED_%s__\\n" "$(stty size)"\n')
             received = bytearray()
-            while b"__SIZED_30 61__" not in received:
-                received.extend(ws.receive().get("bytes") or b"")
-        with client.websocket_connect(url, headers=headers) as ws:
+            for cols, rows in ((120, 40), (61, 30)):
+                ws.send_text(json.dumps({"type": "resize", "cols": cols, "rows": rows}))
+                ws.send_bytes(b'printf "__SIZED_%s__\\n" "$(stty size)"\n')
+                while f"__SIZED_{rows} {cols}__".encode() not in received:
+                    received.extend(ws.receive().get("bytes") or b"")
+        with client.websocket_connect(f"{url}?cols=50&rows=20", headers=headers) as ws:
             start = receive_replay_start(ws)
-            assert (start["cols"], start["rows"]) == (120, 30)
+            parts = receive_sized_output(ws, start, "replay-end")
+        sizes = [(cols, rows) for cols, rows, _ in parts]
+        assert sizes[-2:] == [(120, 40), (61, 30)]
+        assert b"__SIZED_40 120__" in parts[-2][2]
+        assert b"__SIZED_30 61__" in parts[-1][2]
 
 
 def test_a_wide_prompt_queued_before_a_narrow_reattach_is_announced_and_settled_after(
@@ -1519,7 +1535,8 @@ def test_a_wide_prompt_queued_before_a_narrow_reattach_is_announced_and_settled_
             f"/api/terminals/{terminal_id}/ws?cols=61&rows=24", headers=headers
         ) as ws:
             start = receive_replay_start(ws)
-            assert (start["cols"], start["undelivered"]) == (127, True)
+            assert start["undelivered"] is True
             assert ws.receive_json() == {"type": "replay-end"}
-            assert b"__WIDE_QUEUED__" in ws.receive_bytes()
-            assert ws.receive_json() == {"type": "replay-settled"}
+            cols, _, output = receive_sized_output(ws, start, "replay-settled")[-1]
+            assert cols == 127
+            assert b"__WIDE_QUEUED__" in output

@@ -207,10 +207,18 @@ def test_a_job_that_is_no_longer_running_saves_nothing_even_if_the_maker_finishe
         async with stack(tmp_path, replies) as s:
             job = await s.jobs.create(s.session_id, "visual", "v", input)
 
-            async def not_running(job_id: str) -> bool:
-                return False
+            finish = s.runner.finish
 
-            s.runner.is_running = not_running  # pyrefly: ignore
+            async def supersede(*arguments: Any) -> None:
+                assert job.owner_device_id
+                current = await s.jobs.get(job.id)
+                assert current
+                assert await s.jobs.advance_attempt(
+                    current, job.owner_device_id, "replacement"
+                )
+                await finish(*arguments)
+
+            monkeypatch.setattr(s.runner, "finish", supersede)
             s.runner.start(job.id)
             await s.idle()
             assert images_in(tmp_path) == []

@@ -139,6 +139,9 @@ export function syncDockHeight(
 			'--dock-max-h',
 			budget.scrollWholeContent ? 'none' : `${budget.questionMaxHeight}px`
 		);
+	// The areas inside no longer scroll, so they must let the wheel reach the card's scroller.
+	if (budget.scrollWholeContent) viewport.style.setProperty('--dock-overscroll', 'auto');
+	else viewport.style.removeProperty('--dock-overscroll');
 	viewport.style.maxHeight = `${budget.viewportMaxHeight}px`;
 	viewport.style.overflowY = budget.scrollWholeContent ? 'auto' : 'visible';
 	after?.();
@@ -148,6 +151,7 @@ export function syncDockHeight(
 /** Remove every cap: the composer, or a dock that is not measured. */
 export function clearDockHeight(viewport: HTMLElement) {
 	viewport.style.removeProperty('--dock-max-h');
+	viewport.style.removeProperty('--dock-overscroll');
 	viewport.style.removeProperty('max-height');
 	viewport.style.removeProperty('overflow-y');
 }
