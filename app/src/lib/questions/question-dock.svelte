@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { untrack, type Snippet } from 'svelte';
+	import { onMount, untrack, type Snippet } from 'svelte';
 	import { ArrowDown, Check, ChevronDown, Play } from '@lucide/svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import DockFooter from '#lib/questions/dock-footer.svelte';
@@ -87,8 +87,8 @@
 		onsubmit: (answer: QuestionAnswer, draft: QuestionDraft) => void;
 		onstop: () => void;
 		onworking?: (text: string) => void;
-		/** Receives the live draft while the dock is mounted, then undefined. */
-		ondraft?: (draft: QuestionDraft | undefined) => void;
+		/** Receives the live draft once, on mount; later edits change that same object. */
+		ondraft?: (draft: QuestionDraft) => void;
 		/** The passages quoted for this question; they are sent with its answer. */
 		references?: Reference[];
 		onremovereference?: (index: number) => void;
@@ -143,10 +143,7 @@
 		onworking?.((isText ? draft.text : draft.thinking).trim());
 		return () => onworking?.('');
 	});
-	$effect(() => {
-		ondraft?.(draft);
-		return () => ondraft?.(undefined);
-	});
+	onMount(() => ondraft?.(draft));
 	const rowClass = cn(
 		'flex w-full items-center gap-3 rounded-lg border px-3 py-2 text-left text-sm',
 		'outline-none transition-colors hover:bg-accent/50 focus-visible:ring-1 focus-visible:ring-ring'

@@ -50,7 +50,8 @@ import {
 	readComposerDraft,
 	saveComposerDraft,
 	sessionDraftKey,
-	type ComposerDraft
+	type ComposerDraft,
+	type DockDraft
 } from './composer-drafts.js';
 import { isLeaving } from './leaving-sessions.js';
 import { SessionFilesController } from '#lib/files/store.svelte.js';
@@ -207,8 +208,15 @@ export class SessionController {
 	notes = $state.raw<SessionNotesController | null>(null);
 	/** The open question's unsubmitted text, mirrored by the dock for side asks. */
 	working = '';
-	/** The open question's live draft, held by its dock; a revert that keeps the question saves it. */
-	openDraft = $state.raw<QuestionDraft>();
+	/** The open question's live draft, shared with its dock and kept until the question closes. */
+	get openDraft(): QuestionDraft | undefined {
+		const key = this.pendingQuestion?.key;
+		return key ? this.questionDrafts.get(key) : undefined;
+	}
+	set openDraft(draft: QuestionDraft) {
+		const key = this.pendingQuestion?.key;
+		if (key) this.questionDrafts.set(key, draft);
+	}
 	private steers = $state<(SentInput & { id: string })[]>([]);
 	/** Steers sent mid-turn that have not yet landed in the thread. */
 	queuedSteers = $derived(
@@ -232,8 +240,10 @@ export class SessionController {
 	};
 	/** Unacknowledged sends or steers kept in storage until each is accepted. */
 	private pendingSubmissions = $state.raw<(ComposerDraft & { id: string })[]>([]);
-	/** Unsent images captured in `dispose()` before `images.clear()` for late steer acks. */
-	private disposedUnsentImages?: UserImage[];
+	/** Unsent images and docks captured in `dispose()` before images clear, for late steer acks. */
+	private disposedUnsent?: Pick<ComposerDraft, 'images' | 'docks'>;
+	/** Docks restored from storage; they stay saved until the record says which are still open. */
+	private readonly restoredDocks: string[];
 	private lastSavedDraft: string;
 	private readonly stopDraftSync: () => void;
 	private readonly flushDraftOnHide = () => this.persistDraft();
@@ -258,6 +268,13 @@ export class SessionController {
 			this.pendingReferences = savedDraft.references;
 			if (savedDraft.images.length) this.images.addRestored(savedDraft.images);
 		}
+		this.restoredDocks = Object.keys(savedDraft?.docks ?? {});
+		for (const [owner, dock] of Object.entries(savedDraft?.docks ?? {})) {
+			if (dock.answer) this.questionDrafts.set(owner, dock.answer);
+			if (dock.thinking) this.thinkingDrafts.set(owner, dock.thinking);
+			if (dock.references.length) this.dockQuotes.set(owner, dock.references);
+			if (dock.images.length) this.dockImagesFor(owner).addRestored(dock.images);
+		}
 		this.lastSavedDraft = composerDraftSignature(
 			savedDraft ?? { text: '', references: [], images: [] }
 		);
@@ -280,8 +297,31 @@ export class SessionController {
 		}
 		text = joinTexts(text, this.draft);
 		references = joinQuotes(references, [...this.pendingReferences]);
-		images.push(...(this.disposedUnsentImages ?? this.images.uploaded));
-		return { text, references, images };
+		const unsent = this.disposedUnsent ?? {
+			images: this.images.uploaded,
+			docks: this.unsentDocks()
+		};
+		images.push(...unsent.images);
+		return { text, references, images, docks: unsent.docks };
+	}
+
+	/** What each open question or problem holds unsent; an answer being sent still counts. */
+	private unsentDocks(): Record<string, DockDraft> {
+		const owners = this.record
+			? [...this.questionCalls.map(({ key }) => key), this.activeProblem?.toolCallId]
+			: this.restoredDocks;
+		const docks: Record<string, DockDraft> = {};
+		for (const owner of owners) {
+			if (!owner) continue;
+			const answer = this.questionDrafts.get(owner);
+			const thinking = this.thinkingDrafts.get(owner);
+			const references = this.dockQuotes.get(owner) ?? [];
+			const images = this.dockImages[owner]?.undelivered ?? [];
+			const written = (answer && hasDraftWork(answer)) || thinking?.trim();
+			if (written || references.length || images.length)
+				docks[owner] = { answer, thinking, references, images };
+		}
+		return docks;
 	}
 
 	private finishPendingSubmission(id: string | undefined): void {
@@ -330,8 +370,6 @@ export class SessionController {
 				: undefined;
 		const typedSince = restoring && this.workSince(restoring.confirmed);
 		const sideTypedSince = restoring && this.sideWorkSince(restoring.confirmedSide);
-		if (rewound && this.pendingQuestion && this.openDraft)
-			this.questionDrafts.set(this.pendingQuestion.key, this.openDraft);
 		this.record =
 			record.kind === 'code' && this.record
 				? { ...record, coverage: this.record.coverage }
@@ -391,6 +429,8 @@ export class SessionController {
 				delete this.dockImages[key];
 			}
 		}
+		/** The draft sync only follows image holders that exist when it runs. */
+		for (const owner of dockOwnersOf(record.entries)) this.dockImagesFor(owner);
 	}
 
 	/** What reverting this action would delete; nothing changes yet. */
@@ -446,13 +486,8 @@ export class SessionController {
 		};
 	}
 
-	private unsentAnswer(key: string): QuestionDraft | undefined {
-		const open = key === this.pendingQuestion?.key ? this.openDraft : undefined;
-		return open ?? this.questionDrafts.get(key);
-	}
-
 	private hasUnsentAnswer(key: string): boolean {
-		const draft = this.unsentAnswer(key);
+		const draft = this.questionDrafts.get(key);
 		return !!draft && hasDraftWork(draft);
 	}
 
@@ -469,7 +504,7 @@ export class SessionController {
 			questionCallsOf(this.entries).map(({ key, question }) => [key, question])
 		);
 		for (const owner of dockOwnersOf(this.entries)) {
-			const answer = this.unsentAnswer(owner);
+			const answer = this.questionDrafts.get(owner);
 			work[owner] = {
 				text: answer ? draftText(answer, questions[owner]) : (this.thinkingDrafts.get(owner) ?? ''),
 				references: [...(this.dockQuotes.get(owner) ?? [])],
@@ -1276,7 +1311,7 @@ export class SessionController {
 			window.removeEventListener('pagehide', this.flushDraftOnHide);
 		if (isLeaving(this.id)) deleteComposerDraft(sessionDraftKey(this.id));
 		else this.persistDraft();
-		this.disposedUnsentImages = [...this.images.uploaded];
+		this.disposedUnsent = { images: [...this.images.uploaded], docks: this.unsentDocks() };
 		clearTimeout(this.coverageTimer);
 		this.coveragePoll.stop();
 		this.jobs.dispose();
