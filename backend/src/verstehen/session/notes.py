@@ -34,6 +34,8 @@ NOTE_IMAGE_SUFFIXES = {
     b"GIF8": ".gif",
     b"RIFF": ".webp",
 }
+# Obsidian decodes links with decodeURI, which leaves the escapes of these characters alone.
+OBSIDIAN_SAFE = "/,;@&=+$"
 NOT_A_NOTE = "Notes must be Markdown files (.md or .markdown)."
 NOTE_CHANGED = "This note changed on disk since it was opened."
 OUTSIDE_ROOTS = "Notes can only be created in attached folders or My notes."
@@ -275,7 +277,8 @@ class SessionNotesService:
             return Refused(
                 403, {"error": "The image could not be saved beside the note."}
             )
-        return NoteImage(src=quote(f"{folder.name}/{target.name}"))
+        link = quote(f"{folder.name}/{target.name}", safe=OBSIDIAN_SAFE)
+        return NoteImage(src=link)
 
     async def read_image(self, note: str, src: str) -> FileContent | Refused:
         """Read an image a note links to by a relative path."""

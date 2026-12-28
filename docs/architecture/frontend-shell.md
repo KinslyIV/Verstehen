@@ -31,6 +31,14 @@ LearnHarness spec: behavior from LH, look from T3 Code ([overview](../learnharne
 | `backend/src/verstehen/desktop/` | the Qt shell that hosts this page on the desktop: window, starting and failure pages, link rules, downloads, DevTools ([architecture](../architecture.md)) |
 | `capacitor.config.ts`, `android/` | the Capacitor Android project around the static build (`webDir: build`, `androidScheme: 'http'`, app id `local.verstehen.app`): manifest, backup rules, and `CleartextGuard` / `GuardedWebViewClient` in `android/app/src/main/java/local/verstehen/app/`; generated parts (copied web assets, builds) are git-ignored |
 
+`obsidian-markdown.ts` configures Crepe so saved notes stay readable in Obsidian (no escapes in
+wikilinks, embeds, callouts or tags, no `<br />` lines, no default image ratio) and decorates
+callouts as boxes. `empty-lines.ts`
+says where `<br />` stays: empty list items and gaps between numbered lists. `repair-note.ts` parses older notes when `NoteDraft` loads them, fixes
+them outside code and properties, keeps the `<br />` lines if removing them would change the note's
+structure, then saves; it is
+separate so the session controller does not load the editor.
+
 Crepe reports edits synchronously so switching tabs or extracting immediately includes the
 last keystroke. Session navigation and the native window close handler wait for outstanding
 note writes. On a conflict or save failure the app stays open and shows the affected note.
