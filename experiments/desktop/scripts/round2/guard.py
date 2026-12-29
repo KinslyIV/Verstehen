@@ -4,7 +4,9 @@ Runs CHECKOUT's harness, one locked launch at a time, preferring a quiet moment.
 """
 
 import fcntl
+import os
 import runpy
+import shutil
 import sys
 import time
 from pathlib import Path
@@ -14,7 +16,7 @@ checkout = Path(sys.argv[1]).resolve()
 sys.path[:0] = [str(HERE.parent / "observe"), str(checkout / "experiments" / "desktop")]
 
 import observe  # noqa: E402
-from bench import compare, contention, run, stats  # noqa: E402
+from bench import compare, contention, run, scenarios, stats  # noqa: E402
 
 # Limits for this 12-thread laptop; the harness's own are meant for two-core Pixal.
 BUSY_APP_CORES = 0.5
@@ -50,6 +52,27 @@ def wait_for_quiet() -> dict:
         print(f"busy: machine {machine:.2f}, app {app:.2f} cores", flush=True)
 
 
+SMAPS = os.environ.get(
+    "BENCH_SMAPS_DIR"
+)  # raw mappings after each close, kept out of git
+close_heavy = scenarios.Scenarios.close_heavy
+current = Path()
+
+
+def dumping_close(script, number, settle):
+    close_heavy(script, number, settle)
+    target = Path(SMAPS) / current.name
+    target.mkdir(parents=True, exist_ok=True)
+    for pid, kind in script.record.sampler.classes().items():
+        try:
+            shutil.copyfile(f"/proc/{pid}/smaps", target / f"{number}.{kind}.{pid}")
+        except OSError:
+            pass
+
+
+if SMAPS:
+    scenarios.Scenarios.close_heavy = dumping_close
+
 original = run.run_once
 
 
@@ -71,6 +94,8 @@ def measured(name, options, output):
 
 
 def guarded(name, options, output):
+    global current
+    current = Path(output)
     before = wait_for_quiet()
     with LOCK.open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
