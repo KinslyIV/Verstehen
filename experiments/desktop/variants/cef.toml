@@ -1,0 +1,5 @@
+command = ["experiments/desktop/cef/.venv/bin/python", "experiments/desktop/cef/shell.py"]
+[env]
+VERSTEHEN_DESKTOP_PORT = "29420"
+MALLOC_ARENA_MAX = "4"
+MALLOC_TRIM_THRESHOLD_ = "131072"

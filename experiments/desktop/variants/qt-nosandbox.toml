@@ -1,0 +1,4 @@
+command = ["backend/.venv/bin/python", "-m", "verstehen.desktop"]
+[env]
+QTWEBENGINE_DISABLE_SANDBOX = "1"
+VERSTEHEN_DESKTOP_PORT = "29420"
