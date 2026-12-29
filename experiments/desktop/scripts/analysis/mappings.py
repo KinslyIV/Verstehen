@@ -8,7 +8,17 @@ from pathlib import Path
 
 HEADER = re.compile(r"^([0-9a-f]+)-([0-9a-f]+) (\S+) \S+ \S+ \S+\s*(.*)$")
 ARENA = 64 * 2**20
-MESA = ("libnvidia", "libgallium", "libLLVM", "libEGL", "libgbm", "libGL", "libvulkan", "libdrm", "dri/")
+MESA = (
+    "libnvidia",
+    "libgallium",
+    "libLLVM",
+    "libEGL",
+    "libgbm",
+    "libGL",
+    "libvulkan",
+    "libdrm",
+    "dri/",
+)
 
 
 def parse(path: Path) -> list[dict]:
@@ -17,7 +27,12 @@ def parse(path: Path) -> list[dict]:
         if match := HEADER.match(line):
             start, end, perms, name = match.groups()
             found.append(
-                {"start": int(start, 16), "end": int(end, 16), "perms": perms, "name": name}
+                {
+                    "start": int(start, 16),
+                    "end": int(end, 16),
+                    "perms": perms,
+                    "name": name,
+                }
             )
         else:
             key, _, rest = line.partition(":")
@@ -35,7 +50,10 @@ def anonymous(mappings: list[dict], index: int) -> str:
         if after["perms"].startswith("---") and after["end"] - this["start"] == ARENA:
             return "glibc arenas (64 MiB shape)"
     if before and before["end"] == this["start"] and before["perms"].startswith("---"):
-        if before["end"] - before["start"] == 4096 and this["end"] - this["start"] >= 2**20:
+        if (
+            before["end"] - before["start"] == 4096
+            and this["end"] - this["start"] >= 2**20
+        ):
             return "thread stacks"
     return "other anonymous"
 

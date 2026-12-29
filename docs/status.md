@@ -14,6 +14,9 @@ See [storage](architecture/store.md#learnharness-import-and-export).
 
 ## Where we are
 
+- The desktop light DOM experiment serializes settled, sanitized prose in one insertion.
+  See the [Pixal lesson results](../experiments/desktop/results/pixal/2026-12-29-light-dom/README.md).
+
 - **0.4.1** is released. Reopening a Code session [replays its terminal](architecture/terminal.md)
   at the sizes the output was written for, so a narrow pane no longer loses output or cuts the
   prompt. In a short window the mouse wheel scrolls the question card again.

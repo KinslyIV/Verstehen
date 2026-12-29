@@ -1,0 +1,30 @@
+{
+  "removed": 8250,
+  "matches": {
+    "f(x)": {
+      "html": 20,
+      "mathml": 0,
+      "other": 4
+    },
+    "\u222b": {
+      "html": 24,
+      "mathml": 0,
+      "other": 0
+    },
+    "\\frac": {
+      "html": 0,
+      "mathml": 0,
+      "other": 0
+    },
+    "slope_150": {
+      "html": 0,
+      "mathml": 0,
+      "other": 1
+    },
+    "LONG-LESSON-END": {
+      "html": 0,
+      "mathml": 0,
+      "other": 1
+    }
+  }
+}

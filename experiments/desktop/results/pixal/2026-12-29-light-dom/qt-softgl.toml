@@ -1,0 +1,8 @@
+# The current desktop: PySide6 and QtWebEngine, run from the repository.
+command = ["backend/.venv/bin/python", "-m", "verstehen.desktop"]
+
+[env]
+# Keeps Chromium's sandbox but leaves its processes readable in /proc for memory sampling.
+QTWEBENGINE_CHROMIUM_FLAGS = "--allow-sandbox-debugging --disable-gpu"
+VERSTEHEN_DESKTOP_PORT = "29420"
+LIBGL_ALWAYS_SOFTWARE = "1"

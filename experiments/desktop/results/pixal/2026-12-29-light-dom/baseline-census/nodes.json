@@ -1,0 +1,83 @@
+{
+  "counts": {
+    "Mermaid SVG": {
+      "elements": 0,
+      "text": 0,
+      "comments": 0,
+      "emptyText": 0,
+      "other": 0
+    },
+    "Plan SVG": {
+      "elements": 45,
+      "text": 9,
+      "comments": 30,
+      "emptyText": 9,
+      "other": 0
+    },
+    "KaTeX HTML": {
+      "elements": 14550,
+      "text": 3000,
+      "comments": 0,
+      "emptyText": 0,
+      "other": 0
+    },
+    "KaTeX MathML": {
+      "elements": 5100,
+      "text": 3150,
+      "comments": 0,
+      "emptyText": 0,
+      "other": 0
+    },
+    "KaTeX wrappers": {
+      "elements": 450,
+      "text": 0,
+      "comments": 0,
+      "emptyText": 0,
+      "other": 0
+    },
+    "Shiki token and line markup": {
+      "elements": 330,
+      "text": 180,
+      "comments": 180,
+      "emptyText": 30,
+      "other": 0
+    },
+    "Message and block chrome": {
+      "elements": 3790,
+      "text": 1164,
+      "comments": 5486,
+      "emptyText": 3641,
+      "other": 0
+    },
+    "Markdown prose and wrappers": {
+      "elements": 1943,
+      "text": 2614,
+      "comments": 11322,
+      "emptyText": 12884,
+      "other": 0
+    },
+    "Thread and other lesson UI": {
+      "elements": 1556,
+      "text": 2018,
+      "comments": 7986,
+      "emptyText": 3382,
+      "other": 0
+    }
+  },
+  "rows": 306,
+  "visibleRows": 3,
+  "totalRowNodes": 79297,
+  "visibleRowNodes": 1041,
+  "nearRowNodes": 1514,
+  "math": 300,
+  "code": 30,
+  "highlightedCode": 0,
+  "cspViolations": [
+    {
+      "directive": "script-src",
+      "blocked": "wasm-eval"
+    }
+  ],
+  "mermaid": 0,
+  "plan": 1
+}

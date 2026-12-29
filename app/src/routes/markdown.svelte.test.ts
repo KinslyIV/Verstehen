@@ -55,6 +55,17 @@ test('hardening_removes_scripts_events_unsafe_links_and_all_images', async () =>
 	expect(document.body.textContent).not.toContain('alert(1)');
 });
 
+test('settled_prose_escapes_literal_markup_and_keeps_link_confirmation', async () => {
+	const { container } = await render(Assistant, {
+		content: '**&lt;img src=x&gt;**\n\nRead the [guide](https://example.com/guide).',
+		streaming: false
+	});
+	expect(container.querySelector('strong')?.textContent).toBe('<img src=x>');
+	expect(container.querySelector('img')).toBeNull();
+	await page.getByRole('link', { name: 'guide', exact: true }).click();
+	await expect.element(page.getByRole('dialog')).toBeVisible();
+});
+
 test('learner_text_renders_markdown_through_the_sanitized_pipeline', async () => {
 	await render(Learner, { content: '**bold** $a$ <img src=x onerror="alert(1)">' });
 	await expect.poll(() => document.querySelector('strong')?.textContent).toBe('bold');

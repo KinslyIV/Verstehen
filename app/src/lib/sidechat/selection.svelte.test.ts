@@ -137,6 +137,33 @@ test('copying_rendered_markdown_writes_reconstructed_markdown_to_clipboard', asy
 	});
 });
 
+test('a_selection_survives_when_its_streaming_block_settles', async () => {
+	const screen = await render(Assistant, { content: 'The **slope** changes.' });
+	const range = select(screen.container, 'slope', 'slope');
+	const text = range.startContainer;
+	const selection = window.getSelection()!;
+	selection.removeAllRanges();
+	selection.addRange(range);
+	try {
+		await screen.rerender({ streaming: false });
+		expect(selection.getRangeAt(0).startContainer).toBe(text);
+		expect(selectedText(selection.getRangeAt(0))).toBe('**slope**');
+	} finally {
+		selection.removeAllRanges();
+	}
+});
+
+test('settled_prose_selects_and_copies_formatted_markdown', async () => {
+	const { container } = await render(Assistant, {
+		content: 'The **slope at a point** of $x^2$ matters.',
+		streaming: false
+	});
+	const range = select(container, 'at a', 'matters');
+	const markdown = '**at a point** of $x^2$ matters';
+	expect(selectedText(range)).toBe(markdown);
+	expect(copyRange(range)).toEqual({ prevented: true, text: markdown });
+});
+
 test('copying_inside_one_code_block_writes_plain_code_without_fences_or_line_numbers', async () => {
 	const container = await rendered('Look:\n\n```js\nconst a = 1;\nconst b = 2;\n```\n\nAfter.');
 	await expect.poll(() => container.querySelectorAll('.code-line').length).toBe(2);

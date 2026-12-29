@@ -151,6 +151,10 @@ cards in a preview dialog and displays source selection only when restart needs 
   rewritten, snapping when the stream ends or reduced motion is set); `BlockSplitter` re-lexes only
   from the last non-blank block; finished blocks keep their cached HAST (`LruCache`) and DOM while
   the tail changes. Settled text reuses memoized math, tool-content, and block parses (`memoized`).
+- **Settled Markdown rendering:** `MarkdownBlock` can serialize sanitized prose blocks to HTML in
+  one insertion. Blocks mounted while streaming retain their text nodes on settle so a selection
+  survives. Blocks with links, images, tables, display math, code, diagrams or other custom elements
+  use `Nodes` to attach their controls. Inline KaTeX is rendered from the same tree.
 - **Idle memory cleanup:** the desktop shell starts Chromium with `--expose-gc`, and
   `scheduleCleanup` (`layout/idle-cleanup.ts`) runs a last-resort collection 5 s after the last
   navigation, finished turn, closed PDF, hidden window (`visibilitychange`), or disposed Code
