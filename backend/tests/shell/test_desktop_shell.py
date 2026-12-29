@@ -1,5 +1,6 @@
 import json
 import os
+import socket
 import subprocess
 import sys
 from pathlib import Path
@@ -14,6 +15,7 @@ ORIGIN = "http://127.0.0.1:28420"
 PROBE = Path(__file__).with_name("desktop_probe.py")
 FOLDER_PICKER_PROBE = Path(__file__).with_name("folder_picker_probe.py")
 FILE_PICKER_PROBE = Path(__file__).with_name("file_picker_probe.py")
+RENDERER_PROBE = Path(__file__).with_name("renderer_probe.py")
 
 
 @pytest.mark.parametrize(
@@ -253,6 +255,86 @@ def test_stop_before_or_during_start_leaves_no_server_running(
     racing.start()
     racing.wait_until_healthy()
     assert racing._thread is None and racing._listener is None and racing.port == 0
+
+
+def test_two_servers_starting_together_both_start(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    import verstehen.desktop.server as desktop_server
+
+    monkeypatch.setenv("VERSTEHEN_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("VERSTEHEN_SPA_DIR", str(tmp_path))
+    with socket.socket() as free:
+        free.bind(("127.0.0.1", 0))
+        preferred = free.getsockname()[1]
+    monkeypatch.setattr(desktop_server, "PREFERRED_PORT", preferred)
+    original_config = desktop_server.uvicorn_config
+    first, second = (DesktopServer(on_exit=lambda: None) for _ in range(2))
+
+    def start_the_second_meanwhile(*args):
+        monkeypatch.setattr(desktop_server, "uvicorn_config", original_config)
+        second.start()
+        second.wait_until_healthy()
+        return original_config(*args)
+
+    monkeypatch.setattr(desktop_server, "uvicorn_config", start_the_second_meanwhile)
+    try:
+        first.start()
+        first.wait_until_healthy()
+        assert first.port == preferred
+        assert second.port not in (0, preferred)
+    finally:
+        first.stop()
+        second.stop()
+
+
+def run_renderer_probe(tmp_path: Path, scenario: str, script: str = "") -> dict:
+    spa = tmp_path / "spa"
+    spa.mkdir()
+    (spa / "index.html").write_text(f"<body>app<script>{script}</script></body>")
+    return run_probe(RENDERER_PROBE, tmp_path, spa, scenario)
+
+
+@pytest.mark.slow
+def test_a_dead_renderer_does_not_block_closing(tmp_path: Path):
+    assert run_renderer_probe(tmp_path, "dead") == {"closed": True}
+
+
+@pytest.mark.slow
+def test_a_renderer_that_dies_during_a_save_does_not_block_closing(tmp_path: Path):
+    saving = "window.saveNotesForClose = () => { window.asked = 1; return 'saving' };"
+    assert run_renderer_probe(tmp_path, "dies-while-saving", saving) == {
+        "kept_open_while_saving": True,
+        "closed": True,
+    }
+
+
+@pytest.mark.slow
+def test_a_hung_page_does_not_block_closing_forever(tmp_path: Path):
+    hung = "window.saveNotesForClose = () => { for (;;) {} };"
+    result = run_renderer_probe(tmp_path, "timed-close", hung)
+    assert result["seconds"] >= 1
+
+
+@pytest.mark.slow
+def test_a_save_longer_than_the_silence_limit_is_not_cut_off(tmp_path: Path):
+    slow = (
+        "let until; window.saveNotesForClose = () => "
+        "Date.now() < (until ??= Date.now() + 3000) ? 'saving' : 'ready';"
+    )
+    result = run_renderer_probe(tmp_path, "timed-close", slow)
+    assert result["seconds"] >= 3
+
+
+@pytest.mark.slow
+def test_a_dead_page_says_so_reloads_in_place_and_quits_on_sigterm(tmp_path: Path):
+    health = "fetch('/api/health').then(r => window.health = r.status);"
+    result = run_renderer_probe(tmp_path, "reload-then-sigterm", health)
+    assert "The page stopped working" in result["said"]
+    assert result["same_url"] is True
+    assert result["draft"] == "kept"
+    assert result["health"] == 200
+    assert result["exit_code"] == 0
 
 
 @pytest.mark.slow

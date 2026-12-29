@@ -54,6 +54,7 @@ the fake model, the verify flows, the console entry, the desktop entry and self-
   `ThreadPoolExecutor` still starts once Qt has loaded. No pytest process imports PySide6: Qt tests run a probe
   script in a subprocess (`backend/tests/shell/desktop_probe.py`,
   `backend/tests/jobs/desktop_demo_probe.py`), with `QT_QPA_PLATFORM=offscreen`.
+  `backend/tests/shell/renderer_probe.py` kills or hangs the real renderer and closes the window.
 - **Two extras.** `desktop` is `PySide6-Essentials` and `PySide6-WebEngine`; `server` is
   Playwright. The dev environment has both (`verstehen[desktop,server]`), so tests cover both
   runners; the desktop bundle has no Playwright (`excludes` in `verstehen.spec`), and the server
