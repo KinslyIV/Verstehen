@@ -81,6 +81,8 @@ get no extra work unless they come for free.
 ## Rules
 
 - **Never** use `~/.local/share/verstehen`; each run gets a fresh temporary data directory.
+- Checks, by the user's decision: run the tests, and only the verify flows for what changed. Never the
+  full verify suite in this investigation.
 - Scripted model for every comparison. Real models only in the live runs below; never read or copy
   credentials.
 - Compare memory by PSS summed over one simultaneous sample of the process tree. Never sum RSS.
