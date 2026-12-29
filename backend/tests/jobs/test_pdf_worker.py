@@ -104,7 +104,7 @@ def test_worker_crash_fails_the_current_call_and_the_next_call_works(
         assert await asyncio.to_thread(transmitting.wait, 5)
         process.kill()
         with pytest.raises(
-            RuntimeError, match="PDF worker exited during the operation"
+            ChildProcessError, match="PDF worker exited during the operation"
         ):
             await task
         await worker.run(worker.call, "probe", data)
@@ -144,6 +144,21 @@ def test_timed_out_call_reaps_its_child_and_the_next_call_works(
             await asyncio.wait_for(task, 0.05)
         assert process.returncode == -signal.SIGKILL
         await worker.run(worker.call, "probe", data)
+
+    asyncio.run(run())
+
+
+def test_interrupting_a_stuck_pdf_call_lets_the_app_close(worker, pdf, monkeypatch):
+    async def run():
+        data = pdf.read_bytes()
+        process = stopped_child(worker, data)
+        transmitting = watch_request(monkeypatch)
+        task = asyncio.create_task(worker.run(worker.call, "probe", data))
+        assert await asyncio.to_thread(transmitting.wait, 5)
+        worker.interrupt()
+        with pytest.raises(ChildProcessError):
+            await asyncio.wait_for(task, 5)
+        assert process.returncode == -signal.SIGKILL
 
     asyncio.run(run())
 
