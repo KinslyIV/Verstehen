@@ -74,8 +74,9 @@ checked.
   it; the shipping shell is unchanged.
 - **Shipping app:** `DesktopServer` binds port 28420 but listens only after importing the app.
   Another process can bind and listen on it meanwhile, and the server then fails to start. Two
-  instances starting together can do this. My tests did it to the shipping shell's test until moved
-  off that port.
+  instances starting together can do this. The two-socket behaviour is confirmed; it is the likely
+  cause of one failure of the shipping shell's test while my parallel tests used that port, not
+  reproduced in the suite. My tests now use other ports.
 - Fixed here before commit: an orphaned backend when the shell died before the channel threads had
   started, and a quit during a slow startup that ran into the 10 s kill.
 
