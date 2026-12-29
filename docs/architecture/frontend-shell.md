@@ -155,8 +155,8 @@ cards in a preview dialog and displays source selection only when restart needs 
   `scheduleCleanup` (`layout/idle-cleanup.ts`) runs a last-resort collection 5 s after the last
   navigation, finished turn, closed PDF, hidden window (`visibilitychange`), or disposed Code
   terminal (`live-terminals.svelte.ts`), which returns freed memory to the system. The collection
-  blocks the page, so it waits until the learner's wheel, scroll, pointer, touch, and key input has
-  paused for 5 s, and no longer than a minute. Each module-level Markdown cache registers once
+  blocks the page, so it waits until the learner's wheel, pointer, touch, and key input has paused
+  for 5 s, and no longer than a minute. Scroll events don't count: following a reply fires them. Each module-level Markdown cache registers once
   through `LruCache`.
   Every cleanup clears streaming Markdown trees. Hiding the window also requests eviction of settled HAST, Shiki tokens,
   memoized block/math/tool-content parses, and Mermaid SVGs before collection. A later quiet cleanup
