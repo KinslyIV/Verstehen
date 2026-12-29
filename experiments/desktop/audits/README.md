@@ -61,3 +61,11 @@ Neon's verdict on `fix/smoother-lessons`: good to ship, no regression expected i
 | An asynchronous full `gc()` at turn end instead of the blocking one | Later, if the blocking one is still felt after the 5 s idle wait |
 | Smaller young-generation limits | Rejected: they push more garbage into old space. A larger limit costs baseline memory |
 | The idle cleanup is not cancelled when a new turn starts | Accepted: it could already fire mid-turn before this change |
+
+## What stays in memory after closing (29 December 2026)
+
+| Closed | What stays | Decision |
+|---|---|---|
+| A lesson after sending a message | the whole lesson, ~93,800 nodes: `prosemirror-history` keeps the last edited editor's plugins | Fixed in PR #201: ~6,200 nodes |
+| A lesson without typing | ~6,200 nodes and ~39 MB, the same after 5 reopened or 5 different lessons | Not growing; not pursued |
+| A note | one note, ~555 nodes, the same after 1 or 40 notes: the same history plugin, and `@milkdown/utils` keeps the last plugin it built | Not fixed: bounded, and the workaround rewrites library internals |
