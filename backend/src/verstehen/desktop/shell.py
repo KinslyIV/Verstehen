@@ -46,9 +46,9 @@ from verstehen.desktop.folder_picker import (
     DesktopFolderPicker,
     DesktopNotePicker,
 )
+from verstehen.desktop.launch import AppServer, ServerStartupError
 from verstehen.desktop.links import navigation_for
 from verstehen.desktop.pages import failure_page
-from verstehen.desktop.server import DesktopServer, ServerStartupError
 
 WINDOW_SIZE = (1280, 800)
 # One wheel notch scrolls 120 px, as in Chromium; Qt's default of 3 lines gives 60 px.
@@ -138,16 +138,26 @@ class ShellView(QWebEngineView):
         self._shell = shell
         self._checking_notes = False
         self._notes_saved = False
-        self.starting_overlay: QLabel | None = QLabel("Starting Verstehen…", self)
+        self.starting_overlay: QLabel | None = None
+        self.stopped_overlay: QWidget | None = None
+        self.show_starting_overlay()
+
+    def show_starting_overlay(self) -> None:
+        self.starting_overlay = QLabel("Starting Verstehen…", self)
         self.starting_overlay.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.starting_overlay.setStyleSheet(
             "background: #09090b; color: #a1a1aa; font-size: 14px;"
         )
+        self.starting_overlay.setGeometry(self.rect())
+        if self.isVisible():
+            self.starting_overlay.show()
+            self.starting_overlay.raise_()
 
     def resizeEvent(self, event: QResizeEvent) -> None:
         super().resizeEvent(event)
-        if self.starting_overlay is not None:
-            self.starting_overlay.setGeometry(self.rect())
+        for overlay in (self.starting_overlay, self.stopped_overlay):
+            if overlay is not None:
+                overlay.setGeometry(self.rect())
 
     def hide_starting_overlay(self) -> None:
         if self.starting_overlay is not None:
@@ -156,7 +166,11 @@ class ShellView(QWebEngineView):
             self.starting_overlay = None
 
     def closeEvent(self, event: QCloseEvent) -> None:
-        if not self._notes_saved and self._shell.page.origin:
+        if (
+            not self._notes_saved
+            and self._shell.page.origin
+            and self._shell.page_can_save_notes()
+        ):
             event.ignore()
             if not self._checking_notes:
                 self._checking_notes = True
@@ -164,6 +178,12 @@ class ShellView(QWebEngineView):
             return
         self._shell.close()
         super().closeEvent(event)
+
+    def stop_waiting_for_notes(self) -> None:
+        """Finish a close that waits on a page which can no longer answer."""
+        if self._checking_notes:
+            self._checking_notes = False
+            self.close()
 
     def _check_notes(self) -> None:
         self.page().runJavaScript(
@@ -215,13 +235,7 @@ class DesktopShell(QObject):
         self.folder_picker = DesktopFolderPicker(self.view)
         self.file_picker = DesktopFilePicker(self.view)
         self.note_picker = DesktopNotePicker(self.view)
-        self.server = DesktopServer(
-            on_exit=self.server_exited.emit,
-            demo_runner=self.demo_runner,
-            folder_picker=self.folder_picker,
-            file_picker=self.file_picker,
-            note_picker=self.note_picker,
-        )
+        self.server = self._create_server()
         self.page = ShellPage(self.profile, self)
         self.page.setBackgroundColor(QColor("#09090b"))
         self.page.loadFinished.connect(self.view.hide_starting_overlay)
@@ -236,6 +250,21 @@ class DesktopShell(QObject):
         self.server_started.connect(self._load_app)
         self.server_failed.connect(self._show_failure)
         self.server_exited.connect(self._server_exited)
+
+    def _create_server(self) -> AppServer:
+        """The server on a thread of this process, imported only when this shell uses it."""
+        from verstehen.desktop.server import DesktopServer
+
+        return DesktopServer(
+            on_exit=self.server_exited.emit,
+            demo_runner=self.demo_runner,
+            folder_picker=self.folder_picker,
+            file_picker=self.file_picker,
+            note_picker=self.note_picker,
+        )
+
+    def page_can_save_notes(self) -> bool:
+        return True
 
     def show(self) -> None:
         self.view.show()
@@ -253,12 +282,18 @@ class DesktopShell(QObject):
             self.server.start()
             self.server.wait_until_healthy()
         except ServerStartupError as error:
-            self.server.stop()
+            self._abandon_start()
             if not self._closing:
                 self.server_failed.emit(str(error))
         else:
             if not self._closing:
                 self.server_started.emit()
+
+    def _abandon_start(self) -> None:
+        self.server.stop()
+
+    def _app_url(self, origin: str) -> QUrl:
+        return QUrl(f"{origin}/")
 
     @Slot()
     def _load_app(self) -> None:
@@ -271,7 +306,7 @@ class DesktopShell(QObject):
         self.profile.cookieStore().setCookie(cookie, QUrl(origin))
         self.page.origin = origin
         self._serving = True
-        self.page.load(QUrl(f"{origin}/"))
+        self.page.load(self._app_url(origin))
 
     @Slot(str)
     def _show_failure(self, reason: str) -> None:
@@ -418,7 +453,9 @@ def configure_heap_limits() -> None:
         _apply_glibc_mallopt(M_TRIM_THRESHOLD, trim_threshold)
 
 
-def run_desktop() -> int:
+def run_desktop(
+    shell_type: Callable[[QApplication], DesktopShell] = DesktopShell,
+) -> int:
     """Open the desktop window and run until it closes."""
     os.environ["PYDANTIC_AI_NO_BANNER"] = "1"
     configure_heap_limits()
@@ -427,7 +464,7 @@ def run_desktop() -> int:
     app = QApplication(sys.argv)
     app.setApplicationName("Verstehen")
     app.setAttribute(Qt.ApplicationAttribute.AA_DontCreateNativeWidgetSiblings)
-    shell = DesktopShell(app)
+    shell = shell_type(app)
     quit_on_signals(app)
     shell.show()
     shell.start_server()
