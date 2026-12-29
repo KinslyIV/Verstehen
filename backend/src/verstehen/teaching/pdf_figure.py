@@ -1,19 +1,14 @@
 import math
 import os
 import stat
-from collections.abc import Iterator
-from contextlib import ExitStack, contextmanager
 from pathlib import Path
-from typing import Any
 
 from pydantic import BaseModel
 
+from verstehen.pdf.client import pdf_worker
 from verstehen.teaching.files.access import SourceAccess, regular_file
 from verstehen.teaching.images import PreparedImage, normalize_image
-from verstehen.teaching.pdf_open import open_pdf_bytes
 
-FIGURE_LONG_SIDE = 1600
-MAX_FIGURE_DPI = 300
 MIN_CROP_SIDE = 16
 MAX_PDF_FIGURE_BYTES = 64 * 1024 * 1024
 SIZE_ERROR = "PDF exceeds 64 MiB; provide a smaller PDF"
@@ -77,50 +72,19 @@ def read_figure_pdf(path: str, access: SourceAccess) -> tuple[Path, bytes]:
         raise ValueError(f"Cannot open PDF {absolute}: {reason}") from error
 
 
-@contextmanager
-def figure_page(data: bytes, path: Path, page: int) -> Iterator[Any]:
-    """Open the snapshot under `PDF_LOCK` and yield the 1-based page, or raise if it cannot be used."""
-    with ExitStack() as stack:
-        try:
-            document = stack.enter_context(open_pdf_bytes(data))
-        except Exception as error:
-            raise ValueError(f"Cannot open PDF {path}: {error}") from error
-        pages = document.page_count
-        if page < 1 or page > pages:
-            raise ValueError(
-                f"PDF {path} has {pages} page{'' if pages == 1 else 's'}; page {page} does not exist"
-            )
-        yield document[page - 1]
-
-
 def check_pdf_page(path: str, page: int, access: SourceAccess) -> Path:
     """Dispatch-time gate: raise unless the PDF opens and the page exists."""
     absolute, data = read_figure_pdf(path, access)
-    with figure_page(data, absolute, page):
-        return absolute
+    pdf_worker.call("check_page", data, absolute, page)
+    return absolute
 
 
 def render_figure(
     data: bytes, path: Path, page: int, crop: PdfCrop | None
 ) -> PdfFigureImage:
     """Render the page or a region of it, with the long side near 1600 px and at most 300 dpi."""
-    import pymupdf
-
-    with figure_page(data, path, page) as sheet:
-        bounds = sheet.rect
-        region = bounds
-        if crop:
-            region = pymupdf.Rect(
-                bounds.x0 + crop.x * bounds.width,
-                bounds.y0 + crop.y * bounds.height,
-                bounds.x0 + (crop.x + crop.width) * bounds.width,
-                bounds.y0 + (crop.y + crop.height) * bounds.height,
-            )
-        scale = min(
-            MAX_FIGURE_DPI / 72, FIGURE_LONG_SIDE / max(region.width, region.height)
-        )
-        pixmap = sheet.get_pixmap(matrix=pymupdf.Matrix(scale, scale), clip=region)
-        png = pixmap.tobytes("png")
+    region = (crop.x, crop.y, crop.width, crop.height) if crop is not None else None
+    png = pdf_worker.call("figure", data, path, page, region)
     stored, extension, width, height = normalize_image(png)
     return PdfFigureImage(
         path=str(path),
