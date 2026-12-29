@@ -21,3 +21,13 @@ test('a_long_reply_keeps_its_height_and_the_scroll_position_when_it_stops_being_
 	expect(reply.offsetHeight).toBe(3000);
 	expect(viewport.scrollTop).toBe(before);
 });
+
+/** An inherited colour swaps a code block's thin scrollbar for a taller one, which moves the view. */
+test('following_a_reply_does_not_restyle_the_scrollbars_inside_messages', async () => {
+	const screen = await render(Host, { eager: true });
+	const viewport = screen.getByLabelText('Conversation').element();
+	const reply = screen.getByTestId('long-reply').element();
+	viewport.toggleAttribute('data-autoscrolling', true);
+	expect(getComputedStyle(viewport).scrollbarColor).not.toBe('auto');
+	expect(getComputedStyle(reply).scrollbarColor).toBe('auto');
+});
