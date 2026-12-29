@@ -153,7 +153,9 @@
 	const FIRST_ROWS = 12;
 	const BATCH_ROWS = 6;
 	let revealed = $state(FIRST_ROWS);
-	const deferredRows = $derived(Math.max(0, controller.entries.length - revealed));
+	/** Effects follow this: every streamed update replaces `entries`, mostly at the same length. */
+	const rowCount = $derived(controller.entries.length);
+	const deferredRows = $derived(Math.max(0, rowCount - revealed));
 	let viewport = $state<HTMLDivElement | null>(null);
 	let lesson = $state<HTMLElement | null>(null);
 	let dockBlock = $state<HTMLDivElement | null>(null);
@@ -217,7 +219,7 @@
 
 	/** Opening a lesson renders its newest rows' content at once, then older rows' a batch per painted frame. */
 	$effect(() => {
-		const total = controller.entries.length;
+		const total = rowCount;
 		if (revealed === Infinity || total === 0) return;
 		let timer: ReturnType<typeof setTimeout> | undefined;
 		const frame = requestAnimationFrame(
@@ -235,7 +237,7 @@
 	/** Once every row has content, rows are measured in idle time so the scrollbar knows real heights. */
 	$effect(() => {
 		if (revealed !== Infinity || !viewport) return;
-		void controller.entries.length;
+		void rowCount;
 		return Scroller.measureRows(viewport);
 	});
 
@@ -503,10 +505,7 @@
 							{@const card = cards.get(entry.entry_id!)}
 							{@const block = planSnapshot(entry)}
 							{@const graphContext = graphContextOf(entry)}
-							<DeferredRow
-								deferred={index < deferredRows}
-								eager={index >= controller.entries.length - FIRST_ROWS}
-							>
+							<DeferredRow deferred={index < deferredRows} eager={index >= rowCount - FIRST_ROWS}>
 								{#if dividers.cutBefore && entry.entry_id === dividers.cutBefore.entryId}<Scroller.Item>
 										<div
 											role="separator"
