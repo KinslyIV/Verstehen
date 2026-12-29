@@ -29,9 +29,9 @@ Cause, in `app/`:
 ### Not reproduced: the release of follow mode
 
 `reconcileFollowMode` (`@shadcn-svelte/primitives`, `message-scroller.svelte.js:416`) stops
-following on any fall of `scrollTop` outside its own autoscroll, not only a scroll by the learner.
-That would turn the collapse into a stuck view, but in these runs the fall came during an autoscroll
-or clamped at the end, so follow held. This half is a hypothesis.
+following when `scrollTop` falls while content lies below, outside its own autoscroll, whether or
+not the learner did it. That would turn the collapse into a stuck view, but in these runs the fall
+came during an autoscroll or clamped at the end, so follow held. This half is a hypothesis.
 
 Also ruled out as enough on their own:
 - 600 short never-drawn rows with a send right after opening (`measureRows` shrinking them).
