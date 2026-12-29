@@ -18,7 +18,7 @@ from bench.launcher import (
     load_variant,
 )
 from bench.run import (
-    HEALTHY_LINE,
+    LIFESPAN_LINE,
     SUSPEND_TOLERANCE_SECONDS,
     read,
     suspended_seconds,
@@ -82,7 +82,7 @@ def measure(step: str, settle: float) -> dict:
         source = (
             data_dir / "logs" / "verstehen.log" if step == "full-app" else app.output
         )
-        ready = HEALTHY_LINE if step == "full-app" else READY.get(step, "READY")
+        ready = LIFESPAN_LINE if step == "full-app" else READY.get(step, "READY")
         deadline = time.monotonic() + 90
         while ready not in read(source):
             if app.exit_code() is not None or time.monotonic() > deadline:

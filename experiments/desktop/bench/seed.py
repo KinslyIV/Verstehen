@@ -41,6 +41,16 @@ EXCHANGES = 150
 CHATS = 5
 PDF_PAGES = 24
 PDF_NAME = "bench.pdf"
+SCANS_NAME = "scans.pdf"
+SCAN_SIZE = (1240, 1754)
+RENDER_BATCH, RENDER_DPI = 6, 200
+LESSON_CONTENT = [
+    ("math", ".katex"),
+    ("code", "pre"),
+    ("images", "img"),
+    ("plan diagram", '[data-testid="plan-block"] svg'),
+    ("demo card", '[data-testid="demo-card"]'),
+]
 GRAPH_CLUSTERS, GRAPH_PER_CLUSTER = 12, 25
 STREAM_CHUNKS, STREAM_DELAY_MS = 120, 25
 DEMO_TITLE = "Secant slope"
@@ -112,6 +122,22 @@ def write_pdf(path: Path, rng: random.Random) -> None:
                     (60 + bar * 40, top, 90 + bar * 40, 790), fill=(0, 0.4, 0.7)
                 )
         document.set_toc([[1, f"Section {i}", i] for i in range(1, PDF_PAGES + 1, 4)])
+        document.save(path, no_new_id=True)
+
+
+def write_scans(path: Path, rng: random.Random) -> None:
+    """An image-heavy PDF: every page is one noisy scan, so rasterising it is real work."""
+    width, height = SCAN_SIZE
+    paper = bytes(236 + value % 20 for value in range(256))
+    noise = rng.randbytes(width * height * 3).translate(paper)
+    with pymupdf.open() as document:
+        for number in range(1, PDF_PAGES + 1):
+            shift = number * 3 * 997
+            pixels = noise[shift:] + noise[:shift]
+            scan = pymupdf.Pixmap(pymupdf.csRGB, width, height, pixels, False)
+            page = document.new_page()
+            page.insert_image(page.rect, stream=scan.tobytes("jpg", jpg_quality=80))
+            page.insert_text((50, 60), f"Scanned page {number}", fontsize=18)
         document.save(path, no_new_id=True)
 
 
@@ -226,9 +252,11 @@ def graph_data(
 async def _seed(data_dir: Path, workspace: Path, demos: int) -> dict:
     rng = random.Random(7)
     documents, project = workspace / "documents", workspace / "project"
-    documents.mkdir()
-    project.mkdir()
+    scans = workspace / "scans"
+    for directory in (documents, project, scans):
+        directory.mkdir()
     write_pdf(documents / PDF_NAME, rng)
+    write_scans(scans / SCANS_NAME, random.Random(11))
     images = [write_image(data_dir, i) for i in range(EXCHANGES // 20)]
     async with open_database(data_dir / DATABASE_FILE) as database:
         await migrate(database)
@@ -258,6 +286,9 @@ async def _seed(data_dir: Path, workspace: Path, demos: int) -> dict:
             return created.id
 
         long_id = await session("Bench long lesson", long_lesson(rng, images))
+        await SessionFilesStore(database).save_attachments(
+            long_id, [AttachedPath(path=str(scans), kind="folder")]
+        )
         chats = []
         for n in range(CHATS):
             history: list[Entry] = []
@@ -290,17 +321,29 @@ async def _seed(data_dir: Path, workspace: Path, demos: int) -> dict:
             ledger.nodes.extend(nodes)
             ledger.chains.extend(chains)
             ledger.positions.update(positions)
+    lesson = {"id": long_id, "marker": "LONG-LESSON-END", "content": LESSON_CONTENT}
     return {
-        "long": {"id": long_id, "marker": "LONG-LESSON-END"},
+        "long": lesson,
+        "reader": lesson,
         "chats": chats,
-        "files": {"id": files_id, "marker": "FILES-END", "pdf": PDF_NAME},
+        "files": {
+            "id": files_id,
+            "marker": "FILES-END",
+            "folders": [{"name": documents.name, "next": PDF_NAME}],
+            "pdf": PDF_NAME,
+            "pages": PDF_PAGES,
+            "selectable": True,
+        },
         "code": {"id": code_id},
         "demos": [{"id": demo_id} for demo_id in demo_ids],
+        "scans": str(scans / SCANS_NAME),
         "counts": {
             "long_lesson_entries": 2 * EXCHANGES + 9,
             "graph_nodes": len(nodes),
             "graph_chains": len(chains),
             "pdf_pages": PDF_PAGES,
+            "scans_pages": PDF_PAGES,
+            "scans_bytes": (scans / SCANS_NAME).stat().st_size,
         },
     }
 
@@ -310,13 +353,44 @@ def seed(data_dir: Path, workspace: Path, cycles: int) -> dict:
 
 
 def stream_text(cycle: int) -> str:
+    """The marker repeats between blocks: the thread follows the stream past its first line."""
     rng = random.Random(100 + cycle)
-    body = "\n\n".join(lesson_text(rng, turn) for turn in range(1, 7))
-    return f"STREAM-START-{cycle}\n\n{body}\n\nSTREAM-END-{cycle}"
+    marker = f"\n\nSTREAM-{cycle} continues.\n\n"
+    body = marker.join(lesson_text(rng, turn) for turn in range(1, 7))
+    return f"STREAM-{cycle} begins.\n\n{body}\n\nSTREAM-END-{cycle}"
 
 
-def model_script(cycles: int) -> list[dict]:
-    """Replies are consumed per role in order: per cycle one streamed answer and one demo."""
+def reader_script(cycle: int, scans: str) -> list[dict]:
+    """A turn that hands the scans to the PDF reader, which extracts and renders every page."""
+    pages = [
+        f"{first}-{min(first + RENDER_BATCH - 1, PDF_PAGES)}"
+        for first in range(1, PDF_PAGES + 1, RENDER_BATCH)
+    ]
+    calls = [
+        ("pdf_info", {}),
+        ("pdf_extract", {"pages": "all"}),
+        *(("pdf_render", {"pages": spec, "dpi": RENDER_DPI}) for spec in pages),
+    ]
+    reader = [
+        {"role": "pdfReader", "tool_calls": [{"name": name, "arguments": arguments}]}
+        for name, arguments in calls
+    ]
+    dispatch = {
+        "name": "pdf",
+        "id": f"pdf-{cycle}",
+        "arguments": {"path": scans, "question": "What do the scanned pages show?"},
+    }
+    return [
+        {"role": "teacher", "text": "I will have it read.", "tool_calls": [dispatch]},
+        {"role": "teacher", "text": "Meanwhile, picture a slope."},
+        {"role": "teacher", "text": f"PDF-DONE-{cycle}: the scans are read."},
+        *reader,
+        {"role": "pdfReader", "text": "Scanned slopes (p. 1).\nPages consulted: 1"},
+    ]
+
+
+def model_script(cycles: int, scans: str = "") -> list[dict]:
+    """Replies are consumed per role in order: per cycle an answer, a demo and a PDF read."""
     replies: list[dict] = [{"role": "bench-title", "title": "Bench demo", "text": ""}]
     html = demo_html()
     for cycle in range(cycles):
@@ -352,5 +426,6 @@ def model_script(cycles: int) -> list[dict]:
                 "tool_calls": [{"name": "run_demo", "arguments": {}}],
             },
             {"role": "demoBuilder", "text": "Slide x2 toward 1."},
+            *reader_script(cycle, scans),
         ]
     return replies

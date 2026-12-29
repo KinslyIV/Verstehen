@@ -2,7 +2,7 @@
 
 import base64
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -14,11 +14,16 @@ class Recorder:
     """Owns the run's phase list; each phase ends with a labelled sample of the whole tree."""
 
     def __init__(
-        self, page: Page, sampler: Sampler, screenshots: Path | None = None
+        self,
+        page: Page,
+        sampler: Sampler,
+        screenshots: Path | None = None,
+        between: Callable[[], None] = lambda: None,
     ) -> None:
         self.page = page
         self.sampler = sampler
         self.screenshots = screenshots
+        self.between = between
         self.phases: list[dict] = []
         self.timings: list[dict] = []
         self.events: list[dict] = []
@@ -36,6 +41,10 @@ class Recorder:
         shot = self.page.cdp.call("Page.captureScreenshot")["data"]
         label = f"{len(self.phases):02d}-{name}-{self.current['cycle']}.png"
         (self.screenshots / label).write_bytes(base64.b64decode(shot))
+
+    def mark(self, name: str) -> None:
+        """A labelled sample of the whole tree in the middle of the current phase."""
+        self.sampler.take(f"{name}:{self.current['cycle']}")
 
     def timing(self, name: str, ms: float) -> None:
         self.timings.append({**self.current, "name": name, "ms": round(ms, 1)})
@@ -64,8 +73,8 @@ class Recorder:
         yield
         if (code := self.sampler.app.exit_code()) is not None:
             raise StepFailed(f"the app exited with {code} during {name}")
-        entry["end_sample"] = len(self.sampler.samples)
         entry["end"] = self.sampler.take(f"{name}:{cycle}")["t"]
         self.drain()
         entry["page"] = self.page.metrics()
         self.screenshot(name)
+        self.between()

@@ -5,7 +5,7 @@ from pathlib import Path
 from statistics import median
 
 from bench import contention, stats
-from bench.compare import usable
+from bench.compare import complete_pairs, order
 
 
 def table(header: list[str], rows: list[list[str]]) -> str:
@@ -31,26 +31,27 @@ def warnings(run: dict) -> list[str]:
         )
     gaps: dict[str, int] = {}
     for sample in run["samples"]:
-        for pid in sample.get("unreadable", []):
-            gaps[pid] = max(gaps.get(pid, 0), sample["rss"][pid])
+        for pid, kib in sample.get("unreadable", {}).items():
+            gaps[pid] = max(gaps.get(pid, 0), kib)
     for pid, kib in gaps.items():
         process = run["processes"].get(pid, {"cmd": "?", "class": "?"})
         program = process["cmd"].split()[0].rsplit("/", 1)[-1]
         found.append(
             f"PSS incomplete: `{program}` (pid {pid}, {process['class']}, "
-            f"{kib / 1024:.1f} MB RSS−shared) is unreadable and is **not** in the PSS totals."
+            f"at most {kib / 1024:.1f} MB RSS) is unreadable and is **not** in the totals."
         )
     if any(
         p["class"] == "renderer" and p["seccomp"] != 2
         for p in run["processes"].values()
     ):
         found.append("A renderer runs without a seccomp filter: the sandbox is off.")
-    swapped = max((v for _, v in stats.totals(run, "swap")), default=0)
-    if swapped * 1024 > stats.SIGNIFICANT_GAP_KB:
-        found.append(f"Up to {swapped:.0f} MB was swapped out; PSS leaves that out.")
     if not stats.pss_usable(run):
         found.append(
-            "The gap is large: PSS metrics are withheld. Use RSS−shared and cgroup."
+            "The gap is large: PSS-based figures are withheld. Use RSS−shared and cgroup."
+        )
+    if (swapped := stats.swapped_mb(run)) > stats.MATERIAL_SWAP_MB:
+        found.append(
+            f"Up to {swapped:.0f} MB of the app was swapped: no memory verdict from this run."
         )
     if run["environment"].get("screen", [0, 0, 24])[2] < 24:
         found.append(
@@ -60,21 +61,24 @@ def warnings(run: dict) -> list[str]:
 
 
 def phase_table(run: dict) -> str:
-    names = ("pss", "private", "swap", "all", "rss", "cgroup")
+    names = ("footprint", "pss", "swap", "private", "all-in", "rss", "cgroup")
     series = {name: stats.totals(run, name) for name in names}
+    for name in series.keys() & stats.SMAPS.keys():
+        if not stats.pss_usable(run, name):
+            series[name] = []
     rows = []
     for phase in run.get("phases", []):
         if "end" not in phase:
             continue
-        pss = stats.in_phase(series["pss"], phase)
+        footprint = stats.in_phase(series["footprint"], phase)
         page = phase.get("page", {})
         load = contention.others(run["samples"], phase["start"], phase["end"])
         rows.append(
             [
                 f"{phase['name']} #{phase['cycle']}",
                 number(phase["end"] - phase["start"], 1),
-                number(stats.at_end(series["pss"], phase)),
-                number(max(pss) if pss else None),
+                number(stats.at_end(series["footprint"], phase)),
+                number(max(footprint) if footprint else None),
                 *(number(stats.at_end(series[name], phase)) for name in names[1:]),
                 number(
                     stats.cpu_seconds(run, phase["end"])
@@ -89,19 +93,22 @@ def phase_table(run: dict) -> str:
                 number(load[1] if load else None),
             ]
         )
-    header = ["phase", "s", "PSS end", "PSS peak", "private", "SwapPss", "all-in"]
-    header += ["RSS−sh", "cgroup", "CPU s"]
+    header = ["phase", "s", "footprint end", "sampled peak", "PSS", "SwapPss"]
+    header += ["private", "all-in", "RSS−sh", "cgroup", "CPU s"]
     header += ["JS heap", "nodes", "listeners", "docs", "other cores", "PSI %"]
     return table(header, rows)
 
 
 def class_table(run: dict) -> str:
     """PSS by process class at the settled points; `launcher` and `terminal` are outside app totals."""
+    if not stats.pss_usable(run, "all-in"):
+        return "Withheld: see the unreadable processes above."
     names = ["idle", stats.settle_names(run)[-1]]
     phases = [p for p in run.get("phases", []) if p["name"] in names and "end" in p]
     cells: dict[str, dict[int, str]] = {}
     for column, phase in enumerate(phases):
-        sample = run["samples"][min(phase["end_sample"], len(run["samples"]) - 1)]
+        label = f"{phase['name']}:{phase['cycle']}"
+        sample = next(s for s in run["samples"] if s.get("label") == label)
         grouped: dict[str, list[float]] = {}
         for pid in sample["rss"]:
             kind = run["processes"].get(pid, {}).get("class", "other")
@@ -118,6 +125,17 @@ def class_table(run: dict) -> str:
         for kind, values in sorted(cells.items())
     ]
     return table(header, rows)
+
+
+def flag_lines(run: dict) -> str:
+    """The command lines Chromium really runs with: the browser's from CDP, one per renderer."""
+    lines = [f"- browser: `{run['environment'].get('browser_flags', 'not recorded')}`"]
+    lines += [
+        f"- renderer {pid}: `{process['cmd']}`"
+        for pid, process in run["processes"].items()
+        if process["class"] == "renderer"
+    ]
+    return "\n".join(lines)
 
 
 def distribution(label: str, values: list[float]) -> list[str]:
@@ -164,8 +182,9 @@ def render_run(run: dict) -> str:
     facts = [
         [key, f"`{env.get(key)}`"]
         for key in (
-            "revision dirty python engine compositor gpu_renderer gpu_accelerated "
-            "width height scale cpus kernel memory load power"
+            "revision dirty app_build variant_file python engine compositor window_system "
+            "gpu_renderer gpu_accelerated width height screen scale cpus kernel memory "
+            "load power"
         ).split()
     ]
     sampler = run["sampler"]
@@ -189,6 +208,8 @@ def render_run(run: dict) -> str:
         latency_table(run),
         "## Renderers",
         "\n".join(renderer_lines(run)),
+        "## Chromium flags",
+        flag_lines(run),
         "## Environment",
         f"Contention: `{run.get('contention')}`",
         table(["fact", "value"], facts),
@@ -201,64 +222,74 @@ def render_run(run: dict) -> str:
     return "\n\n".join(parts) + "\n"
 
 
-def render_compare(a_name: str, b_name: str, a: list[dict], b: list[dict]) -> str:
-    left = [stats.summarize(run) for run in a]
-    right = [stats.summarize(run) for run in b]
-    keys = dict.fromkeys(k for summary in left + right for k in summary)
-
-    def measured(summaries: list[dict], key: str) -> list[float]:
-        return [v for s in summaries if (v := s.get(key)) is not None]
-
-    def spread(values: list[float]) -> str:
-        return f"{median(values):.1f} ({min(values):.1f}–{max(values):.1f})"
-
+def render_compare(
+    a_name: str, b_name: str, pairs: list[tuple[int, dict, dict]]
+) -> str:
+    """One row per metric, judged pair by pair; `pairs` holds (pair number, A run, B run)."""
+    summaries = [(n, stats.summarize(a), stats.summarize(b)) for n, a, b in pairs]
+    runs = [run for _, a, b in pairs for run in (a, b)]
+    swapped = max(stats.swapped_mb(run) for run in runs)
+    keys = dict.fromkeys(k for _, a, b in summaries for k in (*a, *b))
     rows = []
     for key in keys:
-        x, y = measured(left, key), measured(right, key)
-        if not x or not y:
-            rows.append([key, "n/a", "n/a", "", "", "not measured in both"])
+        measured: list[tuple[int, float, float]] = []
+        for n, left, right in summaries:
+            x, y = left.get(key), right.get(key)
+            if x is not None and y is not None:
+                measured.append((n, x, y))
+        if not measured:
+            rows.append([key, "n/a", "n/a", "0", "", "", "", "", "not measured"])
             continue
-        difference = median(y) - median(x)
-        percent = f"{100 * difference / median(x):+.1f}%" if median(x) else "n/a"
+        judged = stats.paired([(a, b) for _, a, b in measured], stats.floor(key))
+        by_order = []
+        for first in ("a", "b"):
+            found = [b - a for n, a, b in measured if order(n)[0] == first]
+            by_order.append(f"{median(found):+.1f}" if found else "–")
+        verdict = judged["verdict"]
+        if swapped > stats.MATERIAL_SWAP_MB and stats.is_memory(key):
+            verdict = "withheld: swapped"
         rows.append(
             [
                 key,
-                spread(x),
-                spread(y),
-                f"{difference:+.1f}",
-                percent,
-                stats.verdict(x, y),
+                f"{median(a for _, a, _ in measured):.1f}",
+                f"{median(b for _, _, b in measured):.1f}",
+                str(judged["pairs"]),
+                f"{judged['median']:+.1f} ({judged['low']:+.1f} to {judged['high']:+.1f})",
+                f"{judged['agree']}/{judged['pairs']}",
+                *by_order,
+                verdict,
             ]
         )
-    first = a[0]["environment"]
-    notes = [f"**{a_name}** ({len(a)} runs) against **{b_name}** ({len(b)} runs)."]
-    if busy := sum(run["contention"]["contended"] for run in a + b):
+    notes = [f"**{a_name}** (A) against **{b_name}** (B), {len(pairs)} complete pairs."]
+    if busy := sum(run["contention"]["contended"] for run in runs):
         notes.append(f"- **{busy} counted runs were contended: do not trust timings.**")
+    if swapped > stats.MATERIAL_SWAP_MB:
+        notes.append(f"- **Up to {swapped:.0f} MB was swapped: memory is not judged.**")
     for key in (
         "revision",
+        "app_build",
         "engine",
         "compositor",
+        "window_system",
         "gpu_renderer",
         "width",
         "height",
         "scale",
     ):
-        values = {str(run["environment"].get(key)) for run in a + b}
+        a_value = str(pairs[0][1]["environment"].get(key))
+        values = {str(run["environment"].get(key)) for run in runs}
         notes.append(
-            f"- {key}: {' | '.join(sorted(values))}"
-            if len(values) > 1
-            else f"- {key}: {first.get(key)}"
+            f"- {key}: {' | '.join(sorted(values)) if len(values) > 1 else a_value}"
         )
-    header = ["metric", f"A {a_name}: median (range)", f"B {b_name}: median (range)"]
+    floors = ", ".join(f"{part} {value:g}" for part, value in stats.FLOORS)
+    notes.append(
+        f"- `differs`: all pairs (at least {stats.MIN_PAIRS}) agree in sign and the median "
+        f"difference is above the floor ({floors})."
+    )
+    header = ["metric", "A median", "B median", "pairs", "B−A median (range)"]
+    header += ["same sign", "B−A, A first", "B−A, B first", "verdict"]
     return "\n".join(
-        [
-            f"# {a_name} vs {b_name}",
-            "",
-            *notes,
-            "",
-            table([*header, "B−A", "%", "verdict"], rows),
-            "",
-        ]
+        [f"# {a_name} vs {b_name}", "", *notes, "", table(header, rows), ""]
     )
 
 
@@ -294,15 +325,10 @@ def render_directory(directory: Path) -> str:
     """Render whatever a result directory holds and save it next to the JSON."""
     if (directory / "compare.json").exists():
         manifest = json.loads((directory / "compare.json").read_text())
-        runs: list[list[dict]] = []
-        for side in ("a", "b"):
-            paths = sorted(directory.glob(f"pair-*-{side}/run.json"))
-            loaded = [json.loads(p.read_text()) for p in paths]
-            allowed = manifest["allow_contended"]
-            runs.append([r for r in loaded if usable(r, allowed)])
-        if not all(runs):
+        pairs = complete_pairs(directory, manifest)
+        if not pairs:
             return "No finished pair yet.\n"
-        markdown = render_compare(manifest["a"], manifest["b"], *runs)
+        markdown = render_compare(manifest["a"], manifest["b"], pairs)
     elif (directory / "ladder.json").exists():
         steps: dict[str, list[dict]] = {}
         for name in json.loads((directory / "ladder.json").read_text())["steps"]:

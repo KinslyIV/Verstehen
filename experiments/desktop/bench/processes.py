@@ -1,7 +1,7 @@
 """Read /proc: find descendants, read their memory and classify them by command line."""
 
 import os
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -115,6 +115,43 @@ def read_unshared_rss(pid: int) -> int | None:
     except OSError:
         return None
     return (int(resident) - int(shared)) * PAGE_KB
+
+
+def read_rss(pid: int) -> int | None:
+    """All resident pages in kB: the most an unreadable process can add to a PSS total."""
+    try:
+        return int(Path(f"/proc/{pid}/statm").read_text().split()[1]) * PAGE_KB
+    except OSError:
+        return None
+
+
+def socket_inodes(pids: Iterable[int]) -> set[str]:
+    """Sockets held open by these processes; non-dumpable ones show none."""
+    found = set()
+    for pid in pids:
+        try:
+            descriptors = list(Path(f"/proc/{pid}/fd").iterdir())
+        except OSError:
+            continue
+        for descriptor in descriptors:
+            try:
+                target = os.readlink(descriptor)
+            except OSError:
+                continue
+            if target.startswith("socket:["):
+                found.add(target[8:-1])
+    return found
+
+
+def listening_ports(pids: Iterable[int]) -> set[int]:
+    """TCP ports these processes accept connections on."""
+    ports = {}
+    for table in ("/proc/net/tcp", "/proc/net/tcp6"):
+        for line in Path(table).read_text().splitlines()[1:]:
+            fields = line.split()
+            if fields[3] == "0A":
+                ports[fields[9]] = int(fields[1].rsplit(":", 1)[1], 16)
+    return {ports[inode] for inode in socket_inodes(pids) if inode in ports}
 
 
 def read_status(pid: int) -> dict[str, str]:

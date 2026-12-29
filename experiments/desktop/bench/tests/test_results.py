@@ -5,8 +5,8 @@ from dataclasses import asdict
 
 import pytest
 
-from bench import contention, ladder, stats
-from bench.compare import finished, order
+from bench import contention, ladder, report, stats
+from bench.compare import complete_pairs, finished, order, require_same_display
 from bench.run import Options
 
 
@@ -18,40 +18,80 @@ def test_percentiles_are_measured_values() -> None:
 
 
 @pytest.mark.parametrize(
-    ("a", "b", "expected"),
+    ("pairs", "expected"),
     [
-        ([10, 11, 12], [20, 21, 22], "differs"),
-        ([10, 12, 14], [11, 12, 13], "within noise"),
-        ([10, 11, 12], [11.8, 13, 14], "unclear"),
-        ([5, 5, 5], [5, 5, 5], "within noise"),
-        ([5, 5, 5], [6, 6, 6], "differs"),
-        ([10, 11], [20, 21], "too few runs"),
+        ([(100, 130), (200, 225), (300, 340)], "differs"),
+        ([(100, 130), (200, 225), (300, 290)], "unclear"),
+        ([(100, 108), (200, 209), (300, 307)], "no difference seen"),
+        ([(100, 130), (200, 225)], "too few pairs"),
     ],
 )
-def test_verdict(a: list[float], b: list[float], expected: str) -> None:
-    assert stats.verdict(a, b) == expected
+def test_the_verdict_comes_from_paired_differences(
+    pairs: list[tuple[float, float]], expected: str
+) -> None:
+    assert stats.paired(pairs, 10)["verdict"] == expected
 
 
-def run_with(unreadable_kib: int) -> dict:
-    sample: dict = {
+def saved_run(**changes: object) -> dict:
+    run = {
+        "variant": "qt",
+        "options": asdict(Options()),
+        "environment": {"revision": "r", "app_build": "b", "variant_file": "v"},
+        "failed": None,
+        "contention": {"contended": False},
+    }
+    return run | changes
+
+
+def test_only_complete_pairs_in_the_manifest_are_compared(tmp_path) -> None:
+    def write(name: str, **changes: object) -> None:
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "run.json").write_text(json.dumps(saved_run(**changes)))
+
+    for name in ("pair-0-a", "pair-0-b", "pair-1-a", "pair-2-a", "pair-3-a"):
+        write(name)
+    write("pair-2-b", failed="a step")
+    write("pair-3-b")
+    found = complete_pairs(tmp_path, {"pairs": 3, "allow_contended": False})
+    assert [pair for pair, _, _ in found] == [0]
+
+
+def run_with(unreadable_rss_kib: int) -> dict:
+    sample = {
         "t": 1.0,
-        "procs": {"1": [1024, 0, 0]},
-        "rss": {"1": 512, "2": unreadable_kib},
+        "procs": {"1": [1024, 0, 512]},
+        "rss": {"1": 512, "2": 0},
+        "cpu": {"1": 1.0},
+        "machine": {
+            "busy": 0,
+            "harness": 0,
+            "display": 0,
+            "load": 1,
+            "stalled_us": 0,
+        },
+        "unreadable": {"2": unreadable_rss_kib},
     }
-    sample["unreadable"] = ["2"]
     return {
-        "processes": {"1": {"class": "main"}, "2": {"class": "renderer"}},
+        "processes": {
+            "1": {"class": "main", "cmd": "app"},
+            "2": {"class": "renderer", "cmd": "renderer", "seccomp": 2},
+        },
         "samples": [sample],
+        "phases": [{"name": "idle", "cycle": 0, "start": 0.0, "end": 2.0}],
     }
 
 
-def test_pss_is_withheld_when_a_large_process_is_unreadable() -> None:
-    assert stats.pss_usable(run_with(2 * 1024))
-    assert not stats.pss_usable(run_with(200 * 1024))
+def test_the_whole_rss_of_an_unreadable_process_bounds_the_gap() -> None:
+    assert stats.pss_usable(run_with(8 * 1024))
+    assert not stats.pss_usable(run_with(9 * 1024))
 
 
-def test_an_unreadable_process_still_counts_in_the_fallback_metric() -> None:
-    assert stats.totals(run_with(200 * 1024), "rss") == [(1.0, 200.5)]
+def test_the_phase_table_withholds_pss_when_the_gap_is_large() -> None:
+    def footprint(run: dict) -> str:
+        return report.phase_table(run).splitlines()[-1].split("|")[3].strip()
+
+    assert footprint(run_with(0)) == "2"
+    assert footprint(run_with(200 * 1024)) == "n/a"
 
 
 def test_terminal_tools_count_only_in_the_all_in_total() -> None:
@@ -59,12 +99,8 @@ def test_terminal_tools_count_only_in_the_all_in_total() -> None:
         "processes": {"1": {"class": "main"}, "2": {"class": "terminal"}},
         "samples": [{"t": 1.0, "procs": {"1": [2048, 1024, 512], "2": [1024, 0, 0]}}],
     }
-    assert [stats.totals(run, m) for m in ("pss", "all", "private", "swap")] == [
-        [(1.0, 2.0)],
-        [(1.0, 3.0)],
-        [(1.0, 1.0)],
-        [(1.0, 0.5)],
-    ]
+    metrics = ("pss", "footprint", "all-in", "private", "swap")
+    assert [stats.totals(run, m)[0][1] for m in metrics] == [2.0, 2.5, 3.5, 1.0, 0.5]
 
 
 def samples(busy_per_second: float) -> list[dict]:
@@ -92,26 +128,29 @@ def test_only_cpu_used_outside_the_run_counts_as_contention() -> None:
     assert contention.assess(1.5, samples(1.0), [])["contended"]
 
 
-def test_only_usable_runs_with_the_same_setup_are_skipped_on_resume(tmp_path) -> None:
+def test_resume_skips_only_usable_runs_with_the_same_setup(tmp_path) -> None:
     options = Options()
-    run = {
-        "variant": "qt",
-        "options": asdict(options),
-        "environment": {"revision": "abc"},
-        "failed": None,
-        "contention": {"contended": False},
-    }
+    expected = {"revision": "r", "app_build": "b", "variant_file": "v"}
     path = tmp_path / "run.json"
-    assert not finished(tmp_path, "qt", options, "abc")
-    path.write_text(json.dumps(run))
-    assert finished(tmp_path, "qt", options, "abc")
+    assert not finished(tmp_path, "qt", options, expected)
+    path.write_text(json.dumps(saved_run()))
+    assert finished(tmp_path, "qt", options, expected)
+    for changed in expected:
+        with pytest.raises(SystemExit, match=changed):
+            finished(tmp_path, "qt", options, expected | {changed: "other"})
+    path.write_text(json.dumps(saved_run(contention={"contended": True})))
+    assert not finished(tmp_path, "qt", options, expected)
+    assert finished(tmp_path, "qt", options, expected, allow_contended=True)
+    path.write_text(json.dumps(saved_run(failed="the machine was suspended")))
+    assert not finished(tmp_path, "qt", options, expected, allow_contended=True)
+
+
+def test_a_run_on_another_screen_is_refused_and_not_counted(tmp_path) -> None:
+    run = saved_run(environment={"scale": 2, "window_system": "wayland"})
+    require_same_display(run, (2, "wayland"), tmp_path)
     with pytest.raises(SystemExit):
-        finished(tmp_path, "qt", options, "other revision")
-    path.write_text(json.dumps(run | {"contention": {"contended": True}}))
-    assert not finished(tmp_path, "qt", options, "abc")
-    assert finished(tmp_path, "qt", options, "abc", allow_contended=True)
-    path.write_text(json.dumps(run | {"failed": "the machine was suspended"}))
-    assert not finished(tmp_path, "qt", options, "abc", allow_contended=True)
+        require_same_display(run, (1, "wayland"), tmp_path)
+    assert json.loads((tmp_path / "run.json").read_text())["failed"]
 
 
 def test_a_ladder_step_from_another_setup_is_not_mixed_in(tmp_path) -> None:

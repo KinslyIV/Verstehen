@@ -11,6 +11,7 @@ INSTRUMENT = (Path(__file__).parent / "instrument.js").read_text()
 KEYS = {
     "Enter": {"code": "Enter", "windowsVirtualKeyCode": 13, "text": "\r"},
     "Escape": {"code": "Escape", "windowsVirtualKeyCode": 27},
+    "Backspace": {"code": "Backspace", "windowsVirtualKeyCode": 8},
 }
 
 
@@ -23,12 +24,12 @@ def js(value: object) -> str:
 
 
 class Page:
-    """The app's page target; `idle` runs between polls of every wait."""
+    """The app's page target."""
 
     def __init__(self, cdp: CDP) -> None:
         self.cdp = cdp
-        self.idle: Callable[[], None] = lambda: None
         self.errors: list[str] = []
+        self.last_start_ms = 0.0
         cdp.handlers["Runtime.exceptionThrown"] = self._on_exception
         cdp.call("Runtime.enable")
         cdp.call("Page.enable")
@@ -44,15 +45,23 @@ class Page:
     def instrument(self) -> None:
         self.evaluate(INSTRUMENT)
 
-    def evaluate(self, expression: str) -> object:
+    def evaluate(self, expression: str, timeout: float = 30) -> object:
         result = self.cdp.call(
             "Runtime.evaluate",
             {"expression": expression, "returnByValue": True, "awaitPromise": True},
+            timeout,
         )
         if detail := result.get("exceptionDetails"):
             description = detail.get("exception", {}).get("description")
             raise CDPError(f"{description or detail.get('text')} in {expression[:200]}")
         return result["result"].get("value")
+
+    def await_page(self, promise: str, what: str, timeout: float) -> object:
+        """Let the page resolve `promise` by itself, so waiting adds no work to it."""
+        try:
+            return self.evaluate(promise, timeout)
+        except CDPError as error:
+            raise StepFailed(f"{what}: {error}") from error
 
     def wait_for(self, expression: str, what: str, timeout: float = 30) -> object:
         deadline = time.monotonic() + timeout
@@ -63,17 +72,12 @@ class Page:
             except CDPError as error:
                 if time.monotonic() > deadline:
                     raise StepFailed(f"{what}: {error}") from error
-            self.idle()
             if time.monotonic() > deadline:
                 raise StepFailed(f"{what}: not seen within {timeout:g} s")
             time.sleep(0.05)
 
     def sleep(self, seconds: float) -> None:
-        """Wait while keeping the idle hook and the connection served."""
-        deadline = time.monotonic() + seconds
-        while (left := deadline - time.monotonic()) > 0:
-            time.sleep(min(left, 0.5))
-            self.idle()
+        time.sleep(max(0, seconds))
 
     def point(
         self, selector: str, name: str | None = None, timeout: float = 30
@@ -91,7 +95,6 @@ class Page:
             previous = box
             if time.monotonic() > deadline:
                 raise StepFailed(f"cannot click {label}: {box.get('error', 'moving')}")
-            self.idle()
             time.sleep(0.1)
 
     def mouse(self, kind: str, x: float, y: float, **extra: object) -> None:
@@ -138,22 +141,33 @@ class Page:
             time.sleep(0.02)
 
     def timed(
-        self, condition: str, action: Callable[[], None], what: str, timeout: float = 60
+        self, target: str, action: Callable[[], None], what: str, timeout: float = 60
     ) -> float:
-        """Run `action`, whose click or key press starts the clock, until `condition` is painted."""
-        if self.evaluate(condition):
+        """Run `action`, whose click or key press starts the clock, until `target` is painted."""
+        if self.evaluate(f"__bench.holds({target})"):
             raise StepFailed(f"{what}: already true before the action")
-        name = f"t{time.monotonic_ns()}"
-        self.evaluate(f"__bench.arm({js(name)}, () => ({condition}))")
+        name = js(f"t{time.monotonic_ns()}")
+        self.evaluate(f"__bench.arm({name}, {target})")
         action()
-        ms = self.wait_for(
-            f"__bench.armed[{js(name)}].ms !== null && [__bench.armed[{js(name)}].ms]",
-            what,
-            timeout,
+        try:
+            found = self.await_page(f"__bench.armed[{name}].done", what, timeout)
+        finally:
+            self.evaluate(f"delete __bench.armed[{name}]")
+        assert isinstance(found, dict)
+        self.last_start_ms = found["start"]
+        return found["ms"]
+
+    def until_text(self, root: str, text: str, timeout: float = 60) -> None:
+        self.await_page(
+            f"__bench.untilText({js(root)}, {js(text)})", f"{text} in {root}", timeout
         )
-        self.evaluate(f"delete __bench.armed[{js(name)}]")
-        assert isinstance(ms, list)
-        return ms[0]
+
+    def clock_offset_ms(self) -> float:
+        """How far this process's wall clock is ahead of the page's."""
+        before = time.time()
+        page = self.evaluate("performance.timeOrigin + performance.now()")
+        assert isinstance(page, float)
+        return (before + time.time()) / 2 * 1000 - page
 
     def drain(self) -> tuple[list[dict], list[dict]]:
         """Take the latency and long task records collected since the last call."""

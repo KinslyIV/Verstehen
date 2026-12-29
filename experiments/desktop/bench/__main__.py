@@ -18,9 +18,9 @@ RESULTS = REPOSITORY / "experiments" / "desktop" / "results"
 
 
 def run_options(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument("--cycles", type=int, default=3)
-    parser.add_argument("--idle", type=float, default=60)
-    parser.add_argument("--settle", type=float, nargs="+", default=[10, 60])
+    parser.add_argument("--cycles", type=int, default=Options.cycles)
+    parser.add_argument("--idle", type=float, default=Options.idle)
+    parser.add_argument("--settle", type=float, nargs="+", default=Options().settle)
     parser.add_argument(
         "--long", action="store_true", help="also wait for the 300 s trim"
     )
