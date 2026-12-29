@@ -22,4 +22,8 @@ Headless on Pixal, replace the compositor with `xvfb-run -a -s "-screen 0 1920x1
   entries request's size and parse time, and the stream sampled twice a second. `--allocations`
   records allocation sites while streaming (use an unminified build for readable names).
 - `measure.py` is one measured launch. A run the machine slept through fails and is repeated.
+  `--short` stops after open, scroll and stream, and does not poll memory during the stream.
+  `--trace` records the renderer's garbage collections and places each long frame gap among them.
+- `pair.sh` holds `/tmp/verstehen-heavy.lock` and `/tmp/verstehen-checks.lock` for each launch, so
+  no build or test runs beside it. Pass `measure.py` options in `MEASURE_ARGS`.
 - A visible row with no element in it counts as blank, in the frame about to paint.

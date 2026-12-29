@@ -14,7 +14,11 @@ def flatten(value: object, prefix: str = "") -> dict[str, float]:
             for key, found in flatten(item, f"{prefix}{name}.").items()
         }
     if isinstance(value, list):
-        return {f"{prefix}count": len(value), f"{prefix}max": max(value, default=0)}
+        numbers = [item for item in value if isinstance(item, int | float)]
+        return {
+            f"{prefix}count": len(value),
+            **({f"{prefix}max": max(numbers)} if numbers else {}),
+        }
     if isinstance(value, int | float):
         return {prefix[:-1]: value}
     return {}

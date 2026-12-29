@@ -10,7 +10,7 @@ import time
 import traceback
 from pathlib import Path
 
-from bench import processes
+from bench import contention, processes
 from bench.launcher import (
     App,
     app_environment,
@@ -24,6 +24,8 @@ from bench.scenarios import COMPOSER, THREAD, THREAD_SELECTOR, link, text_shown
 from bench.seed import model_script, seed
 
 ROW = "[data-slot=message-scroller-item]"
+# Outside load above this before a launch means the run is not worth taking.
+CONTENDED_CORES = 5
 # Visible rows with nothing in them, counted in each frame just before it paints.
 WATCH_BLANK = f"""(() => {{
   const view = {THREAD};
@@ -70,7 +72,104 @@ def gap_figures(gaps: list[float]) -> dict:
         "p95_ms": round(gaps[int(len(gaps) * 0.95)], 1),
         "max_ms": round(gaps[-1], 1),
         "over_50ms": sum(gap > 50 for gap in gaps),
+        # Shares of gaps that missed one, two or three refreshes, clear of 60 Hz jitter.
+        **{
+            f"share_over_{mark}ms": round(sum(gap > at for gap in gaps) / len(gaps), 3)
+            for mark, at in ((17, 20), (33, 37), (50, 54))
+        },
     }
+
+
+TRACE_CATEGORIES = ["devtools.timeline", "blink.user_timing", "blink_gc", "v8"]
+
+
+class Trace:
+    """The renderer's garbage collections, placed on the page's `performance.now()` clock."""
+
+    def __init__(self, page) -> None:
+        self.page = page
+        self.events: list[dict] = []
+        page.cdp.handlers["Tracing.dataCollected"] = lambda found: self.events.extend(
+            found["value"]
+        )
+        config = {"includedCategories": TRACE_CATEGORIES}
+        page.cdp.call(
+            "Tracing.start", {"transferMode": "ReportEvents", "traceConfig": config}
+        )
+        self.mark = page.evaluate("performance.mark('bench-trace').startTime")
+
+    def collections(self) -> list[dict]:
+        """Every collection slice on the page's main thread, as `{name, start, ms}`."""
+        self.page.cdp.call("Tracing.end")
+        self.page.cdp.wait_event("Tracing.tracingComplete", 60)
+        mark = next(e for e in self.events if e["name"] == "bench-trace")
+        thread = (mark["pid"], mark["tid"])
+        opened: dict[str, list[float]] = {}
+        found = []
+        for event in sorted(self.events, key=lambda e: e.get("ts", 0)):
+            name = event["name"]
+            if (event.get("pid"), event.get("tid")) != thread or "GC" not in name:
+                continue
+            start = self.mark + (event["ts"] - mark["ts"]) / 1000
+            if event["ph"] == "X":
+                ms = event.get("dur", 0) / 1000
+            elif event["ph"] == "B":
+                opened.setdefault(name, []).append(start)
+                continue
+            elif event["ph"] == "E" and opened.get(name):
+                begun = opened[name].pop()
+                start, ms = begun, start - begun
+            else:
+                continue
+            found.append({"name": name, "start": start, "ms": ms})
+        return found
+
+
+def overlap(spans: list[dict], start: float, end: float) -> float:
+    """Milliseconds of `[start, end]` covered by any of the spans; nested spans count once."""
+    covered, reached = 0.0, start
+    for span in sorted(spans, key=lambda s: s["start"]):
+        begin = max(span["start"], reached)
+        finish = min(span["start"] + span["ms"], end)
+        if finish > begin:
+            covered += finish - begin
+            reached = finish
+    return covered
+
+
+def long_gaps(frames: dict, spans: list[dict], sent: float) -> list[dict]:
+    """Each frame gap over 50 ms, when it fell after Send, and the collections inside it."""
+    found, start = [], frames["from"]
+    for gap in frames["gaps"]:
+        end = start + gap
+        if gap > 54:
+            inside = [
+                s for s in spans if s["start"] < end and s["start"] + s["ms"] > start
+            ]
+            names = sorted({s["name"] for s in inside if s["ms"] > 1})
+            found.append(
+                {
+                    "at_ms": round(start - sent),
+                    "gap_ms": round(gap),
+                    "gc_ms": round(overlap(spans, start, end)),
+                    "gc": names,
+                }
+            )
+        start = end
+    return found
+
+
+def collection_totals(spans: list[dict], start: float, end: float) -> dict:
+    totals: dict[str, dict] = {}
+    for span in spans:
+        if start <= span["start"] < end:
+            total = totals.setdefault(
+                span["name"], {"number": 0, "total_ms": 0, "longest_ms": 0}
+            )
+            total["number"] += 1
+            total["total_ms"] = round(total["total_ms"] + span["ms"], 1)
+            total["longest_ms"] = round(max(total["longest_ms"], span["ms"]), 1)
+    return totals
 
 
 def footprint(pid: int) -> float:
@@ -151,7 +250,68 @@ class Run:
             self.wheel(30, 120, 0.05)
 
 
-def measure(variant_name: str, build: Path, output: Path) -> None:
+def stream(run: Run, result: dict, short: bool, traced: bool) -> None:
+    """Send one turn and record its frames; `short` leaves out the memory polling."""
+    page = run.page
+    page.click(COMPOSER)
+    page.type("Explain the secant slope once more, slowly.")
+    page.drain()
+    run.stage("typed")
+    characters = page.evaluate(f"{THREAD}.textContent.length")
+    peak = {"renderer_mb": 0.0, "app_mb": 0.0, "heap_mb": 0.0}
+    trace = Trace(page) if traced else None
+    page.evaluate("__bench.startFrames()")
+    page.evaluate(
+        f"void __bench.untilText({json.dumps(THREAD_SELECTOR)}, 'STREAM-END-0')"
+        ".then(() => (window.__ended = performance.timeOrigin + performance.now()))"
+    )
+    result["first_text_ms"] = round(
+        page.timed(
+            text_shown("STREAM-0"),
+            lambda: page.click("button", "Send"),
+            "first streamed text",
+        )
+    )
+    deadline = time.monotonic() + 180
+    while time.monotonic() < deadline and not page.evaluate("window.__ended ?? 0"):
+        if not short:
+            now = run.read()
+            peak = {key: max(value, now[key]) for key, value in peak.items()}
+        time.sleep(0.5)
+    ended = page.evaluate("window.__ended")
+    frames = page.evaluate("__bench.stopFrames()")
+    result["stream_frames"] = gap_figures(frames["gaps"])
+    result["stream_ms"] = round(ended - page.last_start_ms - result["first_text_ms"])
+    tasks = page.drain()[1]
+    result["stream_long_tasks"] = {
+        "number": len(tasks),
+        "total_ms": round(sum(task["ms"] for task in tasks)),
+        "longest_ms": round(max((task["ms"] for task in tasks), default=0)),
+    }
+    if trace:
+        spans = trace.collections()
+        sent = page.last_start_ms - page.evaluate("performance.timeOrigin")
+        result["long_gaps"] = long_gaps(frames, spans, sent)
+        result["collections"] = collection_totals(spans, sent, frames["to"])
+    if not short:
+        result["stream_peak"] = peak
+    page.wait_for(
+        "!document.querySelector('[data-testid=\"working-indicator\"]')",
+        "turn end",
+        90,
+    )
+    result["characters_shown"] = (
+        page.evaluate(f"{THREAD}.textContent.length") - characters
+    )
+    result["pinned_after_stream"] = page.evaluate(
+        f"{THREAD}.scrollHeight - {THREAD}.clientHeight - {THREAD}.scrollTop"
+    )
+    run.stage("streamed")
+
+
+def measure(
+    variant_name: str, build: Path, output: Path, short: bool, traced: bool
+) -> None:
     workspace = Path(tempfile.mkdtemp(prefix="verstehen-window-"))
     data_dir = workspace / "data"
     data_dir.mkdir()
@@ -163,6 +323,10 @@ def measure(variant_name: str, build: Path, output: Path) -> None:
     env = app_environment(variant, data_dir, script, port)
     env["VERSTEHEN_SPA_DIR"] = str(build.resolve())
     app = App(variant, env, workspace / "app.log")
+    # Cores the rest of the machine used just before, so a disturbed run can be told apart.
+    busy = round(contention.cores_before(10), 2)
+    if busy > CONTENDED_CORES:
+        raise SystemExit(f"contended: {busy} cores busy before the run")
     origin = time.monotonic()
     app.start()
     sampler = Sampler(app, origin)
@@ -171,6 +335,7 @@ def measure(variant_name: str, build: Path, output: Path) -> None:
     result: dict = {
         "build": build.name,
         "variant": variant_name,
+        "busy_cores": busy,
         "load": os.getloadavg()[0],
     }
     try:
@@ -207,54 +372,18 @@ def measure(variant_name: str, build: Path, output: Path) -> None:
             ("fling", run.fling),
             ("drag", None),
             ("page_keys", run.page_keys),
-        ):
+        )[: 0 if short else None]:
             action = action or (lambda: page.await_page(DRAG, "drag", 60))
             result[f"{name}_blank"] = run.blank(action)
             result[f"{name}_frames"] = run.frames(action)
         run.wheel(10, 100_000, 0.05)
         time.sleep(2)
 
-        page.click(COMPOSER)
-        page.type("Explain the secant slope once more, slowly.")
-        page.drain()
-        peak = {"renderer_mb": 0.0, "app_mb": 0.0, "heap_mb": 0.0}
-        page.evaluate("__bench.startFrames()")
-        result["first_text_ms"] = round(
-            page.timed(
-                text_shown("STREAM-0"),
-                lambda: page.click("button", "Send"),
-                "first streamed text",
-            )
-        )
-        deadline = time.monotonic() + 180
-        while time.monotonic() < deadline:
-            now = run.read()
-            peak = {key: max(value, now[key]) for key, value in peak.items()}
-            if page.evaluate(f"{THREAD}.textContent.includes('STREAM-END-0')"):
-                break
-            time.sleep(0.5)
-        result["stream_frames"] = gap_figures(
-            page.evaluate("__bench.stopFrames()")["gaps"]
-        )
-        tasks = [task["ms"] for task in page.drain()[1]]
-        result["stream_long_tasks"] = {
-            "number": len(tasks),
-            "total_ms": round(sum(tasks)),
-            "longest_ms": round(max(tasks, default=0)),
-        }
-        result["stream_peak"] = peak
-        page.wait_for(
-            "!document.querySelector('[data-testid=\"working-indicator\"]')",
-            "turn end",
-            90,
-        )
-        result["pinned_after_stream"] = page.evaluate(
-            f"{THREAD}.scrollHeight - {THREAD}.clientHeight - {THREAD}.scrollTop"
-        )
-        run.stage("streamed")
-        page.click(link(light["id"]))
-        time.sleep(10)
-        run.stage("closed")
+        stream(run, result, short, traced)
+        if not short:
+            page.click(link(light["id"]))
+            time.sleep(10)
+            run.stage("closed")
         result["memory"] = run.memory
         result["page_errors"] = page.errors[:10]
     finally:
@@ -263,6 +392,10 @@ def measure(variant_name: str, build: Path, output: Path) -> None:
         shutil.rmtree(workspace, ignore_errors=True)
     if asleep() - slept > 1:
         raise SystemExit("the machine slept during the run")
+    ran = contention.others(
+        sampler.samples, sampler.samples[0]["t"], sampler.samples[-1]["t"]
+    )
+    result["other_cores"] = round(ran[0], 2)
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(json.dumps(result).replace(str(Path.home()), "~"))
 
@@ -272,10 +405,18 @@ if __name__ == "__main__":
     parser.add_argument("--variant", default="qt")
     parser.add_argument("--build", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--short", action="store_true", help="open, scroll and stream")
+    parser.add_argument("--trace", action="store_true", help="record collections")
     arguments = parser.parse_args()
     become_subreaper()
     try:
-        measure(arguments.variant, arguments.build, arguments.output)
+        measure(
+            arguments.variant,
+            arguments.build,
+            arguments.output,
+            arguments.short,
+            arguments.trace,
+        )
     except BaseException:
         traceback.print_exc()
         os._exit(1)
