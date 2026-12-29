@@ -65,6 +65,8 @@ def dead(window: Window) -> dict[str, object]:
 
 
 def dies_while_saving(window: Window) -> dict[str, object]:
+    # Longer than any wait here, so only the crash itself can end the wait.
+    desktop_shell.NOTES_SILENCE_SECONDS = 600
     window.shell.view.close()
     window.until(lambda: window.evaluate("window.asked ?? 0"))
     kept_open = window.shell.view.isVisible()
@@ -80,12 +82,14 @@ def timed_close(window: Window) -> dict[str, object]:
 def reload_then_sigterm(window: Window) -> dict[str, object]:
     window.evaluate("history.pushState({}, '', '/session/one'); 0")
     window.evaluate("localStorage.setItem('draft', 'kept'); 0")
-    before = window.shell.page.url().toString()
+    before = f"{window.shell.page.origin}/session/one"
+    window.until(lambda: window.shell.page.url().toString() == before)
     window.kill_renderer()
     window.until(lambda: window.loads == 2)
     said = str(window.evaluate("document.body.innerText"))
     window.evaluate("document.querySelector('a').click(); 0")
     window.until(lambda: window.loads == 3)
+    window.until(lambda: window.evaluate("window.health ?? 0"))
     result = {
         "said": said,
         "same_url": window.shell.page.url().toString() == before,

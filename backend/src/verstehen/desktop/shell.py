@@ -144,6 +144,7 @@ class ShellView(QWebEngineView):
         self._notes_saved = False
         self._silence = QTimer(self)
         self._silence.setSingleShot(True)
+        self._silence.setTimerType(Qt.TimerType.PreciseTimer)
         self._silence.timeout.connect(self._give_up_on_notes)
         self.starting_overlay: QLabel | None = QLabel("Starting Verstehen…", self)
         self.starting_overlay.setAlignment(Qt.AlignmentFlag.AlignCenter)
