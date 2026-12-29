@@ -1,0 +1,5 @@
+# Large diagnostic artifacts; run.json and report.md are kept.
+*.heapsnapshot
+screenshots/
+failure.png
+*.tmp
