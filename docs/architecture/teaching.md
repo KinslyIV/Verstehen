@@ -32,7 +32,7 @@ Backend, `backend/src/verstehen/teaching/`:
 | `graph_tools.py` | the prober's `list_sessions` and `list_propositions` |
 | `session_evidence/` | the saved session evidence tools: `projection.py` (entries and side threads into LH's `sessions`, `events` and `side_messages` rows), `query.py` (`query_sessions`: events as table rows for `store/evidence_query.py`), `grep.py` (`grep_sessions`: regex or literal search with exact coordinates), `tools.py` (`SessionEvidenceService`: one query at a time in a worker thread, 5-second deadline, cancel; `session_evidence_tools`) |
 | `compaction.py` | pure compaction: token estimates, the cut (skipping failed/aborted assistant replies), the summary prompt, `compacted_history` |
-| `pdf_lock.py` | `PDF_LOCK`, shared by PDF workers and notes imports |
+| `pdf/client.py`, `pdf/child.py` | a shared PDF subprocess serves snapshots from PDF jobs, figure tools, and notes imports |
 | `tool_schema.py` | the model-facing tool input shapes |
 
 Frontend, `app/src/lib/`:

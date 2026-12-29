@@ -1,9 +1,8 @@
 import sys
 from pathlib import Path
 
-from verstehen.pdf.client import pdf_worker
-
 from verstehen.jobs.workers import pdf_ops
+from verstehen.pdf.client import pdf_worker
 
 binary, folder = map(Path, sys.argv[1:])
 want = {

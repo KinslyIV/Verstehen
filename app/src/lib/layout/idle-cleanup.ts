@@ -1,7 +1,14 @@
 const QUIET_MS = 5_000;
+/** Constant input still gets one cleanup a minute, so freed memory cannot pile up. */
+const MAX_WAIT_MS = 60_000;
+/** Not `scroll`: the lesson following a reply scrolls by itself, which is not the learner. */
+const INPUT = ['wheel', 'pointerdown', 'pointermove', 'touchstart', 'touchmove', 'keydown'];
+const LISTEN = { capture: true, passive: true };
 const LAST_RESORT = { type: 'major', execution: 'sync', flavor: 'last-resort' } as const;
 const cacheCleanups = new Set<(evictCaches: boolean) => void>();
 let timer: ReturnType<typeof setTimeout> | undefined;
+let pendingSince: number | undefined;
+let lastInput: number;
 let evictionPending = false;
 
 type ExposedGc = (options: typeof LAST_RESORT) => void;
@@ -11,14 +18,34 @@ export function registerCacheCleanup(cleanup: (evictCaches: boolean) => void): v
 	cacheCleanups.add(cleanup);
 }
 
-/** Releases cache references after five quiet seconds, then returns freed desktop memory to the system. */
+/** Releases cache references and returns freed desktop memory once the learner has been idle. */
 export function scheduleCleanup({ evictCaches = false }: { evictCaches?: boolean } = {}): void {
 	evictionPending ||= evictCaches;
+	if (pendingSince === undefined) {
+		pendingSince = performance.now();
+		lastInput = -Infinity;
+		for (const type of INPUT) globalThis.addEventListener?.(type, noteInput, LISTEN);
+	}
 	clearTimeout(timer);
-	timer = setTimeout(() => {
-		const evict = evictionPending;
-		evictionPending = false;
-		for (const cleanup of cacheCleanups) cleanup(evict);
-		(globalThis as { gc?: ExposedGc }).gc?.(LAST_RESORT);
-	}, QUIET_MS);
+	timer = setTimeout(cleanUp, Math.min(QUIET_MS, pendingSince + MAX_WAIT_MS - performance.now()));
+}
+
+function noteInput(): void {
+	lastInput = performance.now();
+}
+
+/** The collection blocks the page, so it waits for a pause in the learner's input. */
+function cleanUp(): void {
+	const due = Math.min(lastInput + QUIET_MS, pendingSince! + MAX_WAIT_MS);
+	const wait = due - performance.now();
+	if (wait > 0) {
+		timer = setTimeout(cleanUp, wait);
+		return;
+	}
+	pendingSince = undefined;
+	for (const type of INPUT) globalThis.removeEventListener?.(type, noteInput, LISTEN);
+	const evict = evictionPending;
+	evictionPending = false;
+	for (const cleanup of cacheCleanups) cleanup(evict);
+	(globalThis as { gc?: ExposedGc }).gc?.(LAST_RESORT);
 }

@@ -45,11 +45,8 @@ class SplitShell(DesktopShell):
         self._command = command
         self._return_url: QUrl | None = None
         self._restarting = False
-        self._renderer_gone = False
         super().__init__(app)
-        self.page.loadStarted.connect(self._renderer_back)
         self.page.loadFinished.connect(self._keep_overlay_on_top)
-        self.page.renderProcessTerminated.connect(self._renderer_ended)
 
     def _create_server(self) -> BackendProcess:
         self.host = ShellHost(
@@ -57,18 +54,6 @@ class SplitShell(DesktopShell):
         )
         self.backend = BackendProcess(self.host, self.server_exited.emit, self._command)
         return self.backend
-
-    def page_can_save_notes(self) -> bool:
-        return not self._renderer_gone
-
-    @Slot()
-    def _renderer_back(self) -> None:
-        self._renderer_gone = False
-
-    @Slot()
-    def _renderer_ended(self) -> None:
-        self._renderer_gone = True
-        self.view.stop_waiting_for_notes()
 
     def _abandon_start(self) -> None:
         self.backend.stop_child()
@@ -92,7 +77,7 @@ class SplitShell(DesktopShell):
             self._return_url = url
         self._serving = False
         self.page.show_html(STOPPED_PAGE)
-        self._show_stopped(STOPPED_MESSAGE)
+        self._show_server_stopped(STOPPED_MESSAGE)
 
     @Slot(str)
     def _show_failure(self, reason: str) -> None:
@@ -101,9 +86,11 @@ class SplitShell(DesktopShell):
             return
         self.view.hide_starting_overlay()
         log_path = self._data_dir / "logs" / "verstehen.log"
-        self._show_stopped(f"The server didn't restart: {reason}. See {log_path}")
+        self._show_server_stopped(
+            f"The server didn't restart: {reason}. See {log_path}"
+        )
 
-    def _show_stopped(self, message: str) -> None:
+    def _show_server_stopped(self, message: str) -> None:
         self._hide_stopped()
         self.view.hide_starting_overlay()
         overlay = StoppedOverlay(self.view, message)

@@ -18,8 +18,8 @@
 	data-slot="message-scroller-item"
 	{scrollAnchor}
 	class={cn(
-		'min-w-0 shrink-0',
-		!row?.().eager && '[contain-intrinsic-size:auto_10rem] [content-visibility:auto]',
+		'min-w-0 shrink-0 [contain-intrinsic-size:auto_10rem]',
+		!row?.().eager && '[content-visibility:auto]',
 		className
 	)}
 	{...restProps}

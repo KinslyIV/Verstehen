@@ -35,18 +35,25 @@ def spa_directory() -> Path:
     return Path(os.environ.get("VERSTEHEN_SPA_DIR", REPOSITORY_SPA_DIR))
 
 
-def bind_loopback_listener() -> socket.socket:
-    """Bind the preferred port so the page origin stays stable, or any free port."""
-    port = int(os.environ.get("VERSTEHEN_DESKTOP_PORT", PREFERRED_PORT))
-    if not 0 <= port <= 65535:
-        raise ValueError("VERSTEHEN_DESKTOP_PORT must be between 0 and 65535")
+def _listen_on(port: int) -> socket.socket:
     listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     try:
-        try:
-            bind_listener(listener, "127.0.0.1", port)
-        except OSError:
-            bind_listener(listener, "127.0.0.1", 0)
+        bind_listener(listener, "127.0.0.1", port)
+        listener.listen()
     except OSError:
         listener.close()
         raise
     return listener
+
+
+def bind_loopback_listener() -> socket.socket:
+    """Listen at once, so a second instance cannot take the port while the app loads.
+
+    Uses the preferred port so the page origin stays stable, or any free port."""
+    port = int(os.environ.get("VERSTEHEN_DESKTOP_PORT", PREFERRED_PORT))
+    if not 0 <= port <= 65535:
+        raise ValueError("VERSTEHEN_DESKTOP_PORT must be between 0 and 65535")
+    try:
+        return _listen_on(port)
+    except OSError:
+        return _listen_on(0)

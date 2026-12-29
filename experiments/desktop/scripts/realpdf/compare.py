@@ -2,9 +2,8 @@ import sys
 import time
 from pathlib import Path
 
-from verstehen.pdf import operations as inproc
-
 from verstehen.jobs.workers import pdf_ops
+from verstehen.pdf import operations as inproc
 
 
 def heavy():

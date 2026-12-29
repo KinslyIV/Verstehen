@@ -32,11 +32,13 @@ class Window:
         self.app = QApplication(sys.argv)
         self.shell = SplitShell(self.app, TEST_BACKEND)
         self.loads = 0
+        self.pages_shown = 0
         self.shell.page.loadFinished.connect(self._loaded)
         self.shell.show()
         self.shell.start_server()
 
     def _loaded(self, ok: bool) -> None:
+        self.pages_shown += ok
         if ok and self.shell.page.url().scheme() == "http":
             self.loads += 1
 
@@ -132,11 +134,13 @@ def recovery(window: Window) -> dict[str, object]:
     )
 
     pid = shell_.backend.pid
+    shown = window.pages_shown
     window.kill_renderer()
     assert pid is not None
     result["backend_survived_renderer"] = shell_.backend.pid == pid and alive(pid)
-    shell_.page.load(shell_.page.url())
-    window.until(lambda: window.loads == 3)
+    window.until(lambda: window.pages_shown == shown + 1)
+    window.evaluate("document.querySelector('[role=alert] a').click(); 0")
+    window.until(lambda: window.pages_shown == shown + 2)
     result["draft_after_renderer"] = window.evaluate("localStorage.getItem('draft')")
 
     window.evaluate("fetch('/api/probe/demo', {method: 'POST'}).catch(() => {}); 0")

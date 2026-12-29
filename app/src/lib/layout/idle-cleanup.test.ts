@@ -8,6 +8,14 @@ beforeEach(() => {
 	vi.stubGlobal('gc', undefined);
 });
 
+/** Stands in for the window's input events, which Node does not have. */
+function stubInput() {
+	const input = new EventTarget();
+	vi.stubGlobal('addEventListener', input.addEventListener.bind(input));
+	vi.stubGlobal('removeEventListener', input.removeEventListener.bind(input));
+	return input;
+}
+
 afterEach(() => {
 	vi.clearAllTimers();
 	vi.useRealTimers();
@@ -27,6 +35,47 @@ test('cleanup_waits_for_five_quiet_seconds_and_runs_before_gc', () => {
 	vi.advanceTimersByTime(1);
 	expect(calls).toEqual(['cache', 'gc']);
 	expect(collect).toHaveBeenCalledWith({ type: 'major', execution: 'sync', flavor: 'last-resort' });
+});
+
+test('input_postpones_cleanup_until_the_learner_pauses', () => {
+	const input = stubInput();
+	const cleanup = vi.fn();
+	registerCacheCleanup(cleanup);
+	scheduleCleanup();
+	for (const type of ['wheel', 'touchmove', 'pointerdown', 'keydown']) {
+		vi.advanceTimersByTime(4_000);
+		input.dispatchEvent(new Event(type));
+	}
+	vi.advanceTimersByTime(4_999);
+	expect(cleanup).not.toHaveBeenCalled();
+	vi.advanceTimersByTime(1);
+	expect(cleanup).toHaveBeenCalledOnce();
+});
+
+test('the_lesson_scrolling_by_itself_does_not_postpone_cleanup', () => {
+	const input = stubInput();
+	const cleanup = vi.fn();
+	registerCacheCleanup(cleanup);
+	scheduleCleanup();
+	vi.advanceTimersByTime(4_000);
+	input.dispatchEvent(new Event('scroll'));
+	vi.advanceTimersByTime(1_000);
+	expect(cleanup).toHaveBeenCalledOnce();
+});
+
+test('cleanup_runs_within_a_minute_under_constant_input', () => {
+	const input = stubInput();
+	const cleanup = vi.fn();
+	registerCacheCleanup(cleanup);
+	scheduleCleanup();
+	for (let second = 1; second < 60; second++) {
+		vi.advanceTimersByTime(1_000);
+		input.dispatchEvent(new Event('wheel'));
+		if (second % 3 === 0) scheduleCleanup();
+	}
+	expect(cleanup).not.toHaveBeenCalled();
+	vi.advanceTimersByTime(1_000);
+	expect(cleanup).toHaveBeenCalledOnce();
 });
 
 test('quiet_cleanup_runs_without_exposed_gc_and_preserves_settled_caches', () => {

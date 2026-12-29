@@ -690,7 +690,7 @@ stale grade.
   file reopened per operation. Crop fractions are rounded to 4 decimals after subtraction (LH keeps
   float noise), and LH's "loading image" and "rendering page N" job activity lines are not added.
   A file that is not a PDF, or is password protected, fails with "File is not a PDF" / "PDF is
-  password protected" (one shared opener, `teaching/pdf_open.py`), not pdf.js's "Invalid PDF structure."
+  password protected" (one shared opener, `pdf/open.py`), not pdf.js's "Invalid PDF structure."
 - **"Pages read" counts the pages actually returned.**
 
 ### Side chat
