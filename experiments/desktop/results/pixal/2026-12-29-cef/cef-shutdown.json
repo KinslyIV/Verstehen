@@ -1,0 +1,6 @@
+{
+  "sandbox": "SUID plus Seccomp",
+  "devtools_opt_in": false,
+  "ss_listening_tcp_socket_for_cef_pid": false,
+  "sigterm_exit_status": 0
+}

@@ -1,0 +1,29 @@
+{
+  "base_revision": "f3bac296b8aa7179ee0ddc21c1201d04f46541e9",
+  "model_script": "app/verify/scripts/question-probe-answer.json",
+  "cef": {
+    "backend": "separate desktop-mode process",
+    "sandbox": "SUID plus Seccomp",
+    "http_only_strict_cookie_before_first_load": true,
+    "scripted_lesson": true,
+    "graph_canvas_painted": true,
+    "pdf_canvas_and_text_layer": true,
+    "katex_visible": true,
+    "xterm_output": true,
+    "xterm_webgl_canvases": 0,
+    "gpu_message": "ContextResult::kFatalFailure: WebGL2 blocklisted",
+    "exit_status": 0
+  },
+  "qt": {
+    "backend": "stock desktop thread",
+    "sandbox": "SUID plus Seccomp",
+    "scripted_lesson": true,
+    "graph_canvas_painted": true,
+    "pdf_canvas_and_text_layer": true,
+    "katex_visible": true,
+    "xterm_output": true,
+    "xterm_webgl_canvases": 0,
+    "gpu_message": "ContextResult::kFatalFailure: WebGL2 blocklisted",
+    "exit_status": 124
+  }
+}

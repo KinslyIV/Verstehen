@@ -1,0 +1,90 @@
+{
+  "root_pid": 362216,
+  "duration_ms": 10.1,
+  "pss_kib": null,
+  "processes": [
+    {
+      "pid": 362216,
+      "pss_kib": 248826,
+      "argv": [
+        "/home/immata/Verstehen/backend/.venv/bin/python",
+        "qt_blank.py"
+      ],
+      "NoNewPrivs": "0",
+      "Seccomp": "0",
+      "Seccomp_filters": "0",
+      "NSpid": "362216",
+      "user_namespace": "user:[4026531837]"
+    },
+    {
+      "pid": 362229,
+      "pss_kib": 21004,
+      "argv": [
+        "/home/immata/Verstehen/backend/.venv/lib/python3.14/site-packages/PySide6/Qt/libexec/QtWebEngineProcess --type=zygote --no-zygote-sandbox --application-name=qt_blank.py --webengine-schemes=qrc:lV --webengine-locales-path=/home/immata/Verstehen/backend/.venv/lib/python3.14/site-packages/PySide6/Qt/translations/qtwebengine_locales --webengine-resources-path=/home/immata/Verstehen/backend/.venv/lib/python3.14/site-packages/PySide6/Qt/resources --lang=en-POSIX"
+      ],
+      "NoNewPrivs": "1",
+      "Seccomp": "0",
+      "Seccomp_filters": "0",
+      "NSpid": "362229",
+      "user_namespace": "user:[4026531837]"
+    },
+    {
+      "pid": 362230,
+      "pss_kib": null,
+      "argv": [
+        "/snap/chromium/current/usr/lib/chromium-browser/chrome-sandbox",
+        "/home/immata/Verstehen/backend/.venv/lib/python3.14/site-packages/PySide6/Qt/libexec/QtWebEngineProcess",
+        "--type=zygote",
+        "--application-name=qt_blank.py",
+        "--webengine-schemes=qrc:lV",
+        "--webengine-locales-path=/home/immata/Verstehen/backend/.venv/lib/python3.14/site-packages/PySide6/Qt/translations/qtwebengine_locales",
+        "--webengine-resources-path=/home/immata/Verstehen/backend/.venv/lib/python3.14/site-packages/PySide6/Qt/resources",
+        "--lang=en-POSIX"
+      ],
+      "NoNewPrivs": "0",
+      "Seccomp": "0",
+      "Seccomp_filters": "0",
+      "NSpid": "362230",
+      "proc_error": "Permission denied",
+      "pss_error": "Permission denied"
+    },
+    {
+      "pid": 362231,
+      "pss_kib": 15096,
+      "argv": [
+        "/home/immata/Verstehen/backend/.venv/lib/python3.14/site-packages/PySide6/Qt/libexec/QtWebEngineProcess --type=zygote --application-name=qt_blank.py --webengine-schemes=qrc:lV --webengine-locales-path=/home/immata/Verstehen/backend/.venv/lib/python3.14/site-packages/PySide6/Qt/translations/qtwebengine_locales --webengine-resources-path=/home/immata/Verstehen/backend/.venv/lib/python3.14/site-packages/PySide6/Qt/resources --lang=en-POSIX"
+      ],
+      "NoNewPrivs": "0",
+      "Seccomp": "0",
+      "Seccomp_filters": "0",
+      "NSpid": "362231\t1",
+      "user_namespace": "user:[4026531837]"
+    },
+    {
+      "pid": 362233,
+      "pss_kib": null,
+      "argv": [
+        "/home/immata/Verstehen/backend/.venv/lib/python3.14/site-packages/PySide6/Qt/libexec/QtWebEngineProcess --type=zygote --application-name=qt_blank.py --webengine-schemes=qrc:lV --webengine-locales-path=/home/immata/Verstehen/backend/.venv/lib/python3.14/site-packages/PySide6/Qt/translations/qtwebengine_locales --webengine-resources-path=/home/immata/Verstehen/backend/.venv/lib/python3.14/site-packages/PySide6/Qt/resources --lang=en-POSIX"
+      ],
+      "NoNewPrivs": "0",
+      "Seccomp": "0",
+      "Seccomp_filters": "0",
+      "NSpid": "362233\t3",
+      "proc_error": "Permission denied",
+      "pss_error": "Permission denied"
+    },
+    {
+      "pid": 362256,
+      "pss_kib": null,
+      "argv": [
+        "/home/immata/Verstehen/backend/.venv/lib/python3.14/site-packages/PySide6/Qt/libexec/QtWebEngineProcess --type=renderer --webengine-schemes=qrc:lV --webengine-locales-path=/home/immata/Verstehen/backend/.venv/lib/python3.14/site-packages/PySide6/Qt/translations/qtwebengine_locales --webengine-resources-path=/home/immata/Verstehen/backend/.venv/lib/python3.14/site-packages/PySide6/Qt/resources --disable-speech-api --touch-events=auto --disable-blink-features=EyeDropperAPI,WebOTP,DocumentPictureInPictureAPI --lang=en-POSIX --num-raster-threads=2 --enable-main-frame-before-activation --renderer-client-id=3 --time-ticks-at-unix-epoch=-1798387740150225 --launch-time-ticks=153563681817 --shared-files=v8_context_snapshot_data:100 --field-trial-handle=3,i,14437260541452414477,6610204863592161390,262144 --enable-features=NetworkServiceInProcess2,TracingServiceInProcess --disable-features=BackgroundFetch,EyeDropper,InstalledApp,WebOTP,WebPayments,WebUSB,kSanitizeOriginalUrlDuringNavigation --variations-seed-version"
+      ],
+      "NoNewPrivs": "1",
+      "Seccomp": "2",
+      "Seccomp_filters": "1",
+      "NSpid": "362256\t4",
+      "proc_error": "Permission denied",
+      "pss_error": "Permission denied"
+    }
+  ]
+}
