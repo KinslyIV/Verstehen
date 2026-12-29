@@ -217,8 +217,14 @@
 		});
 		return () => {
 			destroyed = true;
+			// prosemirror-history keeps the last edited plugin list for good. Its plugins reach this
+			// component and the page around it, so the list is emptied once the editor is gone.
+			const plugins = view?.state.plugins as unknown[] | undefined;
 			view = undefined;
-			void created.then(() => editor.destroy());
+			void created.then(async () => {
+				await editor.destroy();
+				plugins?.splice(0);
+			});
 		};
 	}
 </script>
