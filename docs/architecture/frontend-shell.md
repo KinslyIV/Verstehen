@@ -154,7 +154,10 @@ cards in a preview dialog and displays source selection only when restart needs 
 - **Idle memory cleanup:** the desktop shell starts Chromium with `--expose-gc`, and
   `scheduleCleanup` (`layout/idle-cleanup.ts`) runs a last-resort collection 5 s after the last
   navigation, finished turn, closed PDF, hidden window (`visibilitychange`), or disposed Code
-  terminal (`live-terminals.svelte.ts`), which returns freed memory to the system. Each module-level Markdown cache registers once through `LruCache`.
+  terminal (`live-terminals.svelte.ts`), which returns freed memory to the system. The collection
+  blocks the page, so it waits until the learner's wheel, pointer, touch, and key input has paused
+  for 5 s, and no longer than a minute. Scroll events don't count: following a reply fires them. Each module-level Markdown cache registers once
+  through `LruCache`.
   Every cleanup clears streaming Markdown trees. Hiding the window also requests eviction of settled HAST, Shiki tokens,
   memoized block/math/tool-content parses, and Mermaid SVGs before collection. A later quiet cleanup
   request preserves pending eviction; navigation and finished turns keep settled caches for fast
@@ -215,7 +218,8 @@ cards in a preview dialog and displays source selection only when restart needs 
   remembers its real height and the scrollbar stops jumping on the first scroll through a lesson.
   Demo cards still grow when first seen, because they fill in their content only on screen. The
   newest 12 entries (`DeferredRow` `eager`) skip the placeholder, so the view opens pinned at the
-  bottom without a frame where their real heights push it away.
+  bottom without a frame where their real heights push it away. They still remember their height,
+  so a long reply does not collapse and move the view when newer entries push it out of the 12.
 - **Late content holds its space:** while an image loads, `image-placeholder.svelte` takes the
   image's size (the image card's stored size, or the figure SVG's own size), and a diagram whose
   renderer is already loaded draws in its first frame, so nothing pushes the text when it arrives.

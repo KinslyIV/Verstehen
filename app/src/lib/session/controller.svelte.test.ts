@@ -108,6 +108,26 @@ test('saved_entries_merge_only_by_append_and_live_updates_replace_their_slot', a
 	await expect.poll(() => controller.busy).toBe(false);
 	expect(controller.entries).toHaveLength(2);
 });
+test('a_refetch_keeps_the_objects_of_unchanged_entries_and_takes_changed_ones', async () => {
+	const user: api.Entry = { kind: 'user', entry_id: 'u', text: 'Why?' };
+	const marker: api.Entry = {
+		kind: 'marker',
+		entry_id: 'm',
+		marker_type: 'plan-block',
+		content: 'Plan',
+		display: true
+	};
+	vi.mocked(api.getSession).mockResolvedValue(record([user, marker]));
+	await controller.load();
+	const [first, second] = controller.entries;
+	vi.mocked(api.getSession).mockResolvedValue(
+		record([{ ...user }, { ...marker, content: 'Revised plan' }])
+	);
+	await controller.refresh();
+	expect(controller.entries[0]).toBe(first);
+	expect(controller.entries[1]).not.toBe(second);
+	expect(controller.entries[1]).toMatchObject({ content: 'Revised plan' });
+});
 test('early_stream_end_recovers_once_without_resending_input', async () => {
 	await controller.load();
 	vi.mocked(api.getSession).mockResolvedValue(record([], true));

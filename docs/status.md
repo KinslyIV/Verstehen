@@ -17,6 +17,9 @@ See [storage](architecture/store.md#learnharness-import-and-export).
 
 ## Where we are
 
+- Long lessons are smoother: following a reply no longer stops by itself when a message holds wide
+  code or math, an older long reply keeps its height, and the memory cleanup waits for a pause in
+  the learner's input ([frontend shell](architecture/frontend-shell.md)).
 - Desktop: a dead or hung page no longer blocks closing or quitting, a dead page offers
   **Reload**, and two instances started together both start
   ([frontend shell](architecture/frontend-shell.md)). Not yet checked by hand on the laptop.
