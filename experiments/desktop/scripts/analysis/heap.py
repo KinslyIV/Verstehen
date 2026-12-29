@@ -24,7 +24,9 @@ class Heap:
         position = 0
         for edge_count in column["edge_count"]:
             found = []
-            for start in range(position, position + edge_count * edge_width, edge_width):
+            for start in range(
+                position, position + edge_count * edge_width, edge_width
+            ):
                 kind = edge_types[edges[start]]
                 if kind == "weak":
                     continue

@@ -18,7 +18,9 @@ def classes(run: dict, phase: str) -> dict[str, float]:
     return out
 
 
-print("run | idle | peak | closed+60 | main idle/closed | renderer idle/closed | input p95 | switch | counts")
+print(
+    "run | idle | peak | closed+60 | main idle/closed | renderer idle/closed | input p95 | switch | counts"
+)
 for directory in map(Path, sys.argv[1:]):
     run = json.loads((directory / "run.json").read_text())
     m = stats.summarize(run)

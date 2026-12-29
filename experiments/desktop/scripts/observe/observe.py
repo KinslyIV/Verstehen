@@ -12,7 +12,15 @@ from pathlib import Path
 
 INTERVAL = 60
 LIFETIME = 10 * 3600
-PROVIDERS = {"claude", "codex", "codex-app-server", "opencode", "pi", "gemini", "copilot"}
+PROVIDERS = {
+    "claude",
+    "codex",
+    "codex-app-server",
+    "opencode",
+    "pi",
+    "gemini",
+    "copilot",
+}
 TICKS = os.sysconf("SC_CLK_TCK")
 PAGE_KB = os.sysconf("SC_PAGE_SIZE") // 1024
 
@@ -38,7 +46,9 @@ def arguments(pid: int) -> list[str]:
 
 def base_name(pid: int) -> str:
     try:
-        name = os.path.basename(os.readlink(f"/proc/{pid}/exe")).removesuffix(" (deleted)")
+        name = os.path.basename(os.readlink(f"/proc/{pid}/exe")).removesuffix(
+            " (deleted)"
+        )
     except OSError:
         name = ""
     # Versioned installs name the binary after the version; the kernel's name says more.
@@ -66,7 +76,9 @@ def own_class(args: list[str], name: str, tty: int) -> str | None:
             kind = arg.removeprefix("--type=")
             return kind if kind in ("renderer", "zygote") else "other"
     programs = {os.path.basename(arg) for arg in args[:2]} | {name}
-    if programs & PROVIDERS or any("claude-code" in a or "@openai/codex" in a for a in args[:3]):
+    if programs & PROVIDERS or any(
+        "claude-code" in a or "@openai/codex" in a for a in args[:3]
+    ):
         return "provider CLI"
     if any("ipykernel" in a or "jupyter" in a for a in args):
         return "notebook"
@@ -77,7 +89,9 @@ def own_class(args: list[str], name: str, tty: int) -> str | None:
 
 def tree() -> dict[int, str]:
     """Every process of the app, classed; unrecognised children inherit a tool's class."""
-    table = {int(p): s for p in os.listdir("/proc") if p.isdigit() and (s := stat(int(p)))}
+    table = {
+        int(p): s for p in os.listdir("/proc") if p.isdigit() and (s := stat(int(p)))
+    }
     children: dict[int, list[int]] = {}
     for pid, (parent, _, _) in table.items():
         children.setdefault(parent, []).append(pid)
@@ -91,7 +105,11 @@ def tree() -> dict[int, str]:
             kind = own_class(arguments(pid), base_name(pid), table[pid][1])
             inherited = found[parent]
             if kind is None:
-                kind = inherited if inherited in ("provider CLI", "MCP server", "notebook") else "other"
+                kind = (
+                    inherited
+                    if inherited in ("provider CLI", "MCP server", "notebook")
+                    else "other"
+                )
             found[pid] = kind
             queue.append(pid)
     return found
@@ -132,7 +150,16 @@ def sample() -> list[list]:
     if not groups:
         return [[now, "absent", "", "", "", "", "", 0]]
     return [
-        [now, kind, name, measure, kb, "" if swap is None else swap, round(cpu, 2), count]
+        [
+            now,
+            kind,
+            name,
+            measure,
+            kb,
+            "" if swap is None else swap,
+            round(cpu, 2),
+            count,
+        ]
         for (kind, name, measure), (kb, swap, cpu, count) in sorted(groups.items())
     ]
 
@@ -148,7 +175,16 @@ def main() -> None:
         writer = csv.writer(file)
         if fresh:
             writer.writerow(
-                ["time", "class", "name", "measure", "memory_kB", "swap_pss_kB", "cpu_s", "processes"]
+                [
+                    "time",
+                    "class",
+                    "name",
+                    "measure",
+                    "memory_kB",
+                    "swap_pss_kB",
+                    "cpu_s",
+                    "processes",
+                ]
             )
         passes = 0
         while (age := time.clock_gettime(time.CLOCK_BOOTTIME) - started) < LIFETIME:

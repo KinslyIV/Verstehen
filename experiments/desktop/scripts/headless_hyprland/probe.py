@@ -11,7 +11,13 @@ from pathlib import Path
 
 from bench import environment, processes
 from bench.cdp import CDP, http_json
-from bench.launcher import App, app_environment, become_subreaper, free_port, load_variant
+from bench.launcher import (
+    App,
+    app_environment,
+    become_subreaper,
+    free_port,
+    load_variant,
+)
 from bench.page import Page
 from bench.run import wait_for_start
 from bench.sampler import Sampler
@@ -100,7 +106,9 @@ def main() -> None:
         page.sleep(3)
         result |= environment.page_facts(page, port)
         browser = CDP(http_json(port, "version")["webSocketDebuggerUrl"])
-        result["browser_command_line"] = browser.call("SystemInfo.getInfo")["commandLine"]
+        result["browser_command_line"] = browser.call("SystemInfo.getInfo")[
+            "commandLine"
+        ]
         browser.close()
         result["app_url"] = target["url"].split("?")[0]
         result["webgl_renderer"] = page.evaluate(WEBGL)
