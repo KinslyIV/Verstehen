@@ -18,6 +18,9 @@ of the investigation. A rejected experiment keeps its branch; only its results f
 | `exp/desktop-pdf-worker` | Does a short-lived PDF process stop PDF jobs freezing the window, and give memory back? | merged harness: jobs freeze single-process Qt for 1.5-2 s (Pixal), because MuPDF holds Python's global lock |
 | `exp/desktop-retention` | Does the page retain memory it should free? | baseline heap snapshots |
 
+The user chose the separate PDF process on 2026-12-29: it ships as its own PR to `dev` once measured
+and reviewed, whatever happens with the other experiments.
+
 Not tested for now, by the user's decision: Wails, Electron, system Chromium. PyGObject, pywebview
 (GTK) and Tauri use the same WebKitGTK engine as Wails on Linux, so they wait with it.
 
