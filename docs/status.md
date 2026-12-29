@@ -28,6 +28,8 @@ See [storage](architecture/store.md#learnharness-import-and-export).
   prompt. In a short window the mouse wheel scrolls the question card again.
 - Google Antigravity no longer shows **Needs sign-in** on a machine without a keyring, such as
   the sync server: `agy`'s [login file](architecture/providers.md) is linked into its private folder.
+- Closing a lesson after sending a message now frees it: the message box's undo history kept the
+  whole closed lesson in memory.
 - Codex no longer stays running after the app-launch model refresh: listing models
   [stops it again](architecture/providers.md) unless a conversation or sign-in still uses it.
 - [Marimo Visualizer](architecture/plugins.md#marimo-visualizer) adds optional inline Python
