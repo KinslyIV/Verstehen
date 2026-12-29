@@ -13,7 +13,8 @@ of the investigation. A rejected experiment keeps its branch; only its results f
 |---|---|---|
 | `exp/desktop-bench` | What do memory, startup and responsiveness cost today, and where do they go? | nothing |
 | `exp/desktop-split-qt` | Does a separate backend process improve recovery and responsiveness, and at what memory cost? | nothing |
-| `exp/desktop-cef` | Can CEF Python replace Qt, sandboxed, and what does it save? | the split's shell channel for a full trial |
+| `exp/desktop-cef` | Feasibility gate for CEF Python: [findings](cef/README.md) | merged |
+| `exp/desktop-cef-shell` | What does the app cost and feel like in a CEF Python shell? | the split's shell channel |
 | `exp/desktop-pdf-worker` | Does a short-lived PDF process give memory back? | a baseline showing PDF work retains memory |
 | `exp/desktop-retention` | Does the page retain memory it should free? | baseline heap snapshots |
 
@@ -36,6 +37,16 @@ command = ["uv", "run", "--project", "backend", "--no-sync", "python", "-m", "ve
 - Every process it starts is a descendant of the launched command, and all of them exit after SIGTERM.
 - It loads the same `app/build` and the same backend revision.
 
+## CEF runs without its sandbox for now
+
+By the user's decision the CEF trial first runs with Chromium's sandbox off, and the sandbox is
+decided only if CEF is worth adopting. Until then:
+
+- CEF opens only checked-in fixtures and scripted replies, never real lessons or generated demos.
+- `cef` is compared with `qt-nosandbox` (Qt with `QTWEBENGINE_DISABLE_SANDBOX=1`), so the sandbox is
+  not counted as a difference between engines. `qt` against `qt-nosandbox` shows what it costs.
+- Adopting CEF requires a working sandbox first.
+
 ## Rules
 
 - **Never** use `~/.local/share/verstehen`; each run gets a fresh temporary data directory.
@@ -45,3 +56,10 @@ command = ["uv", "run", "--project", "backend", "--no-sync", "python", "-m", "ve
 - Numbers from Pixal (headless, software rendering) check that the harness works. Decisions use
   numbers from the Arch laptop on its real compositor.
 - Report failures and missing features next to the numbers.
+
+## Who does what
+
+Sonnet 5.6 and GPT-6.2 Sol implement, and a fresh Sol delegate reviews each branch. Gemini Neon audits
+performance and memory: read-only, once the laptop baseline exists and again on the final
+comparison, with the measurements attached. Its suggestions become experiments and are kept only
+if the harness shows the gain.

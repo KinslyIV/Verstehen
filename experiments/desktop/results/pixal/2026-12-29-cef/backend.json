@@ -1,0 +1,6 @@
+{
+  "spa": 200,
+  "unauthenticated_sessions": 403,
+  "authenticated_health": 200,
+  "fixture_question_present": true
+}
