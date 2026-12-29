@@ -1,0 +1,6 @@
+# The current desktop: PySide6 and QtWebEngine, run from the repository.
+command = ["uv", "run", "--project", "backend", "--no-sync", "python", "-m", "verstehen.desktop"]
+
+[env]
+# Keeps Chromium's sandbox but leaves its processes readable in /proc for memory sampling.
+QTWEBENGINE_CHROMIUM_FLAGS = "--allow-sandbox-debugging"
