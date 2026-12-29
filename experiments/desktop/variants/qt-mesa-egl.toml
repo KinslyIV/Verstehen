@@ -1,0 +1,6 @@
+# qt with only Mesa's EGL vendor, so NVIDIA's EGL libraries are not loaded.
+command = ["uv", "run", "--project", "backend", "--no-sync", "python", "-m", "verstehen.desktop"]
+
+[env]
+QTWEBENGINE_CHROMIUM_FLAGS = "--allow-sandbox-debugging"
+__EGL_VENDOR_LIBRARY_FILENAMES = "/usr/share/glvnd/egl_vendor.d/50_mesa.json"

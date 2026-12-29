@@ -1,0 +1,5 @@
+# qt with two raster threads in the renderer (default here: 4).
+command = ["uv", "run", "--project", "backend", "--no-sync", "python", "-m", "verstehen.desktop"]
+
+[env]
+QTWEBENGINE_CHROMIUM_FLAGS = "--allow-sandbox-debugging --num-raster-threads=2"

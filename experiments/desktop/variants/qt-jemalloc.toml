@@ -1,0 +1,7 @@
+# qt with the installed jemalloc preloaded, purging dirty pages after 1 s (its background thread stops the zygote starting).
+command = ["uv", "run", "--project", "backend", "--no-sync", "python", "-m", "verstehen.desktop"]
+
+[env]
+QTWEBENGINE_CHROMIUM_FLAGS = "--allow-sandbox-debugging"
+LD_PRELOAD = "/usr/lib/libjemalloc.so.2"
+MALLOC_CONF = "dirty_decay_ms:1000,muzzy_decay_ms:0"
