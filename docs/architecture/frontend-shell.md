@@ -168,7 +168,9 @@ cards in a preview dialog and displays source selection only when restart needs 
   uses relative URLs with no connection lookup, no token header, and no CORS. The shell
   (`desktop/shell.py`) owns the first and last screens: the window is visible at once with a quiet
   "Starting Verstehen…" native Qt overlay. A start that fails or takes over 30 s shows a
-  "couldn't start" page with the reason and log path (`desktop/pages.py`). The app loads after
+  "couldn't start" page with the reason and log path (`desktop/pages.py`). The listener listens as soon as it
+  is bound, so two instances starting together get different ports (requests queue until the app
+  is ready). The app loads after
   the server is healthy; the overlay resizes with the view and is deleted when loading finishes
   (immediately on startup failure). The page background stays dark during loading. Normal startup never loads
   an HTML `data:` page. Chromium disables the Back-Forward Cache and requests a renderer process
@@ -185,6 +187,14 @@ cards in a preview dialog and displays source selection only when restart needs 
   and to child processes via the environment, preserving user overrides. The page may write to
   the clipboard (`JavascriptCanAccessClipboard`, for the Copy buttons) but not read it; without
   that attribute `navigator.clipboard.writeText` never settles in QtWebEngine.
+- **Closing and a dead page:** closing the window (also on SIGINT or SIGTERM) first polls the
+  page's `window.saveNotesForClose()` until it answers `ready`; `blocked` (a note conflict) keeps
+  the window open. Without a renderer process the window closes at once, and a renderer that dies
+  during the wait ends it. A page that gives no answer for 15 s (`NOTES_SILENCE_SECONDS`, restarted
+  by every answer, so a long save is never cut off) is closed anyway, losing edits it had not sent.
+  A page that keeps answering `saving` is waited for. When the renderer dies, the window shows "The
+  page stopped working" with a **Reload** link to the same URL (`stopped_page`); the server keeps
+  running.
 - **Links and windows:** the window stays on the app's origin. `acceptNavigationRequest` and
   `newWindowRequested` open exactly the ChatGPT sign-in URLs (`auth.openai.com`) and the Claude
   Code setup page in the system browser (`desktop/links.py`); every other navigation is refused.

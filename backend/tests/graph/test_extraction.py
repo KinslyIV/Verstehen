@@ -45,7 +45,7 @@ from verstehen.graph.merge import (
 )
 from verstehen.graph.model import get_graph
 from verstehen.graph.notes import read_notes_file
-from verstehen.graph.pdf_markdown import (
+from verstehen.pdf.markdown import (
     Line,
     lines_to_markdown,
 )

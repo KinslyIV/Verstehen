@@ -58,6 +58,30 @@ assert not loaded, f"Heavy modules loaded at startup: {{loaded}}"
     _run_python(code, tmp_path)
 
 
+def test_pdf_success_and_native_errors_do_not_import_mupdf_in_the_app(tmp_path: Path):
+    code = """
+import os
+import sys
+from pathlib import Path
+
+from verstehen.jobs.workers.pdf_ops import probe_pdf
+from verstehen.self_check import check_pymupdf
+
+assert check_pymupdf() == "one-page PDF created, opened, and rendered"
+malformed = Path(os.environ["VERSTEHEN_DATA_DIR"]) / "malformed.pdf"
+malformed.write_bytes(b"%PDF-1.6 broken")
+try:
+    probe_pdf(malformed)
+except RuntimeError as error:
+    assert "Failed to open stream" in str(error), error
+else:
+    raise AssertionError("Malformed PDF was accepted")
+
+assert "pymupdf" not in sys.modules
+"""
+    _run_python(code, tmp_path)
+
+
 def test_claude_code_adapter_defers_sdk_until_a_model_is_built(tmp_path: Path):
     code = """
 import sys
@@ -218,6 +242,25 @@ def test_the_packaged_desktop_refuses_server_mode_and_says_where_it_runs(
     assert result.returncode != 0
     assert "Settings → Sync" in result.stderr
     assert "no server mode" in result.stderr
+
+
+def test_the_packaged_pdf_process_starts_without_the_app_modules():
+    packaging = Path(__file__).parents[2] / "packaging"
+    code = """
+import sys
+import entrypoint
+import verstehen.pdf.child
+print([name for name in ("pydantic", "aiosqlite", "PySide6") if name in sys.modules])
+"""
+    result = subprocess.run(
+        [sys.executable, "-c", code],
+        cwd=packaging,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=True,
+    )
+    assert result.stdout.strip() == "[]"
 
 
 def test_the_desktop_app_loads_and_serves_without_playwright(tmp_path: Path):

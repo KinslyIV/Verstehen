@@ -1,5 +1,8 @@
 # Status
 
+PDF jobs, figure rendering, and notes conversion run PyMuPDF in a shared child process that
+exits after five idle seconds. See [jobs](architecture/jobs.md).
+
 LearnHarness transfer: desktop Settings now previews import/export against LearnHarness 0.9.3,
 with additive matching, stable copies, explicit export-only Overwrite, backups and stale-preview
 checks. Review corrections now preserve copy lineage, avoid retired ids, scope overwrite to its
@@ -14,6 +17,9 @@ See [storage](architecture/store.md#learnharness-import-and-export).
 
 ## Where we are
 
+- Desktop: a dead or hung page no longer blocks closing or quitting, a dead page offers
+  **Reload**, and two instances started together both start
+  ([frontend shell](architecture/frontend-shell.md)). Not yet checked by hand on the laptop.
 - **0.4.1** is released. Reopening a Code session [replays its terminal](architecture/terminal.md)
   at the sizes the output was written for, so a narrow pane no longer loses output or cuts the
   prompt. In a short window the mouse wheel scrolls the question card again.
