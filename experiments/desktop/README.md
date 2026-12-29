@@ -1,0 +1,47 @@
+# Desktop architecture experiments
+
+One question per branch, measured by one harness. Nothing here ships: the app keeps its current
+desktop until the user picks a result. Full rationale: [PLAN.md](PLAN.md).
+
+## Branches
+
+`t3/compare-cefpython-qtwebengine` is the integration branch. Every experiment branches from it and
+is merged back with a merge commit after review, so `git log --first-parent` reads as the history
+of the investigation. A rejected experiment keeps its branch; only its results file is merged.
+
+| Branch | Question | Depends on |
+|---|---|---|
+| `exp/desktop-bench` | What do memory, startup and responsiveness cost today, and where do they go? | nothing |
+| `exp/desktop-split-qt` | Does a separate backend process improve recovery and responsiveness, and at what memory cost? | nothing |
+| `exp/desktop-cef` | Can CEF Python replace Qt, sandboxed, and what does it save? | the split's shell channel for a full trial |
+| `exp/desktop-pdf-worker` | Does a short-lived PDF process give memory back? | a baseline showing PDF work retains memory |
+| `exp/desktop-retention` | Does the page retain memory it should free? | baseline heap snapshots |
+
+Not tested for now, by the user's decision: Wails, Electron, system Chromium. PyGObject, pywebview
+(GTK) and Tauri use the same WebKitGTK engine as Wails on Linux, so they wait with it.
+
+## The contract every variant meets
+
+The harness must drive each variant the same way, so a variant is only a launch command plus
+environment, declared in `experiments/desktop/variants/<name>.toml`:
+
+```toml
+command = ["uv", "run", "--project", "backend", "--no-sync", "python", "-m", "verstehen.desktop"]
+[env]
+```
+
+- It honors `VERSTEHEN_DATA_DIR`, `VERSTEHEN_FAKE_MODEL_SCRIPT` and `VERSTEHEN_SPA_DIR` like the app.
+- It serves the Chrome DevTools Protocol on `127.0.0.1:$QTWEBENGINE_REMOTE_DEBUGGING` (Qt does this
+  itself; other shells read the same variable). Debugging is off when the variable is unset.
+- Every process it starts is a descendant of the launched command, and all of them exit after SIGTERM.
+- It loads the same `app/build` and the same backend revision.
+
+## Rules
+
+- **Never** use `~/.local/share/verstehen`; each run gets a fresh temporary data directory.
+- Offline scripted model only. No real-model calls, no credentials.
+- Compare memory by PSS summed over one simultaneous sample of the process tree. Never sum RSS.
+- Keep raw results as JSON in `experiments/desktop/results/<machine>/<date>-<label>/`.
+- Numbers from Pixal (headless, software rendering) check that the harness works. Decisions use
+  numbers from the Arch laptop on its real compositor.
+- Report failures and missing features next to the numbers.
