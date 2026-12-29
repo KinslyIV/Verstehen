@@ -208,7 +208,6 @@ class Study(Scenarios):
             ("answer", lambda: self.answer(number)),
             ("demo", self.open_demo),
             ("tabs", self.switch_tabs),
-            ("quiet", lambda: self.work_quietly(number, quiet)),
         ):
             with self.step(f"study-{name}", number):
                 step()
