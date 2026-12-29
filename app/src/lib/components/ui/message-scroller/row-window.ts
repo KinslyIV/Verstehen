@@ -40,6 +40,7 @@ export class RowWindow {
 	#unmountObserver?: IntersectionObserver;
 	#idle = 0;
 	#sweep = 0;
+	#carry = 0;
 
 	/** Starts windowing inside `viewport`; returns a function that stops it. */
 	attach(viewport: HTMLElement): () => void {
@@ -171,16 +172,23 @@ export class RowWindow {
 	}
 
 	/** Reads every height before emptying any row, so the layout is computed once. */
-	#release(rows: Iterable<WindowedRow>, round = (height: number) => height) {
+	#release(rows: Iterable<WindowedRow>, size = (height: number) => height) {
 		const releasing = [...rows]
 			.filter((row) => row.mounted() && !this.#stays(row))
-			.map((row) => ({ row, height: round(row.element.getBoundingClientRect().height) }))
+			.map((row) => ({ row, height: row.element.getBoundingClientRect().height }))
 			.filter(({ height }) => height > 0);
 		for (const { row, height } of releasing) {
 			this.#measured.add(row.element);
-			row.unmount(height);
+			row.unmount(size(height));
 		}
 	}
+
+	/** Whole pixels, carrying the remainder so the shells still add up to the rows' height. */
+	#wholePixels = (height: number) => {
+		const whole = Math.round(height + this.#carry);
+		this.#carry += height - whole;
+		return whole;
+	};
 
 	/** A jump can land past the mounted rows before the observers report; fill the view before paint. */
 	#mountVisible() {
@@ -237,7 +245,7 @@ export class RowWindow {
 				// Whole pixels, like scroll positions: a reader above never moves by a fraction.
 				this.#release(
 					batch.filter((row) => !this.#near.has(row)),
-					Math.round
+					this.#wholePixels
 				);
 			}
 			if (done < unseen.length) this.#scheduleMeasure();
