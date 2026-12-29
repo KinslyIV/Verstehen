@@ -1,0 +1,154 @@
+{
+  "chromium": "",
+  "viewport": [
+    1280,
+    800,
+    1
+  ],
+  "idle": {
+    "root_pid": 437585,
+    "duration_ms": 12.1,
+    "pss_kib": 597004,
+    "processes": [
+      {
+        "pid": 437585,
+        "pss_kib": 283302,
+        "argv": [
+          "backend/.venv/bin/python",
+          "-m",
+          "verstehen.desktop.split"
+        ],
+        "NoNewPrivs": "0",
+        "Seccomp": "0",
+        "Seccomp_filters": "0",
+        "NSpid": "437585",
+        "user_namespace": "user:[4026531837]"
+      },
+      {
+        "pid": 437597,
+        "pss_kib": 21116,
+        "argv": [
+          "/home/immata/.t3/worktrees/Verstehen/t3-fb6b8a94-f06517efb6f0c661/backend/.venv/lib/python3.14/site-packages/PySide6/Qt/libexec/QtWebEngineProcess --type=zygote --no-zygote-sandbox --no-sandbox --application-name=Verstehen --webengine-schemes=verstehen-demo:N;qrc:lV --webengine-locales-path=/home/immata/.t3/worktrees/Verstehen/t3-fb6b8a94-f06517efb6f0c661/backend/.venv/lib/python3.14/site-packages/PySide6/Qt/translations/qtwebengine_locales --webengine-resources-path=/home/immata/.t3/worktrees/Verstehen/t3-fb6b8a94-f06517efb6f0c661/backend/.venv/lib/python3.14/site-packages/PySide6/Qt/resources --lang=en-POSIX"
+        ],
+        "NoNewPrivs": "1",
+        "Seccomp": "0",
+        "Seccomp_filters": "0",
+        "NSpid": "437597",
+        "user_namespace": "user:[4026531837]"
+      },
+      {
+        "pid": 437598,
+        "pss_kib": 16887,
+        "argv": [
+          "/home/immata/.t3/worktrees/Verstehen/t3-fb6b8a94-f06517efb6f0c661/backend/.venv/lib/python3.14/site-packages/PySide6/Qt/libexec/QtWebEngineProcess --type=zygote --no-sandbox --application-name=Verstehen --webengine-schemes=verstehen-demo:N;qrc:lV --webengine-locales-path=/home/immata/.t3/worktrees/Verstehen/t3-fb6b8a94-f06517efb6f0c661/backend/.venv/lib/python3.14/site-packages/PySide6/Qt/translations/qtwebengine_locales --webengine-resources-path=/home/immata/.t3/worktrees/Verstehen/t3-fb6b8a94-f06517efb6f0c661/backend/.venv/lib/python3.14/site-packages/PySide6/Qt/resources --lang=en-POSIX"
+        ],
+        "NoNewPrivs": "1",
+        "Seccomp": "0",
+        "Seccomp_filters": "0",
+        "NSpid": "437598",
+        "user_namespace": "user:[4026531837]"
+      },
+      {
+        "pid": 437620,
+        "pss_kib": 135483,
+        "argv": [
+          "/home/immata/.t3/worktrees/Verstehen/t3-fb6b8a94-f06517efb6f0c661/backend/.venv/bin/python",
+          "-m",
+          "verstehen.desktop.split.backend",
+          "52",
+          "50"
+        ],
+        "NoNewPrivs": "0",
+        "Seccomp": "0",
+        "Seccomp_filters": "0",
+        "NSpid": "437620",
+        "user_namespace": "user:[4026531837]"
+      },
+      {
+        "pid": 437629,
+        "pss_kib": 140216,
+        "argv": [
+          "/home/immata/.t3/worktrees/Verstehen/t3-fb6b8a94-f06517efb6f0c661/backend/.venv/lib/python3.14/site-packages/PySide6/Qt/libexec/QtWebEngineProcess --type=renderer --webengine-schemes=verstehen-demo:N;qrc:lV --webengine-locales-path=/home/immata/.t3/worktrees/Verstehen/t3-fb6b8a94-f06517efb6f0c661/backend/.venv/lib/python3.14/site-packages/PySide6/Qt/translations/qtwebengine_locales --webengine-resources-path=/home/immata/.t3/worktrees/Verstehen/t3-fb6b8a94-f06517efb6f0c661/backend/.venv/lib/python3.14/site-packages/PySide6/Qt/resources --no-sandbox --disable-back-forward-cache --disable-speech-api --touch-events=auto --js-flags=--expose-gc --disable-blink-features=EyeDropperAPI,WebOTP,DocumentPictureInPictureAPI --lang=en-POSIX --num-raster-threads=2 --enable-main-frame-before-activation --renderer-client-id=3 --time-ticks-at-unix-epoch=-1798387740150225 --launch-time-ticks=160634858470 --shared-files=v8_context_snapshot_data:100 --field-trial-handle=3,i,10974478407819078928,12195032116793079853,262144 --enable-features=NetworkServiceInProcess2,TracingServiceInProcess --disable-features=BackgroundFetch,EyeDropper,InstalledApp,WebOTP,WebPayments,WebUSB,kSanitizeOriginalUrlDuringNavigation --variations-seed-version"
+        ],
+        "NoNewPrivs": "1",
+        "Seccomp": "0",
+        "Seccomp_filters": "0",
+        "NSpid": "437629",
+        "user_namespace": "user:[4026531837]"
+      }
+    ]
+  },
+  "lesson": {
+    "root_pid": 437585,
+    "duration_ms": 13.2,
+    "pss_kib": 649885,
+    "processes": [
+      {
+        "pid": 437585,
+        "pss_kib": 294692,
+        "argv": [
+          "backend/.venv/bin/python",
+          "-m",
+          "verstehen.desktop.split"
+        ],
+        "NoNewPrivs": "0",
+        "Seccomp": "0",
+        "Seccomp_filters": "0",
+        "NSpid": "437585",
+        "user_namespace": "user:[4026531837]"
+      },
+      {
+        "pid": 437597,
+        "pss_kib": 21116,
+        "argv": [
+          "/home/immata/.t3/worktrees/Verstehen/t3-fb6b8a94-f06517efb6f0c661/backend/.venv/lib/python3.14/site-packages/PySide6/Qt/libexec/QtWebEngineProcess --type=zygote --no-zygote-sandbox --no-sandbox --application-name=Verstehen --webengine-schemes=verstehen-demo:N;qrc:lV --webengine-locales-path=/home/immata/.t3/worktrees/Verstehen/t3-fb6b8a94-f06517efb6f0c661/backend/.venv/lib/python3.14/site-packages/PySide6/Qt/translations/qtwebengine_locales --webengine-resources-path=/home/immata/.t3/worktrees/Verstehen/t3-fb6b8a94-f06517efb6f0c661/backend/.venv/lib/python3.14/site-packages/PySide6/Qt/resources --lang=en-POSIX"
+        ],
+        "NoNewPrivs": "1",
+        "Seccomp": "0",
+        "Seccomp_filters": "0",
+        "NSpid": "437597",
+        "user_namespace": "user:[4026531837]"
+      },
+      {
+        "pid": 437598,
+        "pss_kib": 16889,
+        "argv": [
+          "/home/immata/.t3/worktrees/Verstehen/t3-fb6b8a94-f06517efb6f0c661/backend/.venv/lib/python3.14/site-packages/PySide6/Qt/libexec/QtWebEngineProcess --type=zygote --no-sandbox --application-name=Verstehen --webengine-schemes=verstehen-demo:N;qrc:lV --webengine-locales-path=/home/immata/.t3/worktrees/Verstehen/t3-fb6b8a94-f06517efb6f0c661/backend/.venv/lib/python3.14/site-packages/PySide6/Qt/translations/qtwebengine_locales --webengine-resources-path=/home/immata/.t3/worktrees/Verstehen/t3-fb6b8a94-f06517efb6f0c661/backend/.venv/lib/python3.14/site-packages/PySide6/Qt/resources --lang=en-POSIX"
+        ],
+        "NoNewPrivs": "1",
+        "Seccomp": "0",
+        "Seccomp_filters": "0",
+        "NSpid": "437598",
+        "user_namespace": "user:[4026531837]"
+      },
+      {
+        "pid": 437620,
+        "pss_kib": 139019,
+        "argv": [
+          "/home/immata/.t3/worktrees/Verstehen/t3-fb6b8a94-f06517efb6f0c661/backend/.venv/bin/python",
+          "-m",
+          "verstehen.desktop.split.backend",
+          "52",
+          "50"
+        ],
+        "NoNewPrivs": "0",
+        "Seccomp": "0",
+        "Seccomp_filters": "0",
+        "NSpid": "437620",
+        "user_namespace": "user:[4026531837]"
+      },
+      {
+        "pid": 437629,
+        "pss_kib": 178169,
+        "argv": [
+          "/home/immata/.t3/worktrees/Verstehen/t3-fb6b8a94-f06517efb6f0c661/backend/.venv/lib/python3.14/site-packages/PySide6/Qt/libexec/QtWebEngineProcess --type=renderer --webengine-schemes=verstehen-demo:N;qrc:lV --webengine-locales-path=/home/immata/.t3/worktrees/Verstehen/t3-fb6b8a94-f06517efb6f0c661/backend/.venv/lib/python3.14/site-packages/PySide6/Qt/translations/qtwebengine_locales --webengine-resources-path=/home/immata/.t3/worktrees/Verstehen/t3-fb6b8a94-f06517efb6f0c661/backend/.venv/lib/python3.14/site-packages/PySide6/Qt/resources --no-sandbox --disable-back-forward-cache --disable-speech-api --touch-events=auto --js-flags=--expose-gc --disable-blink-features=EyeDropperAPI,WebOTP,DocumentPictureInPictureAPI --lang=en-POSIX --num-raster-threads=2 --enable-main-frame-before-activation --renderer-client-id=3 --time-ticks-at-unix-epoch=-1798387740150225 --launch-time-ticks=160634858470 --shared-files=v8_context_snapshot_data:100 --field-trial-handle=3,i,10974478407819078928,12195032116793079853,262144 --enable-features=NetworkServiceInProcess2,TracingServiceInProcess --disable-features=BackgroundFetch,EyeDropper,InstalledApp,WebOTP,WebPayments,WebUSB,kSanitizeOriginalUrlDuringNavigation --variations-seed-version"
+        ],
+        "NoNewPrivs": "1",
+        "Seccomp": "0",
+        "Seccomp_filters": "0",
+        "NSpid": "437629",
+        "user_namespace": "user:[4026531837]"
+      }
+    ]
+  }
+}

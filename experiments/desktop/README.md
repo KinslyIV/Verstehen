@@ -14,7 +14,7 @@ of the investigation. A rejected experiment keeps its branch; only its results f
 | `exp/desktop-bench` | What do memory, startup and responsiveness cost today, and where do they go? | nothing |
 | `exp/desktop-split-qt` | Does a separate backend process improve recovery and responsiveness, and at what memory cost? | nothing |
 | `exp/desktop-cef` | Feasibility gate for CEF Python: [findings](cef/README.md) | merged |
-| `exp/desktop-cef-shell` | What does the app cost and feel like in a CEF Python shell? | the split's shell channel |
+| `exp/desktop-cef-shell` | What does the app cost and feel like in a CEF Python shell? | merged, laptop run pending |
 | `exp/desktop-pdf-worker` | Does a short-lived PDF process give memory back? | a baseline showing PDF work retains memory |
 | `exp/desktop-retention` | Does the page retain memory it should free? | baseline heap snapshots |
 
@@ -43,9 +43,22 @@ By the user's decision the CEF trial first runs with Chromium's sandbox off, and
 decided only if CEF is worth adopting. Until then:
 
 - CEF opens only checked-in fixtures and scripted replies, never real lessons or generated demos.
-- `cef` is compared with `qt-nosandbox` (Qt with `QTWEBENGINE_DISABLE_SANDBOX=1`), so the sandbox is
-  not counted as a difference between engines. `qt` against `qt-nosandbox` shows what it costs.
+- Compare `cef` with `qt-nosandbox` and `split-qt-nosandbox` (Qt with
+  `QTWEBENGINE_DISABLE_SANDBOX=1`). The unsandboxed controls launch Python directly, as CEF does.
+  Use the same launch wrapper for the two Qt modes when measuring sandbox cost.
+- The [CEF shell trial](cef/README.md#split-backend-shell-trial) includes a Wayland-session
+  laptop check and describes the workloads shared by both engines.
 - Adopting CEF requires a working sandbox first.
+
+## What matters, in order
+
+1. Memory: idle, during a real lesson, and after closing heavy views.
+2. Responsiveness: typing, scrolling, streaming, opening a lesson, startup.
+3. Saved data stays safe, and every feature the learner uses still works.
+4. Maintenance: code size, dependencies, updates, other platforms.
+
+Unsent text surviving a crash, rare restart races and similar edge cases do not decide anything. They
+get no extra work unless they come for free.
 
 ## Rules
 

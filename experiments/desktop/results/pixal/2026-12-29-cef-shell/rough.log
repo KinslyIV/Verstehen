@@ -1,0 +1,18 @@
+1-cef PSS KiB idle=569049 lesson=620029
+cef process status: 0
+1-qt-nosandbox PSS KiB idle=603327 lesson=657780
+qt-nosandbox process status: 0
+1-split-qt-nosandbox PSS KiB idle=586403 lesson=638069
+split-qt-nosandbox process status: 0
+2-qt-nosandbox PSS KiB idle=596471 lesson=652936
+qt-nosandbox process status: 0
+2-split-qt-nosandbox PSS KiB idle=595011 lesson=649109
+split-qt-nosandbox process status: 0
+2-cef PSS KiB idle=569390 lesson=624659
+cef process status: 0
+3-split-qt-nosandbox PSS KiB idle=597004 lesson=649885
+split-qt-nosandbox process status: 0
+3-cef PSS KiB idle=569227 lesson=620622
+cef process status: 0
+3-qt-nosandbox PSS KiB idle=596051 lesson=652636
+qt-nosandbox process status: 0

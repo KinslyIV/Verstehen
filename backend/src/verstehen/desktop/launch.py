@@ -37,10 +37,13 @@ def spa_directory() -> Path:
 
 def bind_loopback_listener() -> socket.socket:
     """Bind the preferred port so the page origin stays stable, or any free port."""
+    port = int(os.environ.get("VERSTEHEN_DESKTOP_PORT", PREFERRED_PORT))
+    if not 0 <= port <= 65535:
+        raise ValueError("VERSTEHEN_DESKTOP_PORT must be between 0 and 65535")
     listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     try:
         try:
-            bind_listener(listener, "127.0.0.1", PREFERRED_PORT)
+            bind_listener(listener, "127.0.0.1", port)
         except OSError:
             bind_listener(listener, "127.0.0.1", 0)
     except OSError:
