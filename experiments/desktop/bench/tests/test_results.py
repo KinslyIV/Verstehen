@@ -5,7 +5,7 @@ from dataclasses import asdict
 
 import pytest
 
-from bench import contention, stats
+from bench import contention, ladder, stats
 from bench.compare import finished, order
 from bench.run import Options
 
@@ -99,6 +99,17 @@ def test_only_usable_runs_with_the_same_setup_are_skipped_on_resume(tmp_path) ->
     assert finished(tmp_path, "qt", options, "abc", allow_contended=True)
     path.write_text(json.dumps(run | {"failed": "the machine was suspended"}))
     assert not finished(tmp_path, "qt", options, "abc", allow_contended=True)
+
+
+def test_a_ladder_step_from_another_setup_is_not_mixed_in(tmp_path) -> None:
+    path = tmp_path / "python-0.json"
+    assert not ladder.finished(path, "abc", 10)
+    path.write_text(json.dumps({"revision": "abc", "settle": 10}))
+    assert ladder.finished(path, "abc", 10)
+    with pytest.raises(SystemExit):
+        ladder.finished(path, "other revision", 10)
+    with pytest.raises(SystemExit):
+        ladder.finished(path, "abc", 4)
 
 
 def test_pairs_alternate_order() -> None:

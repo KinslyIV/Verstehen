@@ -7,7 +7,7 @@ import time
 from pathlib import Path
 from statistics import median
 
-from bench import processes
+from bench import environment, processes
 from bench.contention import cpu_pressure
 from bench.launcher import (
     REPOSITORY,
@@ -134,22 +134,38 @@ def reduce_samples(result: dict, launched: int) -> dict:
     }
 
 
+def finished(path: Path, revision: str, settle: float) -> bool:
+    """A saved step counts when the same revision and settle time produced it."""
+    if not path.exists():
+        return False
+    saved = json.loads(path.read_text())
+    if (saved.get("revision"), saved.get("settle")) != (revision, settle):
+        raise SystemExit(
+            f"{path} was recorded with another revision or settle time; use a new directory."
+        )
+    return True
+
+
 def ladder(runs: int, settle: float, output: Path) -> bool:
     """Every step once per round, so drift spreads over all steps; finished ones are skipped."""
     output.mkdir(parents=True, exist_ok=True)
+    revision = environment.git("rev-parse", "HEAD")
+    slots = [
+        (number, step, output / f"{step}-{number}.json")
+        for number in range(runs)
+        for step in STEPS
+    ]
+    pending = [slot for slot in slots if not finished(slot[2], revision, settle)]
     write_json(
         output / "ladder.json", {"steps": list(STEPS), "runs": runs, "settle": settle}
     )
     complete = True
-    for number in range(runs):
-        for step in STEPS:
-            path = output / f"{step}-{number}.json"
-            if path.exists():
-                continue
-            print(f"ladder {number + 1}/{runs}: {step}", flush=True)
-            try:
-                write_json(path, measure(step, settle))
-            except RuntimeError as error:
-                complete = False
-                print(f"  failed: {str(error)[:600]}", flush=True)
+    for number, step, path in pending:
+        print(f"ladder {number + 1}/{runs}: {step}", flush=True)
+        try:
+            saved = {"revision": revision, "settle": settle}
+            write_json(path, measure(step, settle) | saved)
+        except RuntimeError as error:
+            complete = False
+            print(f"  failed: {str(error)[:600]}", flush=True)
     return complete

@@ -52,25 +52,30 @@ def compare(
     """False when some run kept failing or contended; finished runs are never repeated."""
     output.mkdir(parents=True, exist_ok=True)
     names = {"a": a, "b": b}
+    revision = environment.git("rev-parse", "HEAD")
+    slots = [
+        (pair, names[side], output / f"pair-{pair}-{side}")
+        for pair in range(pairs)
+        for side in order(pair)
+    ]
+    pending = [
+        slot
+        for slot in slots
+        if not finished(slot[2], slot[1], options, revision, allow_contended)
+    ]
     manifest = {**names, "pairs": pairs, "allow_contended": allow_contended}
     write_json(output / "compare.json", manifest)
-    revision = environment.git("rev-parse", "HEAD")
     complete = True
-    for pair in range(pairs):
-        for side in order(pair):
-            directory = output / f"pair-{pair}-{side}"
-            if finished(directory, names[side], options, revision, allow_contended):
-                continue
-            for attempt in range(ATTEMPTS):
-                print(
-                    f"pair {pair + 1}/{pairs}: {names[side]} (attempt {attempt + 1})",
-                    flush=True,
-                )
-                run = run_once(names[side], options, directory)
-                if usable(run, allow_contended):
-                    break
-                reason = run["failed"] or "; ".join(run["contention"]["reasons"])
-                print(f"  not counted: {reason[:300]}", flush=True)
-            else:
-                complete = False
+    for pair, name, directory in pending:
+        for attempt in range(ATTEMPTS):
+            print(
+                f"pair {pair + 1}/{pairs}: {name} (attempt {attempt + 1})", flush=True
+            )
+            run = run_once(name, options, directory)
+            if usable(run, allow_contended):
+                break
+            reason = run["failed"] or "; ".join(run["contention"]["reasons"])
+            print(f"  not counted: {reason[:300]}", flush=True)
+        else:
+            complete = False
     return complete
