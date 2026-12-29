@@ -246,7 +246,6 @@ class Study(Scenarios):
         self.page.evaluate("getSelection().removeAllRanges()")
         self.scroll_pdf_steps(SCROLL_STEPS, 1)
         self.scroll_pdf_steps(SCROLL_STEPS // 2, -1)
-        self.select_pdf_text()
 
     def turn_ended(self) -> None:
         self.page.wait_for(f"!{STREAMING}", "the turn ended", 180)
