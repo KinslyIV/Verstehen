@@ -7,7 +7,14 @@ from pathlib import Path
 from threading import Lock
 from typing import Any, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, JsonValue, RootModel, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    JsonValue,
+    RootModel,
+    model_validator,
+)
 from pydantic_ai import RunContext
 from pydantic_ai.messages import (
     ModelMessage,
@@ -52,6 +59,7 @@ class ScriptReply(BaseModel):
     thinking_signature: str | None = None
     error: str | None = None
     delay_ms: int = 0
+    chunks: int = Field(default=3, ge=1)
     stop_reason: Literal["length"] | None = None
     tool_calls: list[ScriptToolCall] | None = None
     usage: EntryUsage | None = None
@@ -165,7 +173,7 @@ def fake_model(script_path: Path) -> FunctionModel:
                     )
                 }
         if reply.text is not None:
-            size = max(1, len(reply.text) // 3)
+            size = max(1, len(reply.text) // reply.chunks)
             for start in range(0, len(reply.text), size):
                 await asyncio.sleep(reply.delay_ms / 1000)
                 yield reply.text[start : start + size]
