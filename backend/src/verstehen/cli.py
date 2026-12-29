@@ -13,6 +13,7 @@ import uvicorn
 from verstehen.arguments import parse_arguments
 from verstehen.config import Settings, load_settings, resolve_data_dir
 from verstehen.jobs.workers.headless import DemoRunner
+from verstehen.listener import bind_listener
 from verstehen.store.database import DATABASE_FILE, open_database
 from verstehen.store.devices import DevicesStore
 from verstehen.store.migrate import migrate
@@ -86,12 +87,6 @@ class SidecarServer(VerstehenServer):
 
 
 GRACEFUL_SHUTDOWN_SECONDS = 5
-
-
-def bind_listener(listener: socket.socket, host: str, port: int) -> None:
-    """Bind so a restart is not blocked by TIME_WAIT sockets left on the port."""
-    listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-    listener.bind((host, port))
 
 
 def uvicorn_config(

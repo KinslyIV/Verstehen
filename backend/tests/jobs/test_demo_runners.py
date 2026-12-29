@@ -90,10 +90,9 @@ def summarize(result: dict) -> dict:
     )
 
 
-@pytest.fixture(scope="module")
-def desktop_results(server: str) -> dict[str, dict]:
+def probe_desktop(server: str, *arguments: str) -> dict[str, dict]:
     done = subprocess.run(
-        [sys.executable, str(PROBE)],
+        [sys.executable, str(PROBE), *arguments],
         input=json.dumps(
             [
                 {
@@ -112,6 +111,16 @@ def desktop_results(server: str) -> dict[str, dict]:
     )
     assert done.returncode == 0, done.stderr
     return json.loads(done.stdout.splitlines()[-1])
+
+
+@pytest.fixture(scope="module")
+def desktop_results(server: str) -> dict[str, dict]:
+    return probe_desktop(server)
+
+
+@pytest.fixture(scope="module")
+def channel_results(server: str) -> dict[str, dict]:
+    return probe_desktop(server, "--channel")
 
 
 @pytest.mark.slow
@@ -133,6 +142,16 @@ def test_desktop_runner_gives_the_fixture_result(
     fixture: dict, desktop_results: dict[str, dict], server: str
 ):
     assert summarize(desktop_results[fixture["name"]]) == expected(
+        fixture, DESKTOP_REASON, server
+    )
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("fixture", FIXTURES, ids=IDS)
+def test_the_split_channel_gives_the_fixture_result(
+    fixture: dict, channel_results: dict[str, dict], server: str
+):
+    assert summarize(channel_results[fixture["name"]]) == expected(
         fixture, DESKTOP_REASON, server
     )
 

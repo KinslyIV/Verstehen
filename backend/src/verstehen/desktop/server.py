@@ -1,53 +1,25 @@
 import asyncio
 import logging
-import os
 import secrets
 import socket
 import threading
 import time
 from collections.abc import Callable
-from pathlib import Path
 
 import httpx2
 import uvicorn
 
-from verstehen.cli import (
-    VerstehenServer,
-    bind_listener,
-    configure_logging,
-    uvicorn_config,
-)
+from verstehen.cli import VerstehenServer, configure_logging, uvicorn_config
 from verstehen.config import TOKEN_COOKIE, Settings, load_settings
+from verstehen.desktop.launch import (
+    START_TIMEOUT_SECONDS,
+    STOP_TIMEOUT_SECONDS,
+    ServerStartupError,
+    bind_loopback_listener,
+    spa_directory,
+)
 from verstehen.jobs.workers.headless import DemoRunner
 from verstehen.terminal.folder_picker import FilePicker, FolderPicker, NotePicker
-
-PREFERRED_PORT = 28420
-START_TIMEOUT_SECONDS = 30
-STOP_TIMEOUT_SECONDS = 10
-REPOSITORY_SPA_DIR = Path(__file__).resolve().parents[4] / "app" / "build"
-
-
-class ServerStartupError(Exception):
-    """The API server did not become healthy; the message says why."""
-
-
-def spa_directory() -> Path:
-    """The built app: VERSTEHEN_SPA_DIR, else the repository's app/build."""
-    return Path(os.environ.get("VERSTEHEN_SPA_DIR", REPOSITORY_SPA_DIR))
-
-
-def bind_loopback_listener() -> socket.socket:
-    """Bind the preferred port so the page origin stays stable, or any free port."""
-    listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    try:
-        try:
-            bind_listener(listener, "127.0.0.1", PREFERRED_PORT)
-        except OSError:
-            bind_listener(listener, "127.0.0.1", 0)
-    except OSError:
-        listener.close()
-        raise
-    return listener
 
 
 class DesktopServer:
