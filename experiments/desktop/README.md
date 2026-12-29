@@ -15,7 +15,7 @@ of the investigation. A rejected experiment keeps its branch; only its results f
 | `exp/desktop-split-qt` | Does a separate backend process improve recovery and responsiveness, and at what memory cost? | nothing |
 | `exp/desktop-cef` | Feasibility gate for CEF Python: [findings](cef/README.md) | merged |
 | `exp/desktop-cef-shell` | What does the app cost and feel like in a CEF Python shell? | merged, laptop run pending |
-| `exp/desktop-pdf-worker` | Does a short-lived PDF process give memory back? | a baseline showing PDF work retains memory |
+| `exp/desktop-pdf-worker` | Does a short-lived PDF process stop PDF jobs freezing the window, and give memory back? | merged harness: jobs freeze single-process Qt for 1.5-2 s (Pixal), because MuPDF holds Python's global lock |
 | `exp/desktop-retention` | Does the page retain memory it should free? | baseline heap snapshots |
 
 Not tested for now, by the user's decision: Wails, Electron, system Chromium. PyGObject, pywebview
