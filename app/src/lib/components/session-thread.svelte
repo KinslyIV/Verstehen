@@ -153,9 +153,7 @@
 	const FIRST_ROWS = 12;
 	const BATCH_ROWS = 6;
 	let revealed = $state(FIRST_ROWS);
-	/** Effects follow this: every streamed update replaces `entries` without changing its length. */
-	const rowCount = $derived(controller.entries.length);
-	const deferredRows = $derived(Math.max(0, rowCount - revealed));
+	const deferredRows = $derived(Math.max(0, controller.entries.length - revealed));
 	let viewport = $state<HTMLDivElement | null>(null);
 	let lesson = $state<HTMLElement | null>(null);
 	let dockBlock = $state<HTMLDivElement | null>(null);
@@ -219,7 +217,7 @@
 
 	/** Opening a lesson renders its newest rows' content at once, then older rows' a batch per painted frame. */
 	$effect(() => {
-		const total = rowCount;
+		const total = controller.entries.length;
 		if (revealed === Infinity || total === 0) return;
 		let timer: ReturnType<typeof setTimeout> | undefined;
 		const frame = requestAnimationFrame(
@@ -237,7 +235,7 @@
 	/** Once every row has content, rows are measured in idle time so the scrollbar knows real heights. */
 	$effect(() => {
 		if (revealed !== Infinity || !viewport) return;
-		void rowCount;
+		void controller.entries.length;
 		return Scroller.measureRows(viewport);
 	});
 
@@ -505,8 +503,10 @@
 							{@const card = cards.get(entry.entry_id!)}
 							{@const block = planSnapshot(entry)}
 							{@const graphContext = graphContextOf(entry)}
-							{@const response = results.get(entry.entry_id!)}
-							<DeferredRow deferred={index < deferredRows} eager={index >= rowCount - FIRST_ROWS}>
+							<DeferredRow
+								deferred={index < deferredRows}
+								eager={index >= controller.entries.length - FIRST_ROWS}
+							>
 								{#if dividers.cutBefore && entry.entry_id === dividers.cutBefore.entryId}<Scroller.Item>
 										<div
 											role="separator"
@@ -547,7 +547,7 @@
 										.filter((text) => text.trim().length > 0)
 										.join('\n\n')}
 									{@const streaming = entry.entry_id === controller.streamingEntryId}
-									{@const prose = responseProse(entry, response, streaming)}
+									{@const prose = responseProse(entry, results.get(entry.entry_id!), streaming)}
 									{@const malformed = controller.busy
 										? []
 										: controller.questionCalls.filter(
