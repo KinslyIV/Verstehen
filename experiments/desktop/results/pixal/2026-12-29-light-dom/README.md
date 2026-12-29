@@ -30,6 +30,20 @@ The desktop CSP blocked `wasm-eval` and Shiki fell back to plain lines for all 3
 
 - **Message chrome.** Using native Copy and Revert buttons with the same button classes removed 1,510 anchors (72,063 to 70,553 live nodes). First visible lesson text took 1,014 versus 1,031 ms and peak lesson PSS was 777 versus 804 MiB. Dropped for lack of a clear memory or latency gain.
 
+## Paired result
+
+Three alternating pairs without the tree walk, whole-run peak in MiB. Pair 2's baseline ran while
+other work used the machine, so it does not count as a clean pair.
+
+| Pair | First lesson text, before / after | Full mount, before / after | Peak, before / after |
+| --- | ---: | ---: | ---: |
+| 1 | 1,298 / 1,088 ms | 5,887 / 5,149 ms | 791 / 781 |
+| 2 (contended) | 1,165 / 1,135 ms | 5,298 / 5,068 ms | 834 / 792 |
+| 3 | 1,136 / 1,460 ms | 5,168 / 5,331 ms | 817 / 791 |
+
+The page has 15% fewer nodes and the peak was lower each time, by 10 to 42 MiB. The faster opening
+of the first run did not repeat, so no speed gain is shown. The laptop decides whether to keep it.
+
 ## Learner behavior
 
 The before and after Playwright runs passed `lesson-quotes`, `markdown-composer`,
