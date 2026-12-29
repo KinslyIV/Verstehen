@@ -1,6 +1,7 @@
 from pathlib import Path
 
 from verstehen.jobs.workers.common import run_cpu
+from verstehen.pdf.client import pdf_worker
 from verstehen.teaching.files.access import SourceAccess
 from verstehen.teaching.pdf_figure import (
     PdfFigureImage,
@@ -29,7 +30,7 @@ class PdfFigureSource:
         cls, path: str, page: int, access: SourceAccess
     ) -> "PdfFigureSource":
         absolute, data = await run_cpu(read_figure_pdf, path, access)
-        page_image = await run_cpu(render_figure, data, absolute, page, None)
+        page_image = await pdf_worker.run(render_figure, data, absolute, page, None)
         return cls(absolute, page, data, page_image)
 
     async def crop(
@@ -38,7 +39,9 @@ class PdfFigureSource:
         region = crop_fraction(
             x, y, width, height, self.page_image.width, self.page_image.height
         )
-        image = await run_cpu(render_figure, self.data, self.path, self.page, region)
+        image = await pdf_worker.run(
+            render_figure, self.data, self.path, self.page, region
+        )
         self.made[image.sha256] = image
         return image
 

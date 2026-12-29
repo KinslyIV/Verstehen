@@ -58,6 +58,30 @@ assert not loaded, f"Heavy modules loaded at startup: {{loaded}}"
     _run_python(code, tmp_path)
 
 
+def test_pdf_success_and_native_errors_do_not_import_mupdf_in_the_app(tmp_path: Path):
+    code = """
+import os
+import sys
+from pathlib import Path
+
+from verstehen.jobs.workers.pdf_ops import probe_pdf
+from verstehen.self_check import check_pymupdf
+
+assert check_pymupdf() == "one-page PDF created, opened, and rendered"
+malformed = Path(os.environ["VERSTEHEN_DATA_DIR"]) / "malformed.pdf"
+malformed.write_bytes(b"%PDF-1.6 broken")
+try:
+    probe_pdf(malformed)
+except RuntimeError as error:
+    assert "Failed to open stream" in str(error), error
+else:
+    raise AssertionError("Malformed PDF was accepted")
+
+assert "pymupdf" not in sys.modules
+"""
+    _run_python(code, tmp_path)
+
+
 def test_claude_code_adapter_defers_sdk_until_a_model_is_built(tmp_path: Path):
     code = """
 import sys

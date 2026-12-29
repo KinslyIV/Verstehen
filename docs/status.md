@@ -1,5 +1,8 @@
 # Status
 
+PDF jobs, figure rendering, and notes conversion run PyMuPDF in a shared child process that
+exits after five idle seconds. See [jobs](architecture/jobs.md).
+
 LearnHarness transfer: desktop Settings now previews import/export against LearnHarness 0.9.3,
 with additive matching, stable copies, explicit export-only Overwrite, backups and stale-preview
 checks. Review corrections now preserve copy lineage, avoid retired ids, scope overwrite to its

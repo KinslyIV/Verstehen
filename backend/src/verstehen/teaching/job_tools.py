@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field, JsonValue
 from pydantic_ai import RunContext, Tool
 from pydantic_ai.exceptions import ToolFailed
 
+from verstehen.pdf.client import pdf_worker
 from verstehen.store.jobs import JobKind, JobsStore
 from verstehen.store.session_files import SessionFilesStore
 from verstehen.store.settings import SettingsStore, ToolSettings
@@ -177,7 +178,7 @@ def job_tools(
                     check_learner_image(image, access)
                     image = access.portable(image)
                 if pdf:
-                    await asyncio.to_thread(check_pdf_page, pdf.path, pdf.page, access)
+                    await pdf_worker.run(check_pdf_page, pdf.path, pdf.page, access)
                     pdf = pdf.model_copy(update={"path": access.portable(pdf.path)})
             except (OSError, ValueError) as error:
                 raise ToolFailed(str(error)) from error
