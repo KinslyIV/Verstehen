@@ -17,8 +17,8 @@ of the investigation. A rejected experiment keeps its branch; only its results f
 | `exp/desktop-cef-shell` | What does the app cost and feel like in a CEF Python shell? | merged, laptop run pending |
 | `exp/desktop-pdf-worker` | Does a short-lived PDF process stop PDF jobs freezing the window, and give memory back? | yes: worst freezes 1.5 s → 17 ms on the laptop. Merged into `dev` as PR #199 on 29 December, after all its checks passed |
 | `exp/app-light-dom` | Does lighter lesson markup save memory or time? | Pixal: 15% fewer nodes, peak 10-42 MiB lower, no proven speed gain; laptop run pending |
-| `exp/app-streaming` | Why does streaming in a long lesson stutter and grow memory? | done on Pixal: a scrollbar colour restyled every row and refetches re-rendered them; fixed on `fix/smoother-lessons`, laptop pairs pending. The memory peak is V8's heap growth policy |
-| `exp/session-window` | Does keeping only nearby messages in the page cut a long lesson's memory while scrolling stays smooth? | requested by the user; laptop: opening a long lesson adds ~220 MB to the renderer, streaming in it ~330 MB more |
+| `exp/app-streaming` | Why does streaming in a long lesson stutter and grow memory? | done, shipped as PR #200 (`fix/smoother-lessons`): a scrollbar colour restyled every row and could stop the lesson following a reply. Laptop: long tasks 1021 → 406 ms, first text 837 → 473 ms. The memory peak is mostly uncollected garbage |
+| `exp/session-window` | Does keeping only nearby messages in the page cut a long lesson's memory while scrolling stays smooth? | done, not shipped: 120 MB less with a long lesson open, but late frames in a fast scroll go from 0.4% to 31%, because a screen of rows takes ~50 ms to build. [Results](results/laptop/2026-12-29-session-window/README.md) |
 | `exp/desktop-retention` | Does the page retain memory it should free? | baseline heap snapshots |
 
 The user chose the separate PDF process on 2026-12-29: it ships as its own PR to `dev` once measured
