@@ -1,5 +1,6 @@
 import ctypes
 import json
+import logging
 import os
 import shlex
 import signal
@@ -48,12 +49,15 @@ from verstehen.desktop.folder_picker import (
 )
 from verstehen.desktop.launch import AppServer, ServerStartupError
 from verstehen.desktop.links import navigation_for
-from verstehen.desktop.pages import failure_page
+from verstehen.desktop.pages import failure_page, stopped_page
 
 WINDOW_SIZE = (1280, 800)
 # One wheel notch scrolls 120 px, as in Chromium; Qt's default of 3 lines gives 60 px.
 WHEEL_SCROLL_LINES = 6
+# How long a closing window waits for any answer from the page; each answer restarts it.
+NOTES_SILENCE_SECONDS = 15.0
 REPOSITORY_ICONS_DIR = Path(__file__).resolve().parents[4] / "packaging" / "icons"
+logger = logging.getLogger(__name__)
 
 
 def window_icon() -> QIcon:
@@ -138,6 +142,10 @@ class ShellView(QWebEngineView):
         self._shell = shell
         self._checking_notes = False
         self._notes_saved = False
+        self._silence = QTimer(self)
+        self._silence.setSingleShot(True)
+        self._silence.setTimerType(Qt.TimerType.PreciseTimer)
+        self._silence.timeout.connect(self._give_up_on_notes)
         self.starting_overlay: QLabel | None = None
         self.stopped_overlay: QWidget | None = None
         self.show_starting_overlay()
@@ -166,11 +174,9 @@ class ShellView(QWebEngineView):
             self.starting_overlay = None
 
     def closeEvent(self, event: QCloseEvent) -> None:
-        if (
-            not self._notes_saved
-            and self._shell.page.origin
-            and self._shell.page_can_save_notes()
-        ):
+        page = self._shell.page
+        # A dead renderer has no process id and never answers.
+        if not self._notes_saved and page.origin and page.renderProcessPid():
             event.ignore()
             if not self._checking_notes:
                 self._checking_notes = True
@@ -182,22 +188,36 @@ class ShellView(QWebEngineView):
     def stop_waiting_for_notes(self) -> None:
         """Finish a close that waits on a page which can no longer answer."""
         if self._checking_notes:
-            self._checking_notes = False
-            self.close()
+            self._give_up_on_notes()
+
+    def _give_up_on_notes(self) -> None:
+        logger.warning("Closing without an answer from the page about unsaved notes")
+        self._finish_close()
+
+    def _finish_close(self) -> None:
+        self._silence.stop()
+        self._checking_notes = False
+        self._notes_saved = True
+        self.close()
 
     def _check_notes(self) -> None:
+        if self._notes_saved:
+            return
+        self._silence.start(int(NOTES_SILENCE_SECONDS * 1000))
         self.page().runJavaScript(
             "window.saveNotesForClose?.() ?? 'ready'", self._notes_status
         )
 
     def _notes_status(self, status: object) -> None:
+        if self._notes_saved:
+            return
+        self._silence.stop()
         if status == "saving":
             QTimer.singleShot(50, self._check_notes)
-            return
-        self._checking_notes = False
-        if status == "ready":
-            self._notes_saved = True
-            self.close()
+        elif status == "ready":
+            self._finish_close()
+        else:
+            self._checking_notes = False
 
 
 class DevToolsView(QWebEngineView):
@@ -239,6 +259,7 @@ class DesktopShell(QObject):
         self.page = ShellPage(self.profile, self)
         self.page.setBackgroundColor(QColor("#09090b"))
         self.page.loadFinished.connect(self.view.hide_starting_overlay)
+        self.page.renderProcessTerminated.connect(self._renderer_ended)
         self.view.setPage(self.page)
         self.view.setWindowTitle("Verstehen")
         self.view.setWindowIcon(window_icon())
@@ -262,9 +283,6 @@ class DesktopShell(QObject):
             file_picker=self.file_picker,
             note_picker=self.note_picker,
         )
-
-    def page_can_save_notes(self) -> bool:
-        return True
 
     def show(self) -> None:
         self.view.show()
@@ -313,6 +331,24 @@ class DesktopShell(QObject):
         self.view.hide_starting_overlay()
         log_path = self._data_dir / "logs" / "verstehen.log"
         self.page.show_html(failure_page(reason, log_path))
+
+    @Slot()
+    def _renderer_ended(self) -> None:
+        if self._closing:
+            return
+        logger.error("The page's renderer process ended")
+        self.view.stop_waiting_for_notes()
+        # Qt cannot load a new page from inside this signal.
+        QTimer.singleShot(0, self._show_stopped)
+
+    def _show_stopped(self) -> None:
+        if self._closing or not self.page.origin:
+            return
+        url = self.page.url().toString()
+        if not url.startswith(f"{self.page.origin}/"):
+            url = f"{self.page.origin}/"
+        self.view.hide_starting_overlay()
+        self.page.show_html(stopped_page(url))
 
     @Slot()
     def _server_exited(self) -> None:
@@ -376,7 +412,7 @@ class DesktopShell(QObject):
 
 
 def quit_on_signals(app: QApplication) -> None:
-    """Close the app on SIGINT or SIGTERM; the timer polls the flag once the event loop runs."""
+    """Close the app on each SIGINT or SIGTERM; the timer polls once the event loop runs."""
     quitting = False
 
     def request_quit(*_: object) -> None:
@@ -384,8 +420,9 @@ def quit_on_signals(app: QApplication) -> None:
         quitting = True
 
     def check_quit() -> None:
+        nonlocal quitting
         if quitting:
-            heartbeat.stop()
+            quitting = False
             app.quit()
 
     for name in (signal.SIGINT, signal.SIGTERM):

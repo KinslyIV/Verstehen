@@ -21,13 +21,15 @@ from verstehen.jobs.workers.admission import AdmittedModel, WorkerAdmission
 from verstehen.jobs.workers.common import RequestUsage, add_usage, run_cpu
 from verstehen.jobs.workers.demo import run_demo_builder
 from verstehen.jobs.workers.headless import NO_BROWSER, DemoRunnerProvider
-from verstehen.jobs.workers.pdf import probe_pdf, run_pdf_reader
+from verstehen.jobs.workers.pdf import run_pdf_reader
 from verstehen.jobs.workers.pdf_figure import PdfFigureSource
+from verstehen.jobs.workers.pdf_ops import probe_pdf
 from verstehen.jobs.workers.research import run_researcher
 from verstehen.jobs.workers.search import choose_search
 from verstehen.jobs.workers.source_search import find_job_sources
 from verstehen.jobs.workers.visual import run_visual_maker
 from verstehen.memory import reclaim_pdf_memory
+from verstehen.pdf.client import pdf_worker
 from verstehen.providers.credentials import CredentialsStore
 from verstehen.providers.policy import ProviderPolicy
 from verstehen.providers.resolve import (
@@ -380,11 +382,11 @@ class JobRunner:
         try:
             access = await self.source_access(job, source)
             if job.kind == "pdf":
-                await run_cpu(probe_pdf, access.resolve(path))
+                await pdf_worker.run(probe_pdf, access.resolve(path))
             else:
                 visual = VisualInput.model_validate(job.input)
                 if visual.pdf:
-                    await run_cpu(check_pdf_page, path, visual.pdf.page, access)
+                    await pdf_worker.run(check_pdf_page, path, visual.pdf.page, access)
                 else:
                     await run_cpu(check_learner_image, path, access)
         except (OSError, ValueError, RuntimeError) as error:

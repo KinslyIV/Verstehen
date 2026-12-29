@@ -21,7 +21,7 @@ the fake model, the verify flows, the console entry, the desktop entry and self-
 | `app/eslint.config.*`, Prettier, Vitest | frontend lint with boundaries, format, unit and browser-mode component tests |
 | `backend/src/verstehen/arguments.py`, `cli.py`, `config.py` | the command line (`parse_arguments`, parsed once; the mode comes from `--server` or `VERSTEHEN_SERVER=1`), the console entry `verstehen.cli:main`, the browser-only and `--server` backend (`serve`, logging, `uvicorn_config`), the `mint-token` and `desktop` subcommands, and environment settings |
 | `backend/src/verstehen/desktop/` | the Qt shell (`shell.py`, `server.py`, `demo_runner.py`, `links.py`, `pages.py`) and `__main__.py` (`python -m verstehen.desktop`, which runs `verstehen.cli:main` with `desktop` appended); [frontend shell](frontend-shell.md), [jobs](jobs.md) |
-| `backend/src/verstehen/self_check.py` | `verstehen --self-check`: resvg, PyMuPDF, Pillow, `regex`, the prompts, an offline demo page (`qt-demo` in the desktop bundle, `playwright` and `headless` in the server bundle, chosen by whether PySide6 imports), the Claude CLI, and the MCP stack with core MCP Servers plugin activation in the desktop bundle |
+| `backend/src/verstehen/self_check.py` | `verstehen --self-check`: resvg, PDF child startup and rendering, Pillow, `regex`, the prompts, an offline demo page (`qt-demo` in the desktop bundle, `playwright` and `headless` in the server bundle, chosen by whether PySide6 imports), the Claude CLI, and the MCP stack with core MCP Servers plugin activation in the desktop bundle |
 | `backend/src/verstehen/providers/fake.py`, `app/verify/scripts/*.json` | the scripted fake model and its reply scripts |
 | `app/verify/<area>/*.flow.ts`, `fixtures.ts`, helpers | fake-model Playwright flows grouped by the 9 architecture areas; `playwright.config.ts` |
 | `app/verify-live/`, `playwright.live.config.ts` | the one real-model flow (Claude Code Haiku) |
@@ -54,6 +54,7 @@ the fake model, the verify flows, the console entry, the desktop entry and self-
   `ThreadPoolExecutor` still starts once Qt has loaded. No pytest process imports PySide6: Qt tests run a probe
   script in a subprocess (`backend/tests/shell/desktop_probe.py`,
   `backend/tests/jobs/desktop_demo_probe.py`), with `QT_QPA_PLATFORM=offscreen`.
+  `backend/tests/shell/renderer_probe.py` kills or hangs the real renderer and closes the window.
 - **Two extras.** `desktop` is `PySide6-Essentials` and `PySide6-WebEngine`; `server` is
   Playwright. The dev environment has both (`verstehen[desktop,server]`), so tests cover both
   runners; the desktop bundle has no Playwright (`excludes` in `verstehen.spec`), and the server

@@ -1,7 +1,5 @@
-"""Usage: python3 -I observe.py OUTPUT.csv. Passively record the installed app's process tree.
-
-Reads only /proc, every 60 s, for at most 10 hours. Writes numbers, a process class and the
-executable's base name: never arguments, environment, paths, ids or app data.
+"""Usage: python3 -I observe.py OUTPUT.csv. Samples the installed app's processes from /proc for 10 h.
+Writes numbers, a process class and the executable's name: never arguments, paths, ids or app data.
 """
 
 import csv

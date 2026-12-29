@@ -5,6 +5,16 @@ export interface FormattedMessageTime {
 	full: string;
 }
 
+const formatters = new Map<string, Intl.DateTimeFormat>();
+
+/** A shared formatter per option set: building one costs far more than formatting with it. */
+function formatter(options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
+	const key = JSON.stringify(options);
+	let known = formatters.get(key);
+	if (!known) formatters.set(key, (known = new Intl.DateTimeFormat(undefined, options)));
+	return known;
+}
+
 /** Formats an ISO timestamp for message footers: time today, month/day + time this year, else with year. */
 export function formatMessageTime(
 	iso: string | undefined,
@@ -16,16 +26,13 @@ export function formatMessageTime(
 	const sameYear = date.getFullYear() === now.getFullYear();
 	const sameDay =
 		sameYear && date.getMonth() === now.getMonth() && date.getDate() === now.getDate();
-	const short = new Intl.DateTimeFormat(undefined, {
+	const short = formatter({
 		...(sameDay ? {} : { month: 'short', day: 'numeric' }),
 		...(sameYear ? {} : { year: 'numeric' }),
 		hour: '2-digit',
 		minute: '2-digit'
 	}).format(date);
-	const full = new Intl.DateTimeFormat(undefined, {
-		dateStyle: 'medium',
-		timeStyle: 'medium'
-	}).format(date);
+	const full = formatter({ dateStyle: 'medium', timeStyle: 'medium' }).format(date);
 	return { short, full };
 }
 

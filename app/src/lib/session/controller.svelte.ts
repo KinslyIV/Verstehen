@@ -100,6 +100,15 @@ const dockOwnersOf = (entries: Entry[]): string[] =>
 		(owner) => owner !== undefined
 	);
 
+/** `next`, reusing the known object of each unchanged entry so its row is not derived again. */
+function keepUnchanged(next: Entry[], known: Entry[]): Entry[] {
+	const byId = new Map(known.map((entry) => [entry.entry_id, entry]));
+	return next.map((entry) => {
+		const old = byId.get(entry.entry_id);
+		return old && JSON.stringify(old) === JSON.stringify(entry) ? old : entry;
+	});
+}
+
 /** Own one mounted session thread's reactive state, send/attach recovery, and saved/live entry merge.
  * Disposal cancels this controller's reads and streams; the backend owns the running turn.
  */
@@ -354,17 +363,19 @@ export class SessionController {
 				: undefined;
 		const typedSince = restoring && this.workSince(restoring.confirmed);
 		const sideTypedSince = restoring && this.sideWorkSince(restoring.confirmedSide);
-		this.record =
-			record.kind === 'code' && this.record
-				? { ...record, coverage: this.record.coverage }
-				: record;
+		const entries = keepUnchanged(record.entries, [...this.saved, ...this.live]);
+		this.record = {
+			...record,
+			entries,
+			...(record.kind === 'code' && this.record && { coverage: this.record.coverage })
+		};
 		lessonFocus.refresh();
 		this.runAcceptsImages = record.turn_in_flight
 			? (record.running_accepts_images ?? this.runAcceptsImages)
 			: null;
 		if (!this.files && clientMode() !== 'remote') this.files = new SessionFilesController(this.id);
 		if (!this.notes && clientMode() !== 'remote') this.notes = new SessionNotesController(this.id);
-		this.saved = record.entries;
+		this.saved = entries;
 		if (firstLoad) this.side.leaveDeleted(ids, this.side.openSegment);
 		if (rewound) {
 			this.turnStream?.abort();

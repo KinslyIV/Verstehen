@@ -3,6 +3,7 @@ Saves numbers only: no transcripts, logs, screenshots or command lines that coul
 """
 
 import asyncio
+import base64
 import http.client
 import json
 import re
@@ -107,6 +108,11 @@ def choose_model(catalog: dict, kind: str, wanted: str) -> tuple[dict | None, st
         "model": model["id"],
         "thinking_level": level,
     }, ""
+
+
+def save_screenshot(page: Page, path: Path) -> None:
+    shot = page.cdp.call("Page.captureScreenshot", {"format": "png"})
+    path.write_bytes(base64.b64decode(shot["data"]))
 
 
 class LiveLesson:
@@ -307,7 +313,9 @@ def usage_by_role(data_dir: Path, session_id: str) -> dict[str, dict]:
     return roles
 
 
-def run_live(provider: str, variant_name: str, output: Path, pdf: Path = PDF) -> dict:
+def run_live(
+    provider: str, variant_name: str, output: Path, pdf: Path = PDF, keep: bool = False
+) -> dict:
     """One pass, no retries: a step that does not happen is recorded and the next one runs."""
     output.mkdir(parents=True, exist_ok=True)
     workspace = Path(tempfile.mkdtemp(prefix="verstehen-live-"))
@@ -363,6 +371,10 @@ def run_live(provider: str, variant_name: str, output: Path, pdf: Path = PDF) ->
             entry["error"] = redact(str(error))
             if app_says := turn_error():
                 entry["error"] += f" (app: {app_says})"
+            if keep and page:
+                save_screenshot(
+                    page, workspace / f"failed-{name.replace(' ', '-')}.png"
+                )
         entry["end"] = now()
         result["steps"].append(entry)
         print(f"  {name}: {entry['error'] or 'ok'}", flush=True)
@@ -430,7 +442,10 @@ def run_live(provider: str, variant_name: str, output: Path, pdf: Path = PDF) ->
         }
         added = log.read_bytes()[log_start:] if log.exists() else b""
         result["log_errors"] = added.count(b" ERROR ")
-        shutil.rmtree(workspace, ignore_errors=True)
+        if keep:
+            print(f"kept: {workspace} and {data_dir}", flush=True)
+        else:
+            shutil.rmtree(workspace, ignore_errors=True)
     app_set = stats.app_pids(result)
     for entry in result["steps"]:
         wall = entry["end"] - entry["start"]

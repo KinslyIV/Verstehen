@@ -26,3 +26,38 @@ tests lower values.
 **Rejected by the audit:** trimming the renderer from outside (sandboxed, no hook), DevTools memory
 pressure (needs a debugging port), discarding the page (loses live terminals), a separate GPU process,
 and more frequent backend trims (measured: frees nothing).
+
+## Long lessons: advice before building (29 December 2026)
+
+Neon's read-only advice for `exp/session-window`, with what was checked against the laptop run
+`results/laptop/2026-12-29-knobs/screen/qt/run.json`.
+
+| Advice | Status |
+|---|---|
+| The 133 ms scroll hitch is our own idle cleanup: a synchronous full GC 5 s after opening | Supported by the run: the longest frame falls where the renderer drops from 373 to 263 MB. Fix assigned |
+| The +330 MB while streaming comes from rebuilding `entries` on each update, so every settled row recomputes | The rebuild is in the code; but cutting allocation by 22% left the peak unchanged. A forced GC mid-reply frees 138 of 496 MB, so much of the spike is garbage V8 has not collected yet |
+| Window the rows' inner content, about -140 to -190 MB when a lesson opens | Supported: opening is mostly live DOM and component state, only ~17 MB garbage (Pixal). `exp/session-window` builds it |
+| Do not paginate the session request: about 1 MB, and the page's summaries need the full history | Confirmed: 190 KB, parsed in 1 ms. No pagination |
+
+## Separate PDF process: performance review (29 December 2026)
+
+Neon's verdict on PR #199: good to ship.
+
+| Suggestion | Decision |
+|---|---|
+| The packaged PDF process loads app modules it never uses | Fixed. Measured from source on Pixal: those imports cost about 14 MB and 0.65 s |
+| Hand the child an open file instead of the bytes: a 200 MB textbook is copied on every call | Later, if large PDFs matter in real use |
+| Longer idle time than 5 s, so the model's thinking does not restart it | Later: a restart costs about 0.15 s |
+| Trim the child's caches between calls, keep documents open, return pages one at a time | Not now: small gain |
+
+## Smoother lessons: performance review (29 December 2026)
+
+Neon's verdict on `fix/smoother-lessons`: good to ship, no regression expected in realistic use.
+
+| Suggestion | Decision |
+|---|---|
+| Keep 1 parsed tree of a growing reply instead of 32; the old ones may outlive the quick collections | Being measured on `exp/app-streaming-2` |
+| Text-only updates re-run whole-lesson summaries 40 times a second | Profile first on `exp/app-streaming-2`; build only if the cost is real |
+| An asynchronous full `gc()` at turn end instead of the blocking one | Later, if the blocking one is still felt after the 5 s idle wait |
+| Smaller young-generation limits | Rejected: they push more garbage into old space. A larger limit costs baseline memory |
+| The idle cleanup is not cancelled when a new turn starts | Accepted: it could already fire mid-turn before this change |

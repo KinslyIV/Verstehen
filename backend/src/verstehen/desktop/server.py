@@ -49,7 +49,7 @@ class DesktopServer:
         self._failure: str | None = None
 
     def start(self) -> None:
-        """Bind a listener, configure logging, and start serving on a thread."""
+        """Open a listener, configure logging, and start serving on a thread."""
         with self._lock:
             if self._stopped:
                 return

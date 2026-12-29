@@ -73,6 +73,11 @@ def parse() -> argparse.Namespace:
     live.add_argument(
         "--pdf", type=Path, help="copied into the temporary session folder"
     )
+    live.add_argument(
+        "--keep",
+        action="store_true",
+        help="keep the scratch folder to explain failures",
+    )
     commands.add_parser("report", help="render a result directory").add_argument(
         "directory", type=Path
     )
@@ -102,7 +107,11 @@ def main() -> int:
             f"{time.strftime('%Y-%m-%d')}-live-{arguments.provider}"
         )
         result = run_live(
-            arguments.provider, arguments.variant, output, arguments.pdf or PDF
+            arguments.provider,
+            arguments.variant,
+            output,
+            arguments.pdf or PDF,
+            keep=arguments.keep,
         )
         print((output / "report.md").read_text())
         return (

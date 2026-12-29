@@ -20,7 +20,7 @@ Backend, `backend/src/verstehen/graph/`:
 | `service.py` | `GraphService`: snapshot, node deletion, positions, render settings, source organization and deletion, costs |
 | `model.py`, `snapshot.py` | read-time merging (identity, aliases, chains), derived edges and implications, birth-session clusters, session index and birth-session formatters (`format_graph_sessions`, `format_graph_propositions`) |
 | `organization.py`, `deletion.py`, `positions.py` | folders and moves (including `set-folder-instructions`, see [session](session.md#data-and-events)), deletion modes, position sanitization |
-| `notes.py`, `pdf_markdown.py` | notes files and PDF-to-Markdown on PyMuPDF |
+| `notes.py`, `pdf_markdown.py`, `pdf/markdown.py` | notes files and PDF-to-Markdown in the PyMuPDF child |
 | `context.py` | the `graph-context` marker for a session started from picks |
 | `render_settings.py`, `costs.py`, `errors.py` | render settings sanitizer, cost summary, `GraphRefused` |
 
@@ -163,7 +163,7 @@ coverage check can also consider other graph concepts from the course folder.
 
 - **Coverage counts only teacher prose and delivered `send_to_user` text** (`teaching/prose.py`),
   the same selection side chat uses.
-- **PyMuPDF documents are not thread-safe.** PDF workers and notes imports share `teaching/pdf_lock.py`'s lock.
+- **PyMuPDF documents are not thread-safe.** PDF workers and notes imports share a child process that handles one operation at a time.
   Notes use PyMuPDF spans for text and spacing, consulting word positions for leading-space
   list indentation. Markdown may differ from LearnHarness in symbol spacing and column order.
 - **The `usage` table has no session foreign key** (notes sources use `src_…` ids); a trigger

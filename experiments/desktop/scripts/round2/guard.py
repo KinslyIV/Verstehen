@@ -1,5 +1,4 @@
 """Usage: guard.py CHECKOUT bench ARGS... | guard.py CHECKOUT pdf OUTPUT_DIR.
-
 Runs CHECKOUT's harness, one locked launch at a time, preferring a quiet moment.
 """
 
