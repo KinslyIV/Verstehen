@@ -183,3 +183,8 @@ def test_a_ladder_step_from_another_setup_is_not_mixed_in(tmp_path) -> None:
 def test_the_launch_order_rotates_each_round() -> None:
     assert [order(2, i) for i in range(3)] == [[0, 1], [1, 0], [0, 1]]
     assert [order(3, i) for i in range(3)] == [[0, 1, 2], [1, 2, 0], [2, 0, 1]]
+
+
+def test_the_open_ended_typing_phase_stays_out_of_the_overall_figures() -> None:
+    events = [{"phase": "switch", "ms": 10}, {"phase": "backend-pdf", "ms": 900}]
+    assert stats.comparable(events) == events[:1]

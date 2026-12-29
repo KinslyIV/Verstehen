@@ -43,6 +43,7 @@ def parse() -> argparse.Namespace:
     pair.add_argument("variants", nargs="+", metavar="variant")
     pair.add_argument("--pairs", type=int, default=5, help="rounds of every variant")
     run_options(pair)
+    pair.add_argument("--lock", type=Path, help="lock this file around each launch")
     pair.add_argument(
         "--allow-contended", action="store_true", help="count runs on a busy machine"
     )
@@ -101,6 +102,7 @@ def main() -> int:
                 options,
                 output,
                 arguments.allow_contended,
+                arguments.lock,
             )
         else:
             options.heap_snapshots = arguments.heap_snapshots

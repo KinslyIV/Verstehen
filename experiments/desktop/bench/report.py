@@ -149,14 +149,15 @@ def distribution(label: str, values: list[float]) -> list[str]:
 
 def latency_table(run: dict) -> str:
     rows = []
+    events = stats.comparable(run.get("events", []))
     for kind in ("click", "keydown"):
-        if values := [e["ms"] for e in run.get("events", []) if e["type"] == kind]:
+        if values := [e["ms"] for e in events if e["type"] == kind]:
             rows.append(distribution(f"{kind} → next paint", values))
     for name in sorted({t["name"] for t in run.get("timings", [])}):
         rows.append(distribution(name.removesuffix("_ms"), stats.timings(run, name)))
     for name in sorted({r["name"] for r in run.get("frames", [])}):
         rows.append(distribution(f"{name} frame gap", stats.frame_gaps(run, name)))
-    if tasks := [t["ms"] for t in run.get("long_tasks", [])]:
+    if tasks := [t["ms"] for t in stats.comparable(run.get("long_tasks", []))]:
         rows.append(distribution("long tasks", tasks))
     return table(["ms", "n", "p50", "p95", "max"], rows)
 

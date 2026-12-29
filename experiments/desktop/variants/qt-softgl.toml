@@ -1,6 +1,7 @@
 # qt with Chromium's GPU off, to approximate Pixal's software rendering. Diagnostic only.
-command = ["uv", "run", "--project", "backend", "--no-sync", "python", "-m", "verstehen.desktop"]
+command = ["backend/.venv/bin/python", "-m", "verstehen.desktop"]
 
 [env]
 QTWEBENGINE_CHROMIUM_FLAGS = "--allow-sandbox-debugging --disable-gpu"
 LIBGL_ALWAYS_SOFTWARE = "1"
+VERSTEHEN_DESKTOP_PORT = "29420"

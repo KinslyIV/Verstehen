@@ -11,8 +11,13 @@ from pathlib import Path
 
 from bench import environment, processes
 from bench.cdp import CDP, http_json
-from bench.launcher import App, app_environment, become_subreaper, free_port, load_variant
-from bench.page import Page
+from bench.launcher import (
+    App,
+    app_environment,
+    become_subreaper,
+    free_port,
+    load_variant,
+)
 from bench.run import wait_for_start
 from bench.sampler import Sampler
 from bench.scenarios import COMPOSER, visible
@@ -72,15 +77,16 @@ def main() -> None:
     result: dict = {"variant": name}
     try:
         log = data_dir / "logs" / "verstehen.log"
-        _, target = wait_for_start(app, port, log, sampler)
-        page = Page(CDP(target["webSocketDebuggerUrl"]))
+        _, page, _ = wait_for_start(app, port, log, sampler)
         page.wait_for(visible(COMPOSER), "the app is interactive", 60)
         page.sleep(3)
         result |= environment.page_facts(page, port)
         browser = CDP(http_json(port, "version")["webSocketDebuggerUrl"])
-        result["browser_command_line"] = browser.call("SystemInfo.getInfo")["commandLine"]
+        result["browser_command_line"] = browser.call("SystemInfo.getInfo")[
+            "commandLine"
+        ]
         browser.close()
-        result["app_url"] = target["url"].split("?")[0]
+        result["app_url"] = page.evaluate("location.origin + location.pathname")
         result["webgl_renderer"] = page.evaluate(WEBGL)
         times = page.evaluate(FRAMES)
         gaps = sorted(b - a for a, b in zip(times, times[1:]))

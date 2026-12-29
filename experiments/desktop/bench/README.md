@@ -34,7 +34,8 @@ with the same `--output` to continue after sleep or a lost connection; they refu
 another revision, frontend build, variant file or display. Under SSH, use `tmux`.
 
 Each round runs every variant once, rotating who goes first, and each later variant is compared
-with the first. Put the baseline first; CEF has no sandbox, so compare it with `qt-nosandbox`.
+with the first. On a shared machine `--lock FILE` holds that lock for one launch at a time; do not
+also wrap the whole command in it. Put the baseline first; CEF has no sandbox, so compare it with `qt-nosandbox`.
 
 Without a display: `xvfb-run -a -s "-screen 0 1920x1080x24" make desktop-bench VARIANT=qt`.
 The `-s` matters, because xvfb-run defaults to 640x480 in 8-bit color.
@@ -54,6 +55,7 @@ The `-s` matters, because xvfb-run defaults to 640x480 in 8-bit color.
   **click to visible text** splits into the backend sending the text and the page showing it.
 - **backend-pdf** has the app's PDF reader extract and render scanned pages while the page is typed
   in and scrolled. It reports the Python processes' and app's memory before, at peak and after.
+- Overall input delay, long tasks and CPU leave out backend-pdf, which types until its job ends.
 - A run is **failed** when a step did not happen or the machine slept, and **contended** when other
   processes used significant CPU. `compare` counts neither (`--allow-contended` to override).
 - `compare` judges paired differences: `differs` needs three or more pairs that all agree in sign

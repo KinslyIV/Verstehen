@@ -227,6 +227,11 @@ def backend_pdf_metrics(run: dict) -> dict[str, float | None]:
     return metrics
 
 
+def comparable(records: list[dict]) -> list[dict]:
+    """Records from phases that do the same work in every run; backend-pdf types until its job ends."""
+    return [r for r in records if r.get("phase") != "backend-pdf"]
+
+
 def summarize(run: dict) -> dict[str, float | None]:
     """The metrics `compare` and the report headline use; None means not trustworthy."""
     metrics: dict[str, float | None] = {
@@ -238,8 +243,12 @@ def summarize(run: dict) -> dict[str, float | None]:
     if idle := phase_named(run, "idle"):
         used = cpu_seconds(run, idle["end"]) - cpu_seconds(run, idle["start"])
         metrics["idle CPU %"] = 100 * used / (idle["end"] - idle["start"])
-    metrics["app CPU s"] = cpu_seconds(run)
-    if events := [e["ms"] for e in run.get("events", [])]:
+    open_ended = sum(
+        cpu_seconds(run, phase["end"]) - cpu_seconds(run, phase["start"])
+        for phase in phases_named(run, "backend-pdf")
+    )
+    metrics["app CPU s"] = cpu_seconds(run) - open_ended
+    if events := [e["ms"] for e in comparable(run.get("events", []))]:
         metrics["input→paint p50 ms"] = percentile(events, 50)
         metrics["input→paint p95 ms"] = percentile(events, 95)
     for name in sorted({t["name"] for t in run.get("timings", [])}):
@@ -251,7 +260,9 @@ def summarize(run: dict) -> dict[str, float | None]:
         gaps = frame_gaps(run, name)
         metrics[f"{name} frame gap p95 ms"] = percentile(gaps, 95)
         metrics[f"{name} frame gap max ms"] = max(gaps)
-    metrics["long tasks total ms"] = sum(t["ms"] for t in run.get("long_tasks", []))
+    metrics["long tasks total ms"] = sum(
+        t["ms"] for t in comparable(run.get("long_tasks", []))
+    )
     if closed := phase_named(run, settle_names(run)[-1]):
         metrics["JS heap after close MB"] = closed["page"]["JSHeapUsedSize"] / 2**20
     return metrics
