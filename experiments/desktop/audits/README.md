@@ -38,3 +38,14 @@ Neon's read-only advice for `exp/session-window`, with what was checked against 
 | The +330 MB while streaming comes from rebuilding `entries` on each update, so every settled row recomputes | The rebuild is in the code; that it causes the growth is unproven. `exp/app-streaming` measures it first |
 | Window the rows' inner content, about -140 to -190 MB when a lesson opens | Estimate only. `exp/session-window` tests it |
 | Do not paginate the session request: about 1 MB, and the page's summaries need the full history | Size to be confirmed |
+
+## Separate PDF process: performance review (29 December 2026)
+
+Neon's verdict on PR #199: good to ship.
+
+| Suggestion | Decision |
+|---|---|
+| The packaged PDF process loads app modules it never uses | Fixed. Measured from source on Pixal: those imports cost about 14 MB and 0.65 s |
+| Hand the child an open file instead of the bytes: a 200 MB textbook is copied on every call | Later, if large PDFs matter in real use |
+| Longer idle time than 5 s, so the model's thinking does not restart it | Later: a restart costs about 0.15 s |
+| Trim the child's caches between calls, keep documents open, return pages one at a time | Not now: small gain |
