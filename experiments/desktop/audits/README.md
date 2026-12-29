@@ -49,3 +49,15 @@ Neon's verdict on PR #199: good to ship.
 | Hand the child an open file instead of the bytes: a 200 MB textbook is copied on every call | Later, if large PDFs matter in real use |
 | Longer idle time than 5 s, so the model's thinking does not restart it | Later: a restart costs about 0.15 s |
 | Trim the child's caches between calls, keep documents open, return pages one at a time | Not now: small gain |
+
+## Smoother lessons: performance review (29 December 2026)
+
+Neon's verdict on `fix/smoother-lessons`: good to ship, no regression expected in realistic use.
+
+| Suggestion | Decision |
+|---|---|
+| Keep 1 parsed tree of a growing reply instead of 32; the old ones may outlive the quick collections | Being measured on `exp/app-streaming-2` |
+| Text-only updates re-run whole-lesson summaries 40 times a second | Profile first on `exp/app-streaming-2`; build only if the cost is real |
+| An asynchronous full `gc()` at turn end instead of the blocking one | Later, if the blocking one is still felt after the 5 s idle wait |
+| Smaller young-generation limits | Rejected: they push more garbage into old space. A larger limit costs baseline memory |
+| The idle cleanup is not cancelled when a new turn starts | Accepted: it could already fire mid-turn before this change |
