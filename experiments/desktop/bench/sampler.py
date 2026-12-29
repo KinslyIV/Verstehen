@@ -51,7 +51,7 @@ class Sampler:
             procs: dict[str, list[int]] = {}
             rss: dict[str, int] = {}
             cpu: dict[str, float] = {}
-            unreadable: list[str] = []
+            unreadable: dict[str, int] = {}
             for pid, stat in sorted(table.items()):
                 unshared = processes.read_unshared_rss(pid)
                 if unshared is None:
@@ -61,7 +61,7 @@ class Sampler:
                 if memory := processes.read_memory(pid):
                     procs[key] = [memory.pss, memory.private, memory.swap]
                 elif (state := processes.read_stat(pid)) and state.state != "Z":
-                    unreadable.append(key)
+                    unreadable[key] = processes.read_rss(pid) or 0
                 self._register(pid, stat)
             sample: dict = {
                 "t": round(time.monotonic() - self.origin, 3),
@@ -114,7 +114,7 @@ class Sampler:
             "processes": {
                 str(pid): {
                     "class": classes[pid],
-                    "cmd": " ".join(entry["args"])[:400],
+                    "cmd": " ".join(entry["args"])[:4000],
                     "seccomp": entry["seccomp"],
                 }
                 for pid, entry in self.registry.items()

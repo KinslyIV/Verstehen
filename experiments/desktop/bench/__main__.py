@@ -18,11 +18,14 @@ RESULTS = REPOSITORY / "experiments" / "desktop" / "results"
 
 
 def run_options(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument("--cycles", type=int, default=3)
-    parser.add_argument("--idle", type=float, default=60)
-    parser.add_argument("--settle", type=float, nargs="+", default=[10, 60])
+    parser.add_argument("--cycles", type=int, default=Options.cycles)
+    parser.add_argument("--idle", type=float, default=Options.idle)
+    parser.add_argument("--settle", type=float, nargs="+", default=Options().settle)
     parser.add_argument(
         "--long", action="store_true", help="also wait for the 300 s trim"
+    )
+    parser.add_argument(
+        "--demo-build", action="store_true", help="also build a demo (not on CEF)"
     )
 
 
@@ -34,10 +37,11 @@ def parse() -> argparse.Namespace:
     run_options(one)
     one.add_argument("--heap-snapshots", action="store_true", help="diagnostic run")
     one.add_argument("--screenshots", action="store_true", help="diagnostic run")
-    pair = commands.add_parser("compare", help="interleaved A/B runs; rerun to resume")
-    pair.add_argument("a")
-    pair.add_argument("b")
-    pair.add_argument("--pairs", type=int, default=5)
+    pair = commands.add_parser(
+        "compare", help="interleaved runs against the first variant; rerun to resume"
+    )
+    pair.add_argument("variants", nargs="+", metavar="variant")
+    pair.add_argument("--pairs", type=int, default=5, help="rounds of every variant")
     run_options(pair)
     pair.add_argument(
         "--allow-contended", action="store_true", help="count runs on a busy machine"
@@ -86,11 +90,13 @@ def main() -> int:
             idle=arguments.idle,
             settle=arguments.settle,
             long=arguments.long,
+            demo_build=arguments.demo_build,
         )
         if arguments.command == "compare":
+            if len(arguments.variants) < 2:
+                raise SystemExit("compare needs two or more variants")
             complete = compare(
-                arguments.a,
-                arguments.b,
+                arguments.variants,
                 arguments.pairs,
                 options,
                 output,

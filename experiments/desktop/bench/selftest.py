@@ -7,12 +7,11 @@ import time
 from pathlib import Path
 from statistics import median
 
-from bench.cdp import CDP
 from bench.launcher import App, app_environment, free_port, load_variant
 from bench.page import Page, StepFailed
-from bench.run import read, wait_for_start
+from bench.run import INTERACTIVE, read, wait_for_start
 from bench.sampler import Sampler
-from bench.scenarios import COMPOSER, visible
+from bench.scenarios import COMPOSER
 from bench.seed import model_script, seed
 
 SLOW_MS = 150
@@ -62,11 +61,10 @@ def selftest(variant_name: str) -> bool:
     sampler.start()
     checks: list[tuple[str, bool, str]] = []
     try:
-        _, target = wait_for_start(
+        _, page, _ = wait_for_start(
             app, port, data_dir / "logs" / "verstehen.log", sampler
         )
-        page = Page(CDP(target["webSocketDebuggerUrl"]))
-        page.wait_for(visible(COMPOSER), "the app is interactive", 60)
+        page.await_page(INTERACTIVE, "the app is interactive", 60)
         page.sleep(5)
 
         sample = sampler.take()
@@ -126,7 +124,9 @@ def selftest(variant_name: str) -> bool:
         except StepFailed as error:
             checks.append(("a missing step fails", True, str(error)))
         try:
-            page.timed("true", lambda: None, "an already true condition")
+            page.timed(
+                "{condition: () => true}", lambda: None, "an already true condition"
+            )
             checks.append(("an already true step fails", False, "it passed"))
         except StepFailed as error:
             checks.append(("an already true step fails", True, str(error)))
