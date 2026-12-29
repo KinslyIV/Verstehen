@@ -154,7 +154,10 @@ cards in a preview dialog and displays source selection only when restart needs 
 - **Idle memory cleanup:** the desktop shell starts Chromium with `--expose-gc`, and
   `scheduleCleanup` (`layout/idle-cleanup.ts`) runs a last-resort collection 5 s after the last
   navigation, finished turn, closed PDF, hidden window (`visibilitychange`), or disposed Code
-  terminal (`live-terminals.svelte.ts`), which returns freed memory to the system. Each module-level Markdown cache registers once through `LruCache`.
+  terminal (`live-terminals.svelte.ts`), which returns freed memory to the system. The collection
+  blocks the page, so it waits until the learner's wheel, scroll, pointer, touch, and key input has
+  paused for 5 s, and no longer than a minute. Each module-level Markdown cache registers once
+  through `LruCache`.
   Every cleanup clears streaming Markdown trees. Hiding the window also requests eviction of settled HAST, Shiki tokens,
   memoized block/math/tool-content parses, and Mermaid SVGs before collection. A later quiet cleanup
   request preserves pending eviction; navigation and finished turns keep settled caches for fast
