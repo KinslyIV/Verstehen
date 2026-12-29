@@ -403,6 +403,9 @@ See [storage](architecture/store.md#learnharness-import-and-export).
 3. M11b and the [session terminal](plans/session-terminal.md); see the [roadmap](roadmap.md#next).
 4. Hand checks on the laptop, listed in [known gaps](roadmap.md#known-gaps): Qt shell memory and
    input, Code sessions, session files, live MCP servers, and a fresh `make verify-live`.
+5. Not to be merged as is: branch `exp/session-window` mounts only the rows near the view. It saves
+   about 120 MB with a long lesson open but makes fling and scrollbar drag stutter
+   ([measurements](../experiments/desktop/results/laptop/2026-12-29-session-window/README.md)).
 
 ## Open questions
 
