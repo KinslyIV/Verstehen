@@ -35,9 +35,9 @@ Neon's read-only advice for `exp/session-window`, with what was checked against 
 | Advice | Status |
 |---|---|
 | The 133 ms scroll hitch is our own idle cleanup: a synchronous full GC 5 s after opening | Supported by the run: the longest frame falls where the renderer drops from 373 to 263 MB. Fix assigned |
-| The +330 MB while streaming comes from rebuilding `entries` on each update, so every settled row recomputes | The rebuild is in the code; that it causes the growth is unproven. `exp/app-streaming` measures it first |
-| Window the rows' inner content, about -140 to -190 MB when a lesson opens | Estimate only. `exp/session-window` tests it |
-| Do not paginate the session request: about 1 MB, and the page's summaries need the full history | Size to be confirmed |
+| The +330 MB while streaming comes from rebuilding `entries` on each update, so every settled row recomputes | The rebuild is in the code; but cutting allocation by 22% left the peak unchanged. A forced GC mid-reply frees 138 of 496 MB, so much of the spike is garbage V8 has not collected yet |
+| Window the rows' inner content, about -140 to -190 MB when a lesson opens | Supported: opening is mostly live DOM and component state, only ~17 MB garbage (Pixal). `exp/session-window` builds it |
+| Do not paginate the session request: about 1 MB, and the page's summaries need the full history | Confirmed: 190 KB, parsed in 1 ms. No pagination |
 
 ## Separate PDF process: performance review (29 December 2026)
 
