@@ -1,0 +1,6 @@
+# qt with glibc serving allocations from 64 KiB with mmap.
+command = ["uv", "run", "--project", "backend", "--no-sync", "python", "-m", "verstehen.desktop"]
+
+[env]
+QTWEBENGINE_CHROMIUM_FLAGS = "--allow-sandbox-debugging"
+MALLOC_MMAP_THRESHOLD_ = "65536"

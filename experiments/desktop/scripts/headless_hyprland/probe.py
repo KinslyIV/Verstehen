@@ -39,6 +39,28 @@ FRAMES = """new Promise(done => {
 })"""
 
 
+SETTINGS = ("MALLOC", "LD_PRELOAD", "MIMALLOC", "__EGL", "GLIBC_TUNABLES")
+
+
+def settings(pid: int) -> dict:
+    """The allocator settings a process was executed with, and what it has mapped."""
+    try:
+        environ = Path(f"/proc/{pid}/environ").read_bytes().split(b"\0")
+        maps = Path(f"/proc/{pid}/maps").read_text().splitlines()
+    except OSError:
+        return {}
+    libraries = {line.split()[-1].rsplit("/", 1)[-1] for line in maps if ".so" in line}
+    status = processes.read_status(pid)
+    return {
+        "env": sorted(v.decode() for v in environ if v.decode().startswith(SETTINGS)),
+        "seccomp": int(status.get("Seccomp", -1)),
+        "threads": int(status.get("Threads", 0)),
+        "glibc_heap": any(line.endswith("[heap]") for line in maps),
+        "allocators": sorted(n for n in libraries if "malloc" in n),
+        "nvidia_libraries": sorted(n for n in libraries if "nvidia" in n.lower()),
+    }
+
+
 def windows(root: Path) -> list[dict]:
     env = os.environ | {"XDG_RUNTIME_DIR": str(root / "runtime")}
     out = subprocess.run(
@@ -94,7 +116,7 @@ def main() -> None:
         sampler.take()
         classes = sampler.classes()
         result["processes"] = [
-            {"class": classes[pid], "args": processes.read_cmdline(pid)}
+            {"class": classes[pid], "args": processes.read_cmdline(pid)} | settings(pid)
             for pid in sorted(app.descendants())
             if pid in classes
         ]

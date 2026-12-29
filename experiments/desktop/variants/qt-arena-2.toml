@@ -1,0 +1,6 @@
+# qt with at most 2 glibc arenas (the app's default is 4).
+command = ["uv", "run", "--project", "backend", "--no-sync", "python", "-m", "verstehen.desktop"]
+
+[env]
+QTWEBENGINE_CHROMIUM_FLAGS = "--allow-sandbox-debugging"
+MALLOC_ARENA_MAX = "2"
