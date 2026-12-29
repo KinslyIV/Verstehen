@@ -3,6 +3,7 @@
 Runs CHECKOUT's harness, launching only while the installed app is idle and the machine quiet.
 """
 
+import fcntl
 import runpy
 import sys
 import time
@@ -13,10 +14,10 @@ checkout = Path(sys.argv[1]).resolve()
 sys.path[:0] = [str(HERE.parent / "observe"), str(checkout / "experiments" / "desktop")]
 
 import observe  # noqa: E402
-from bench import contention, stats  # noqa: E402
-from bench import compare, run  # noqa: E402
+from bench import compare, contention, run, stats  # noqa: E402  # noqa: E402
 
 BUSY_APP_CORES = 0.05
+LOCK = Path("/tmp/verstehen-heavy.lock")  # shared with the other agent on this machine
 QUIET_CORES = 0.35
 PAUSE_SECONDS = 180
 
@@ -46,7 +47,7 @@ def wait_until_free() -> None:
 original = run.run_once
 
 
-def guarded(name, options, output):
+def measured(name, options, output):
     wait_until_free()
     cpu, started = app_cpu(), time.monotonic()
     result = original(name, options, output)
@@ -62,6 +63,12 @@ def guarded(name, options, output):
         result["contention"]["reasons"] += reasons
     run.write_json(Path(output) / "run.json", result)
     return result
+
+
+def guarded(name, options, output):
+    with LOCK.open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        return measured(name, options, output)
 
 
 run.run_once = compare.run_once = guarded
