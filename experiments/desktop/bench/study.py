@@ -45,7 +45,7 @@ STREAMING = (
 REPLY_CHUNKS, REPLY_DELAY_MS = 1500, 30
 SIDE_CHUNKS, SIDE_DELAY_MS = 60, 40
 # Added to the real extraction and rendering, so the job outlasts the note on a fast machine.
-JOB_EXTRA_MS = 15_000
+JOB_EXTRA_MS = 60_000
 SCROLL_STEPS = 10
 QUIET_ROUND_SECONDS = 5
 NOTE_TEXT = (
