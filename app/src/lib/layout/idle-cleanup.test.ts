@@ -42,13 +42,24 @@ test('input_postpones_cleanup_until_the_learner_pauses', () => {
 	const cleanup = vi.fn();
 	registerCacheCleanup(cleanup);
 	scheduleCleanup();
-	for (const type of ['wheel', 'scroll', 'pointerdown', 'keydown']) {
+	for (const type of ['wheel', 'touchmove', 'pointerdown', 'keydown']) {
 		vi.advanceTimersByTime(4_000);
 		input.dispatchEvent(new Event(type));
 	}
 	vi.advanceTimersByTime(4_999);
 	expect(cleanup).not.toHaveBeenCalled();
 	vi.advanceTimersByTime(1);
+	expect(cleanup).toHaveBeenCalledOnce();
+});
+
+test('the_lesson_scrolling_by_itself_does_not_postpone_cleanup', () => {
+	const input = stubInput();
+	const cleanup = vi.fn();
+	registerCacheCleanup(cleanup);
+	scheduleCleanup();
+	vi.advanceTimersByTime(4_000);
+	input.dispatchEvent(new Event('scroll'));
+	vi.advanceTimersByTime(1_000);
 	expect(cleanup).toHaveBeenCalledOnce();
 });
 
