@@ -61,6 +61,8 @@ def measured(name, options, output):
     if (swapped := stats.swapped_mb(result)) > stats.MATERIAL_SWAP_MB:
         reasons.append(f"{swapped:.0f} MB of the app was swapped")
     result["user_app_cores"] = round(used, 3)
+    if result["failed"]:  # a retry overwrites the run directory
+        print(result.get("traceback", result["failed"]), flush=True)
     if reasons:
         result["contention"]["contended"] = True
         result["contention"]["reasons"] += reasons

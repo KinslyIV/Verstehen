@@ -33,4 +33,7 @@ for variant, rows in runs.items():
     for key in ("interactive", "app", "main", "renderer"):
         deltas = [round(rows[n][key] - base[n][key], 1) for n in sorted(rows)]
         print(f"  {key} B-A {deltas} median {statistics.median(deltas):.1f}")
-    print("  load B-A", [round(rows[n]["load"] - base[n]["load"], 2) for n in sorted(rows)])
+    print(
+        "  load B-A",
+        [round(rows[n]["load"] - base[n]["load"], 2) for n in sorted(rows)],
+    )
