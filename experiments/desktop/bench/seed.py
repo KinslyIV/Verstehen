@@ -42,6 +42,7 @@ CHATS = 5
 PDF_PAGES = 24
 PDF_NAME = "bench.pdf"
 SCANS_NAME = "scans.pdf"
+NOTE_NAME = "study.md"
 SCAN_SIZE = (1240, 1754)
 RENDER_BATCH, RENDER_DPI = 6, 200
 LESSON_CONTENT = [
@@ -257,6 +258,8 @@ async def _seed(data_dir: Path, workspace: Path, demos: int) -> dict:
         directory.mkdir()
     write_pdf(documents / PDF_NAME, rng)
     write_scans(scans / SCANS_NAME, random.Random(11))
+    (data_dir / "notes").mkdir()
+    (data_dir / "notes" / NOTE_NAME).write_text("# Study notes\n\nSlopes and rates.\n")
     images = [write_image(data_dir, i) for i in range(EXCHANGES // 20)]
     async with open_database(data_dir / DATABASE_FILE) as database:
         await migrate(database)
@@ -313,6 +316,14 @@ async def _seed(data_dir: Path, workspace: Path, demos: int) -> dict:
         code_id = await session("Bench terminal", [], kind="code")
         async with database.transaction() as connection:
             await CodeSessionsStore(database).create(connection, code_id, str(project))
+        study_id = await session("Bench study", long_lesson(random.Random(13), images))
+        await SessionFilesStore(database).save_attachments(
+            study_id,
+            [
+                AttachedPath(path=str(documents), kind="folder"),
+                AttachedPath(path=str(scans), kind="folder"),
+            ],
+        )
         demo_ids = [
             await session(f"Bench demo {n}", assessment()) for n in range(demos)
         ]
@@ -339,6 +350,8 @@ async def _seed(data_dir: Path, workspace: Path, demos: int) -> dict:
         },
         "code": {"id": code_id},
         "demo": {"id": card_id},
+        "study": {"id": study_id, "marker": "LONG-LESSON-END"},
+        "note": str(data_dir / "notes" / NOTE_NAME),
         "demos": [{"id": demo_id} for demo_id in demo_ids],
         "scans": str(scans / SCANS_NAME),
         "counts": {
@@ -356,16 +369,16 @@ def seed(data_dir: Path, workspace: Path, cycles: int) -> dict:
     return asyncio.run(_seed(data_dir, workspace, cycles))
 
 
-def stream_text(cycle: int) -> str:
+def stream_text(cycle: int | str) -> str:
     """The marker repeats between blocks: the thread follows the stream past its first line."""
-    rng = random.Random(100 + cycle)
+    rng = random.Random(f"stream {cycle}")
     marker = f"\n\nSTREAM-{cycle} continues.\n\n"
     body = marker.join(lesson_text(rng, turn) for turn in range(1, 7))
     return f"STREAM-{cycle} begins.\n\n{body}\n\nSTREAM-END-{cycle}"
 
 
-def reader_script(cycle: int, scans: str) -> list[dict]:
-    """A turn that hands the scans to the PDF reader, which extracts and renders every page."""
+def pdf_reader_replies() -> list[dict]:
+    """The PDF reader's tool calls: every page is extracted and rendered by the app's own code."""
     pages = [
         f"{first}-{min(first + RENDER_BATCH - 1, PDF_PAGES)}"
         for first in range(1, PDF_PAGES + 1, RENDER_BATCH)
@@ -375,20 +388,25 @@ def reader_script(cycle: int, scans: str) -> list[dict]:
         ("pdf_extract", {"pages": "all"}),
         *(("pdf_render", {"pages": spec, "dpi": RENDER_DPI}) for spec in pages),
     ]
-    reader = [
+    return [
         {"role": "pdfReader", "tool_calls": [{"name": name, "arguments": arguments}]}
         for name, arguments in calls
     ]
-    dispatch = {
-        "name": "pdf",
-        "id": f"pdf-{cycle}",
-        "arguments": {"path": scans, "question": "What do the scanned pages show?"},
-    }
+
+
+def pdf_dispatch(call_id: str, scans: str) -> dict:
+    arguments = {"path": scans, "question": "What do the scanned pages show?"}
+    call = {"name": "pdf", "id": call_id, "arguments": arguments}
+    return {"role": "teacher", "text": "I will have it read.", "tool_calls": [call]}
+
+
+def reader_script(cycle: int, scans: str) -> list[dict]:
+    """A turn that hands the scans to the PDF reader, then the wake turn with its result."""
     return [
-        {"role": "teacher", "text": "I will have it read.", "tool_calls": [dispatch]},
+        pdf_dispatch(f"pdf-{cycle}", scans),
         {"role": "teacher", "text": "Meanwhile, picture a slope."},
         {"role": "teacher", "text": f"PDF-DONE-{cycle}: the scans are read."},
-        *reader,
+        *pdf_reader_replies(),
         {"role": "pdfReader", "text": "Scanned slopes (p. 1).\nPages consulted: 1"},
     ]
 

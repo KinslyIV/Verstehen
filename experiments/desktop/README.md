@@ -75,7 +75,8 @@ get no extra work unless they come for free.
   variant gets identical work.
 - **Live runs**, requested by the user: a few turns with Claude Code `haiku` (lesson, side chat, PDF
   job, demo) on a test data folder. They measure provider processes and find gaps in the scripted
-  scenarios; they never rank variants, because replies differ.
+  scenarios; they never rank variants, because replies differ. `--keep` leaves the scratch folder,
+  app log and failed-step screenshots behind.
 - **Observed real use**: a passive recorder on the user's own app that reads only `/proc` numbers. It
   covers Codex, Antigravity, MCP servers and their real documents.
 

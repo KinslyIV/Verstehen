@@ -20,6 +20,7 @@ from bench.renderers import renderer_targets
 from bench.sampler import Sampler
 from bench.scenarios import COMPOSER, Scenarios, Server
 from bench.seed import model_script, seed
+from bench.study import Probe, Study, study_script
 
 LIFESPAN_LINE = "Application startup complete"
 APP_MARKER = "!!document.querySelector('[data-testid=\"sidebar-graph\"]')"
@@ -43,6 +44,9 @@ class Options:
     settle: list[float] = field(default_factory=lambda: [10, 30])
     long: bool = False
     demo_build: bool = False
+    study: bool = False
+    repeats: int = 3
+    quiet: float = 60
     heap_snapshots: bool = False
     screenshots: bool = False
 
@@ -171,9 +175,16 @@ def scenarios(
     options: Options,
     output: Path,
 ) -> None:
-    script = Scenarios(page, record, manifest, server, options.demo_build)
     with record.phase("idle", 0):
         page.sleep(options.idle)
+    if options.study:
+        study = Study(page, record, manifest, server)
+        study.alone()
+        for number in range(options.repeats):
+            study.together(number, options.quiet)
+            study.close_heavy(number, options.settle)
+        return
+    script = Scenarios(page, record, manifest, server, options.demo_build)
     for cycle in range(options.cycles):
         script.cycle(cycle)
         script.close_heavy(cycle, options.settle)
@@ -197,9 +208,12 @@ def run_once(variant_name: str, options: Options, output: Path) -> dict:
     data_dir.mkdir()
     manifest = seed(data_dir, workspace, options.cycles)
     script_path = workspace / "script.json"
-    script_path.write_text(
-        json.dumps(model_script(options.cycles, manifest["scans"], options.demo_build))
+    replies = (
+        study_script(options.repeats, manifest["scans"])
+        if options.study
+        else model_script(options.cycles, manifest["scans"], options.demo_build)
     )
+    script_path.write_text(json.dumps(replies))
     variant = load_variant(variant_name)
     port = free_port()
     env = app_environment(variant, data_dir, script_path, port)
@@ -224,7 +238,7 @@ def run_once(variant_name: str, options: Options, output: Path) -> dict:
     app.start()
     sampler = Sampler(app, origin)
     sampler.start()
-    record = watch = page = None
+    record = watch = page = probe = None
     try:
         milestones, page, server_port = wait_for_start(app, port, log, sampler)
         result["milestones"] = milestones
@@ -247,6 +261,9 @@ def run_once(variant_name: str, options: Options, output: Path) -> dict:
         cookie = "; ".join(f"{c['name']}={c['value']}" for c in cookies)
         page.drain()
         server = Server(server_port, cookie, data_dir)
+        if options.study:
+            probe = Probe(server_port, cookie, origin)
+            probe.start()
         scenarios(page, record, manifest, server, options, output)
         if options.long:
             wait_for_trim(page, record, milestones["lifespan_log_ms"])
@@ -263,6 +280,9 @@ def run_once(variant_name: str, options: Options, output: Path) -> dict:
             except Exception:
                 pass
     finally:
+        if probe:
+            probe.stop()
+            result["probe"] = probe.samples
         sampler.stop()
         if page:
             page.cdp.close()
@@ -273,7 +293,11 @@ def run_once(variant_name: str, options: Options, output: Path) -> dict:
         }
         if result["failed"]:
             result["app_output_tail"] = read(app.output)[-3000:]
-            result["log_tail"] = read(log)[-4000:]
+            # The study's health probe would otherwise fill the tail.
+            lines = read(log).splitlines(keepends=True)
+            result["log_tail"] = "".join(x for x in lines if "/api/health" not in x)[
+                -4000:
+            ]
         result |= sampler.results()
         if record:
             result |= {
@@ -282,6 +306,7 @@ def run_once(variant_name: str, options: Options, output: Path) -> dict:
                 "events": record.events,
                 "long_tasks": record.long_tasks,
                 "frames": record.frame_runs,
+                "updates": record.update_runs,
             }
         if watch:
             result["renderers"] = watch.observations

@@ -1,7 +1,11 @@
 """Interleaved runs of two or more variants that resume where they stopped."""
 
+import fcntl
 import json
 import os
+import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import asdict
 from pathlib import Path
 
@@ -10,6 +14,19 @@ from bench.launcher import load_variant
 from bench.run import Options, run_once, write_json
 
 ATTEMPTS = 2
+TURN_SECONDS = 2
+
+
+@contextmanager
+def machine_lock(path: Path | None) -> Iterator[None]:
+    """Hold a shared lock file for one launch, then pause so a waiting process gets its turn."""
+    if path is None:
+        yield
+        return
+    with path.open("a") as file:
+        fcntl.flock(file, fcntl.LOCK_EX)
+        yield
+    time.sleep(TURN_SECONDS)
 
 
 def usable(run: dict, allow_contended: bool) -> bool:
@@ -94,6 +111,7 @@ def compare(
     options: Options,
     output: Path,
     allow_contended: bool = False,
+    lock: Path | None = None,
 ) -> bool:
     """False when some run kept failing or contended; finished runs are never repeated."""
     output.mkdir(parents=True, exist_ok=True)
@@ -120,7 +138,8 @@ def compare(
         for attempt in range(ATTEMPTS):
             label = f"round {number + 1}/{pairs}: {names[side]}"
             print(f"{label} (attempt {attempt + 1})", flush=True)
-            run = run_once(names[side], options, directory)
+            with machine_lock(lock):
+                run = run_once(names[side], options, directory)
             if usable(run, allow_contended):
                 require_same_display(
                     run, displays.setdefault(side, display_of(run)), directory
