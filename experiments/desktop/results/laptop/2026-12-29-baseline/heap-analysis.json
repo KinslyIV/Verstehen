@@ -1,0 +1,905 @@
+[
+ {
+  "snapshot": "heap-first.heapsnapshot",
+  "total_self_MB": 47.24,
+  "self_MB_by_type": {
+   "native": 21.47,
+   "code": 13.96,
+   "object": 3.2,
+   "array": 2.86,
+   "string": 1.71,
+   "closure": 1.51,
+   "object shape": 1.3,
+   "hidden": 1.11,
+   "concatenated string": 0.07
+  },
+  "dom_nodes": {
+   "reachable": 6531,
+   "attached": 2297,
+   "detached": 1037,
+   "detached_self_MB": 0.127
+  },
+  "detached_holders": [
+   {
+    "holder": "context:i <- object system / Context",
+    "nodes": 322,
+    "path": [
+     "context:i <- object system / Context",
+     "internal:context <- closure ",
+     "context:Ig <- object system / Context",
+     "internal:previous <- object system / Context",
+     "internal:context <- closure ",
+     "element:0 <- object Array",
+     "property:__VUE_INSTANCE_SETTERS__ <- object Window / http://127.0.0.1:44387",
+     "shortcut:2 <- synthetic "
+    ]
+   },
+   {
+    "holder": "native only",
+    "nodes": 189,
+    "path": [
+     "element:5 <- native Comment",
+     "element:6 <- native <div style=\"\">",
+     "element:4 <- native <div class=\"rounded-xl border bg-card p-4 text-card-foreground\">",
+     "element:6 <- native <dialog data-testid=\"demo-card\" class=\"static m-0 block h-auto w-full ",
+     "element:6 <- native Comment",
+     "element:6 <- native Comment",
+     "element:6 <- native Comment",
+     "element:5 <- native Comment",
+     "element:7 <- native <div data-slot=\"message-scroller-item\" class=\"min-w-0 shrink-0\" data-s",
+     "element:5 <- native Text",
+     "element:5 <- native Text",
+     "element:5 <- native Text",
+     "element:5 <- native Comment",
+     "element:5 <- native Text"
+    ]
+   },
+   {
+    "holder": "property:element <- object Object",
+    "nodes": 107,
+    "path": [
+     "element:5 <- native Comment",
+     "element:5 <- native Text",
+     "element:5 <- native Comment",
+     "element:5 <- native Text",
+     "element:5 <- native Comment",
+     "element:5 <- native Comment",
+     "element:5 <- native Text",
+     "element:8 <- native <div aria-hidden=\"true\" data-message-scroller-spacer=\"\" hidden=\"\">",
+     "element:7 <- native <div data-slot=\"message-scroller-content\" class=\"flex h-max min-h-full",
+     "element:10 <- native <div data-slot=\"message-scroller-item\" class=\"min-w-0 shrink-0\" data-m",
+     "property:element <- object Object",
+     "property:current <- object Object",
+     "context:m <- object system / Context",
+     "internal:context <- closure scrollToMessage"
+    ]
+   },
+   {
+    "holder": "property:current <- object Object",
+    "nodes": 70,
+    "path": [
+     "element:6 <- native Comment",
+     "element:6 <- native Text",
+     "element:6 <- native Comment",
+     "element:6 <- native Text",
+     "element:6 <- native Comment",
+     "element:6 <- native Comment",
+     "element:6 <- native Comment",
+     "element:6 <- native Text",
+     "element:6 <- native Comment",
+     "element:6 <- native Text",
+     "element:6 <- native Comment",
+     "element:6 <- native Text",
+     "element:6 <- native Comment",
+     "element:6 <- native Text"
+    ]
+   },
+   {
+    "holder": "context:n <- object system / Context",
+    "nodes": 59,
+    "path": [
+     "element:9 <- native SVGPathElement",
+     "element:5 <- native Text",
+     "element:5 <- native Comment",
+     "element:5 <- native Comment",
+     "element:14 <- native SVGSVGElement",
+     "element:5 <- native Comment",
+     "element:7 <- native <button data-slot=\"button\" class=\"focus-visible:border-ring focus-visi",
+     "element:5 <- native Text",
+     "element:5 <- native Text",
+     "element:5 <- native Comment",
+     "element:5 <- native Comment",
+     "element:8 <- native <div role=\"group\" data-slot=\"input-group-addon\" data-align=\"block-end\"",
+     "element:6 <- native Text",
+     "element:6 <- native Comment"
+    ]
+   },
+   {
+    "holder": "internal:17 / part of key (HTMLDivElement @74043) -> value (ResizeObserverEntry @74011) pair in WeakMap (table @315205) <- array ",
+    "nodes": 37,
+    "path": [
+     "element:3 <- native ResizeObserverEntry",
+     "internal:17 / part of key (HTMLDivElement @74043) -> value (ResizeObserverEntry @74011) pair in WeakMap (table @315205) <- array ",
+     "internal:table <- object WeakMap",
+     "property:entries <- closure e",
+     "hidden:5 <- object system / Context",
+     "property:e <- object e",
+     "context:Lo <- object system / Context",
+     "internal:previous <- object system / Context",
+     "internal:context <- closure ",
+     "context:$t <- object system / Context",
+     "internal:context <- closure ",
+     "property:fetch <- object Window / http://127.0.0.1:44387",
+     "shortcut:2 <- synthetic "
+    ]
+   },
+   {
+    "holder": "property:_rowContainer <- object Rd",
+    "nodes": 24,
+    "path": [
+     "element:4 <- native <div>",
+     "element:4 <- native <div class=\"xterm-rows\" aria-hidden=\"true\">",
+     "property:_rowContainer <- object Rd",
+     "context:this <- object system / Context",
+     "internal:context <- closure ",
+     "element:1 <- native V8Function",
+     "element:2 <- native ScheduledAction",
+     "element:1 <- native DOMTimer",
+     "element:3 <- native InternalNode",
+     "element:1 <- native InternalNode",
+     "element:1 <- native InternalNode",
+     "element:30 <- native Window",
+     "property:globalThis <- object Window / http://127.0.0.1:44387",
+     "shortcut:2 <- synthetic "
+    ]
+   },
+   {
+    "holder": "context:o <- object system / Context",
+    "nodes": 24,
+    "path": [
+     "context:o <- object system / Context",
+     "internal:context <- closure ",
+     "context:Ug <- object system / Context",
+     "internal:context <- closure It",
+     "property:icon <- object Object",
+     "element:2 <- object Array",
+     "context:v <- object system / Context",
+     "internal:previous <- object system / Context",
+     "internal:context <- closure ",
+     "property:saveNotesForClose <- object Window / http://127.0.0.1:44387",
+     "shortcut:2 <- synthetic "
+    ]
+   }
+  ],
+  "largest_retained": [
+   {
+    "type": "object",
+    "name": "hp",
+    "retained_MB": 8.25,
+    "path": [
+     "property:_activeBuffer <- object mm",
+     "property:_inputHandler <- object Nm",
+     "property:_terminal <- object Ld",
+     "context:this <- object system / Context"
+    ]
+   },
+   {
+    "type": "object",
+    "name": "$f",
+    "retained_MB": 8.24,
+    "path": [
+     "property:lines <- object hp",
+     "property:_activeBuffer <- object mm",
+     "property:_inputHandler <- object Nm",
+     "property:_terminal <- object Ld"
+    ]
+   },
+   {
+    "type": "object",
+    "name": "Array",
+    "retained_MB": 8.24,
+    "path": [
+     "property:_array <- object $f",
+     "property:lines <- object hp",
+     "property:_activeBuffer <- object mm",
+     "property:_inputHandler <- object Nm"
+    ]
+   },
+   {
+    "type": "object",
+    "name": "Generator",
+    "retained_MB": 0.71,
+    "path": [
+     "hidden:4 <- hidden system / SourceTextModule",
+     "internal:extension <- object system / Context",
+     "internal:context <- closure OD",
+     "context:xZ <- object system / Context"
+    ]
+   },
+   {
+    "type": "closure",
+    "name": "",
+    "retained_MB": 0.7,
+    "path": [
+     "internal:function <- object Generator",
+     "hidden:4 <- hidden system / SourceTextModule",
+     "internal:extension <- object system / Context",
+     "internal:context <- closure OD"
+    ]
+   },
+   {
+    "type": "closure",
+    "name": "",
+    "retained_MB": 0.52,
+    "path": [
+     "internal:value <- hidden system / Cell",
+     "internal:988 <- array ",
+     "hidden:0 <- hidden system / SourceTextModule",
+     "internal:extension <- object system / Context"
+    ]
+   },
+   {
+    "type": "object",
+    "name": "Uint8Array",
+    "retained_MB": 0.47,
+    "path": [
+     "internal:value <- hidden system / Cell",
+     "internal:4 <- array ",
+     "hidden:0 <- hidden system / SourceTextModule",
+     "element:1 <- native InternalNode"
+    ]
+   },
+   {
+    "type": "object",
+    "name": "ArrayBuffer",
+    "retained_MB": 0.47,
+    "path": [
+     "internal:buffer <- object Uint8Array",
+     "internal:value <- hidden system / Cell",
+     "internal:4 <- array ",
+     "hidden:0 <- hidden system / SourceTextModule"
+    ]
+   },
+   {
+    "type": "object",
+    "name": "Generator",
+    "retained_MB": 0.42,
+    "path": [
+     "hidden:4 <- hidden system / SourceTextModule",
+     "internal:extension <- object system / Context",
+     "internal:previous <- object system / Context",
+     "internal:context <- closure "
+    ]
+   },
+   {
+    "type": "closure",
+    "name": "",
+    "retained_MB": 0.42,
+    "path": [
+     "internal:function <- object Generator",
+     "hidden:4 <- hidden system / SourceTextModule",
+     "internal:extension <- object system / Context",
+     "internal:previous <- object system / Context"
+    ]
+   },
+   {
+    "type": "native",
+    "name": "Modulator",
+    "retained_MB": 0.4,
+    "path": [
+     "element:1 <- native InternalNode",
+     "element:3 <- native InternalNode",
+     "element:1 <- native InternalNode",
+     "element:3 <- synthetic C++ Persistent roots"
+    ]
+   },
+   {
+    "type": "object",
+    "name": "vf",
+    "retained_MB": 0.35,
+    "path": [
+     "context:Oq <- object system / Context",
+     "internal:context <- closure OD",
+     "context:xZ <- object system / Context",
+     "internal:previous <- object system / Context"
+    ]
+   },
+   {
+    "type": "object",
+    "name": "Map",
+    "retained_MB": 0.35,
+    "path": [
+     "property:#t <- object vf",
+     "context:Oq <- object system / Context",
+     "internal:context <- closure OD",
+     "context:xZ <- object system / Context"
+    ]
+   },
+   {
+    "type": "array",
+    "name": "",
+    "retained_MB": 0.35,
+    "path": [
+     "internal:table <- object Map",
+     "property:#t <- object vf",
+     "context:Oq <- object system / Context",
+     "internal:context <- closure OD"
+    ]
+   },
+   {
+    "type": "object",
+    "name": "Object",
+    "retained_MB": 0.28,
+    "path": [
+     "context:I <- object system / Context",
+     "internal:context <- object Generator",
+     "hidden:4 <- hidden system / SourceTextModule",
+     "element:1 <- native InternalNode"
+    ]
+   },
+   {
+    "type": "object",
+    "name": "Generator",
+    "retained_MB": 0.2,
+    "path": [
+     "hidden:4 <- hidden system / SourceTextModule",
+     "internal:extension <- object system / Context",
+     "internal:context <- closure ",
+     "internal:5 <- array "
+    ]
+   },
+   {
+    "type": "closure",
+    "name": "",
+    "retained_MB": 0.2,
+    "path": [
+     "internal:function <- object Generator",
+     "hidden:4 <- hidden system / SourceTextModule",
+     "internal:extension <- object system / Context",
+     "internal:context <- closure "
+    ]
+   },
+   {
+    "type": "object",
+    "name": "Object",
+    "retained_MB": 0.19,
+    "path": [
+     "context:qp <- object system / Context",
+     "internal:context <- closure OD",
+     "context:xZ <- object system / Context",
+     "internal:previous <- object system / Context"
+    ]
+   },
+   {
+    "type": "object",
+    "name": "Object",
+    "retained_MB": 0.19,
+    "path": [
+     "context:DL <- object system / Context",
+     "internal:previous <- object system / Context",
+     "internal:context <- closure ",
+     "element:0 <- object Array"
+    ]
+   },
+   {
+    "type": "object",
+    "name": "Object",
+    "retained_MB": 0.19,
+    "path": [
+     "context:PR <- object system / Context",
+     "internal:context <- closure OD",
+     "context:xZ <- object system / Context",
+     "internal:previous <- object system / Context"
+    ]
+   },
+   {
+    "type": "object",
+    "name": "vf",
+    "retained_MB": 0.15,
+    "path": [
+     "context:this <- object system / Context",
+     "internal:context <- closure ",
+     "internal:11 <- array ",
+     "internal:table <- object Set"
+    ]
+   },
+   {
+    "type": "object",
+    "name": "Map",
+    "retained_MB": 0.15,
+    "path": [
+     "property:#t <- object vf",
+     "context:this <- object system / Context",
+     "internal:context <- closure ",
+     "internal:11 <- array "
+    ]
+   },
+   {
+    "type": "array",
+    "name": "",
+    "retained_MB": 0.15,
+    "path": [
+     "internal:table <- object Map",
+     "property:#t <- object vf",
+     "context:this <- object system / Context",
+     "internal:context <- closure "
+    ]
+   },
+   {
+    "type": "object",
+    "name": "Object",
+    "retained_MB": 0.14,
+    "path": [
+     "property:gfm <- object Object",
+     "context:I <- object system / Context",
+     "internal:context <- object Generator",
+     "hidden:4 <- hidden system / SourceTextModule"
+    ]
+   },
+   {
+    "type": "object",
+    "name": "Generator",
+    "retained_MB": 0.13,
+    "path": [
+     "hidden:4 <- hidden system / SourceTextModule",
+     "internal:extension <- object system / Context",
+     "internal:context <- closure y",
+     "property:Exception <- object Object"
+    ]
+   }
+  ]
+ },
+ {
+  "snapshot": "heap-last.heapsnapshot",
+  "total_self_MB": 65.21,
+  "self_MB_by_type": {
+   "native": 36.72,
+   "code": 15.24,
+   "object": 4.48,
+   "array": 2.87,
+   "string": 1.75,
+   "closure": 1.51,
+   "object shape": 1.3,
+   "hidden": 1.2,
+   "concatenated string": 0.07
+  },
+  "dom_nodes": {
+   "reachable": 6549,
+   "attached": 2297,
+   "detached": 1055,
+   "detached_self_MB": 0.129
+  },
+  "detached_holders": [
+   {
+    "holder": "context:i <- object system / Context",
+    "nodes": 324,
+    "path": [
+     "context:i <- object system / Context",
+     "internal:context <- closure ",
+     "context:Qb <- object system / Context",
+     "internal:context <- closure OD",
+     "context:xZ <- object system / Context",
+     "internal:previous <- object system / Context",
+     "internal:context <- closure ",
+     "element:0 <- object Array",
+     "property:__VUE_INSTANCE_SETTERS__ <- object Window / http://127.0.0.1:44387",
+     "shortcut:2 <- synthetic "
+    ]
+   },
+   {
+    "holder": "native only",
+    "nodes": 203,
+    "path": [
+     "element:9 <- native SVGPathElement",
+     "element:5 <- native Comment",
+     "element:13 <- native SVGSVGElement",
+     "element:6 <- native Text",
+     "element:7 <- native <span class=\"truncate\">",
+     "element:7 <- native <button data-slot=\"button\" class=\"focus-visible:border-ring focus-visi",
+     "element:6 <- native Comment",
+     "element:6 <- native Comment",
+     "element:6 <- native Comment",
+     "element:6 <- native Comment",
+     "element:6 <- native Comment",
+     "element:6 <- native Comment",
+     "element:5 <- native Comment",
+     "element:5 <- native <div class=\"max-w-80 min-w-0 mr-auto\">"
+    ]
+   },
+   {
+    "holder": "property:element <- object Object",
+    "nodes": 82,
+    "path": [
+     "element:5 <- native Text",
+     "element:5 <- native Comment",
+     "element:8 <- native <div data-slot=\"message-scroller-item\" class=\"min-w-0 shrink-0 group/r",
+     "element:6 <- native Comment",
+     "element:6 <- native Comment",
+     "element:6 <- native Text",
+     "element:6 <- native Comment",
+     "element:6 <- native Comment",
+     "element:6 <- native Comment",
+     "element:6 <- native Text",
+     "element:6 <- native Comment",
+     "element:6 <- native Text",
+     "element:6 <- native Comment",
+     "element:6 <- native Comment"
+    ]
+   },
+   {
+    "holder": "property:current <- object Object",
+    "nodes": 70,
+    "path": [
+     "element:6 <- native Comment",
+     "element:6 <- native Text",
+     "element:6 <- native Comment",
+     "element:6 <- native Text",
+     "element:6 <- native Comment",
+     "element:6 <- native Comment",
+     "element:6 <- native Comment",
+     "element:6 <- native Text",
+     "element:6 <- native Comment",
+     "element:6 <- native Text",
+     "element:6 <- native Comment",
+     "element:6 <- native Text",
+     "element:6 <- native Comment",
+     "element:6 <- native Text"
+    ]
+   },
+   {
+    "holder": "context:n <- object system / Context",
+    "nodes": 59,
+    "path": [
+     "element:6 <- native Comment",
+     "element:8 <- native <div class=\"mx-auto w-full max-w-3xl shrink-0 px-6 pt-2 pb-0 max-md:px",
+     "element:9 <- native <div data-slot=\"input-group\" role=\"group\" class=\"group/input-group rel",
+     "element:4 <- native <div class=\"contents\">",
+     "context:n <- object system / Context",
+     "internal:context <- closure view",
+     "property:view <- object Object",
+     "property:spec <- object P",
+     "element:0 <- object Array",
+     "context:tg <- object system / Context",
+     "internal:previous <- object system / Context",
+     "internal:context <- closure r",
+     "context:zH <- object system / Context",
+     "internal:previous <- object system / Context"
+    ]
+   },
+   {
+    "holder": "internal:3 / part of key (HTMLDivElement @75035) -> value (ResizeObserverEntry @74993) pair in WeakMap (table @236785) <- array ",
+    "nodes": 48,
+    "path": [
+     "element:5 <- native Comment",
+     "element:6 <- native <section class=\"relative flex h-full min-h-0 min-w-0 flex-col\" aria-la",
+     "element:9 <- native <div data-slot=\"message-scroller\" class=\"group/message-scroller relati",
+     "element:7 <- native <div data-testid=\"turn-minimap\" class=\"pointer-events-none absolute in",
+     "element:3 <- native ResizeObserverEntry",
+     "internal:3 / part of key (HTMLDivElement @75035) -> value (ResizeObserverEntry @74993) pair in WeakMap (table @236785) <- array ",
+     "internal:table <- object WeakMap",
+     "property:entries <- closure e",
+     "hidden:5 <- object system / Context",
+     "property:e <- object e",
+     "context:Lo <- object system / Context",
+     "internal:previous <- object system / Context",
+     "internal:context <- closure ",
+     "context:$t <- object system / Context"
+    ]
+   },
+   {
+    "holder": "property:_rowContainer <- object Rd",
+    "nodes": 24,
+    "path": [
+     "element:4 <- native <div>",
+     "element:4 <- native <div class=\"xterm-rows\" aria-hidden=\"true\">",
+     "property:_rowContainer <- object Rd",
+     "context:this <- object system / Context",
+     "internal:context <- closure ",
+     "element:1 <- native V8Function",
+     "element:2 <- native ScheduledAction",
+     "element:1 <- native DOMTimer",
+     "element:4 <- native InternalNode",
+     "element:1 <- native InternalNode",
+     "element:1 <- native InternalNode",
+     "element:30 <- native Window",
+     "property:globalThis <- object Window / http://127.0.0.1:44387",
+     "shortcut:2 <- synthetic "
+    ]
+   },
+   {
+    "holder": "context:o <- object system / Context",
+    "nodes": 24,
+    "path": [
+     "context:o <- object system / Context",
+     "internal:context <- closure ",
+     "context:Ug <- object system / Context",
+     "internal:context <- closure It",
+     "property:icon <- object Object",
+     "element:2 <- object Array",
+     "context:v <- object system / Context",
+     "internal:previous <- object system / Context",
+     "internal:context <- closure ",
+     "property:saveNotesForClose <- object Window / http://127.0.0.1:44387",
+     "shortcut:2 <- synthetic "
+    ]
+   }
+  ],
+  "largest_retained": [
+   {
+    "type": "object",
+    "name": "hp",
+    "retained_MB": 24.65,
+    "path": [
+     "property:_activeBuffer <- object mm",
+     "property:_inputHandler <- object Nm",
+     "property:_terminal <- object Ld",
+     "context:this <- object system / Context"
+    ]
+   },
+   {
+    "type": "object",
+    "name": "$f",
+    "retained_MB": 24.65,
+    "path": [
+     "property:lines <- object hp",
+     "property:_activeBuffer <- object mm",
+     "property:_inputHandler <- object Nm",
+     "property:_terminal <- object Ld"
+    ]
+   },
+   {
+    "type": "object",
+    "name": "Array",
+    "retained_MB": 24.65,
+    "path": [
+     "property:_array <- object $f",
+     "property:lines <- object hp",
+     "property:_activeBuffer <- object mm",
+     "property:_inputHandler <- object Nm"
+    ]
+   },
+   {
+    "type": "object",
+    "name": "Generator",
+    "retained_MB": 0.71,
+    "path": [
+     "hidden:4 <- hidden system / SourceTextModule",
+     "internal:extension <- object system / Context",
+     "internal:context <- closure OD",
+     "context:xZ <- object system / Context"
+    ]
+   },
+   {
+    "type": "closure",
+    "name": "",
+    "retained_MB": 0.7,
+    "path": [
+     "internal:function <- object Generator",
+     "hidden:4 <- hidden system / SourceTextModule",
+     "internal:extension <- object system / Context",
+     "internal:context <- closure OD"
+    ]
+   },
+   {
+    "type": "closure",
+    "name": "",
+    "retained_MB": 0.53,
+    "path": [
+     "internal:value <- hidden system / Cell",
+     "internal:988 <- array ",
+     "hidden:0 <- hidden system / SourceTextModule",
+     "internal:extension <- object system / Context"
+    ]
+   },
+   {
+    "type": "object",
+    "name": "Uint8Array",
+    "retained_MB": 0.47,
+    "path": [
+     "internal:value <- hidden system / Cell",
+     "internal:4 <- array ",
+     "hidden:0 <- hidden system / SourceTextModule",
+     "element:1 <- native InternalNode"
+    ]
+   },
+   {
+    "type": "object",
+    "name": "ArrayBuffer",
+    "retained_MB": 0.47,
+    "path": [
+     "internal:buffer <- object Uint8Array",
+     "internal:value <- hidden system / Cell",
+     "internal:4 <- array ",
+     "hidden:0 <- hidden system / SourceTextModule"
+    ]
+   },
+   {
+    "type": "object",
+    "name": "Generator",
+    "retained_MB": 0.42,
+    "path": [
+     "hidden:4 <- hidden system / SourceTextModule",
+     "internal:extension <- object system / Context",
+     "internal:previous <- object system / Context",
+     "internal:context <- closure "
+    ]
+   },
+   {
+    "type": "closure",
+    "name": "",
+    "retained_MB": 0.42,
+    "path": [
+     "internal:function <- object Generator",
+     "hidden:4 <- hidden system / SourceTextModule",
+     "internal:extension <- object system / Context",
+     "internal:previous <- object system / Context"
+    ]
+   },
+   {
+    "type": "native",
+    "name": "Modulator",
+    "retained_MB": 0.41,
+    "path": [
+     "element:1 <- native InternalNode",
+     "element:3 <- native InternalNode",
+     "element:1 <- native InternalNode",
+     "element:3 <- synthetic C++ Persistent roots"
+    ]
+   },
+   {
+    "type": "object",
+    "name": "vf",
+    "retained_MB": 0.35,
+    "path": [
+     "context:Oq <- object system / Context",
+     "internal:context <- closure OD",
+     "context:xZ <- object system / Context",
+     "internal:previous <- object system / Context"
+    ]
+   },
+   {
+    "type": "object",
+    "name": "Map",
+    "retained_MB": 0.35,
+    "path": [
+     "property:#t <- object vf",
+     "context:Oq <- object system / Context",
+     "internal:context <- closure OD",
+     "context:xZ <- object system / Context"
+    ]
+   },
+   {
+    "type": "array",
+    "name": "",
+    "retained_MB": 0.35,
+    "path": [
+     "internal:table <- object Map",
+     "property:#t <- object vf",
+     "context:Oq <- object system / Context",
+     "internal:context <- closure OD"
+    ]
+   },
+   {
+    "type": "object",
+    "name": "Object",
+    "retained_MB": 0.28,
+    "path": [
+     "context:I <- object system / Context",
+     "internal:context <- object Generator",
+     "hidden:4 <- hidden system / SourceTextModule",
+     "element:1 <- native InternalNode"
+    ]
+   },
+   {
+    "type": "object",
+    "name": "Generator",
+    "retained_MB": 0.2,
+    "path": [
+     "hidden:4 <- hidden system / SourceTextModule",
+     "internal:extension <- object system / Context",
+     "internal:context <- closure ",
+     "internal:5 <- array "
+    ]
+   },
+   {
+    "type": "native",
+    "name": "Performance",
+    "retained_MB": 0.2,
+    "path": [
+     "element:1 <- native InternalNode",
+     "element:8 <- native InternalNode",
+     "element:31 <- native Window",
+     "property:globalThis <- object Window / http://127.0.0.1:44387"
+    ]
+   },
+   {
+    "type": "closure",
+    "name": "",
+    "retained_MB": 0.2,
+    "path": [
+     "internal:function <- object Generator",
+     "hidden:4 <- hidden system / SourceTextModule",
+     "internal:extension <- object system / Context",
+     "internal:context <- closure "
+    ]
+   },
+   {
+    "type": "object",
+    "name": "Object",
+    "retained_MB": 0.19,
+    "path": [
+     "context:DL <- object system / Context",
+     "internal:previous <- object system / Context",
+     "internal:context <- closure ",
+     "element:0 <- object Array"
+    ]
+   },
+   {
+    "type": "object",
+    "name": "Object",
+    "retained_MB": 0.19,
+    "path": [
+     "context:qp <- object system / Context",
+     "internal:context <- closure OD",
+     "context:xZ <- object system / Context",
+     "internal:previous <- object system / Context"
+    ]
+   },
+   {
+    "type": "object",
+    "name": "Object",
+    "retained_MB": 0.19,
+    "path": [
+     "context:PR <- object system / Context",
+     "internal:context <- closure OD",
+     "context:xZ <- object system / Context",
+     "internal:previous <- object system / Context"
+    ]
+   },
+   {
+    "type": "object",
+    "name": "vf",
+    "retained_MB": 0.16,
+    "path": [
+     "context:this <- object system / Context",
+     "internal:context <- closure ",
+     "internal:11 <- array ",
+     "internal:table <- object Set"
+    ]
+   },
+   {
+    "type": "object",
+    "name": "Map",
+    "retained_MB": 0.16,
+    "path": [
+     "property:#t <- object vf",
+     "context:this <- object system / Context",
+     "internal:context <- closure ",
+     "internal:11 <- array "
+    ]
+   },
+   {
+    "type": "array",
+    "name": "",
+    "retained_MB": 0.16,
+    "path": [
+     "internal:table <- object Map",
+     "property:#t <- object vf",
+     "context:this <- object system / Context",
+     "internal:context <- closure "
+    ]
+   },
+   {
+    "type": "object",
+    "name": "Object",
+    "retained_MB": 0.14,
+    "path": [
+     "property:gfm <- object Object",
+     "context:I <- object system / Context",
+     "internal:context <- object Generator",
+     "hidden:4 <- hidden system / SourceTextModule"
+    ]
+   }
+  ]
+ }
+]
