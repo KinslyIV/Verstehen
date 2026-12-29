@@ -7,6 +7,9 @@ branch differs by two lines in the PDF viewer). Throwaway flows; no app code cha
 
 **The stuck view did not reproduce.** The row collapse that matches the study's jump did.
 
+Later the same day the release was traced in QtWebEngine to a different cause:
+[release-cause-and-codex.md](release-cause-and-codex.md).
+
 ### Reproduced: an older long reply collapses
 
 History: one reply about 3000 px tall, then enough entries that it leaves the newest 12 on the next
