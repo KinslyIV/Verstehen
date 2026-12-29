@@ -1,0 +1,6 @@
+{
+  "mode": "worker",
+  "render_ms": 6544.01,
+  "max_gap_ms": 5.17,
+  "max_delay_over_5ms_ms": 0.17
+}
