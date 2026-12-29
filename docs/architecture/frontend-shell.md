@@ -218,7 +218,8 @@ cards in a preview dialog and displays source selection only when restart needs 
   remembers its real height and the scrollbar stops jumping on the first scroll through a lesson.
   Demo cards still grow when first seen, because they fill in their content only on screen. The
   newest 12 entries (`DeferredRow` `eager`) skip the placeholder, so the view opens pinned at the
-  bottom without a frame where their real heights push it away.
+  bottom without a frame where their real heights push it away. They still remember their height,
+  so a long reply does not collapse and move the view when newer entries push it out of the 12.
 - **Late content holds its space:** while an image loads, `image-placeholder.svelte` takes the
   image's size (the image card's stored size, or the figure SVG's own size), and a diagram whose
   renderer is already loaded draws in its first frame, so nothing pushes the text when it arrives.
