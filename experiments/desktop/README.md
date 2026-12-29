@@ -56,3 +56,10 @@ decided only if CEF is worth adopting. Until then:
 - Numbers from Pixal (headless, software rendering) check that the harness works. Decisions use
   numbers from the Arch laptop on its real compositor.
 - Report failures and missing features next to the numbers.
+
+## Who does what
+
+Sonnet 5.6 and GPT-6.2 Sol implement, and a fresh Sol delegate reviews each branch. Gemini Neon audits
+performance and memory: read-only, once the laptop baseline exists and again on the final
+comparison, with the measurements attached. Its suggestions become experiments and are kept only
+if the harness shows the gain.
