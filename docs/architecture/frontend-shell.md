@@ -200,23 +200,23 @@ cards in a preview dialog and displays source selection only when restart needs 
   destroys it so its renderer exits, and pressing F12 opens a fresh one. Any open DevTools window
   closes with the app. The window icon comes from the package icons (`VERSTEHEN_ICONS_DIR`, else
   `packaging/icons`).
-- **Off-screen rows:** each transcript row is a `content-visibility: auto` placeholder
-  (`message-scroller-item.svelte`, intrinsic size 10 rem) so a long lesson mounts fast; LearnHarness
-  renders every row ([decisions](../decisions.md)). Chromium anchors the scroll position as
-  placeholders take their real height. Once every row has content, `measureRows`
-  (`measure-rows.ts`) draws the rows two at a time for one frame in idle time, so each one
-  remembers its real height and the scrollbar stops jumping on the first scroll through a lesson.
-  Demo cards still grow when first seen, because they fill in their content only on screen. The
-  newest 12 entries (`DeferredRow` `eager`) skip the placeholder, so the view opens pinned at the
-  bottom without a frame where their real heights push it away.
+- **Windowed rows:** every transcript row stays a scroller item, but its content is mounted only
+  near the viewport (`row-window.ts`; LearnHarness renders every row, see
+  [decisions](../decisions.md)). A row mounts within 2 viewport heights and empties past 4, leaving
+  a shell of its last height, so scrolling back and forth does not remount it. Chromium's scroll
+  anchoring holds the view when a row above it mounts at another height. A scroll that lands past
+  the mounted rows (scrollbar drag, fling) mounts the visible ones before the paint. After opening,
+  idle time mounts each unseen row once, newest first, to learn its height; until then its shell is
+  160 px.
+- **Rows that stay mounted:** the newest 12 entries and a focused problem (`TranscriptRow`
+  `kept`); a row the learner clicked, typed, or scrolled in, so what they set there survives; a
+  row holding keyboard focus or part of the selection (selecting everything mounts every row); and
+  a row with a demo card, plugin card, frame, media, or open dialog. A jump to a teaching step
+  mounts its row first (`RowWindow.reveal`). The browser's find-in-page does not see the text of
+  empty rows.
 - **Late content holds its space:** while an image loads, `image-placeholder.svelte` takes the
   image's size (the image card's stored size, or the figure SVG's own size), and a diagram whose
   renderer is already loaded draws in its first frame, so nothing pushes the text when it arrives.
-- **Newest rows first:** when a lesson opens, `session-thread.svelte` mounts every row but wraps
-  each entry in a `DeferredRow`; the scroller items of all but the last 12 entries mount empty,
-  and their content renders 6 entries per painted frame. The row count never changes, so the
-  scroller's prepend and append logic stays out of it, and an off-screen row keeps its
-  placeholder size while its content renders, so the scroll position does not move.
 - **Settings → Tools on the desktop:** the Demo browser section is hidden when `/api/health` says
   `desktop: true`, because the desktop checks demos in its own engine ([jobs](jobs.md)).
 - **Settings → Models:** the slot pickers, then a refresh button with a status line (updated, which

@@ -223,9 +223,9 @@ merges.
   unproven; no dependency was speculatively prebundled and no test was weakened or retried.
   A loaded scoped run on 2026-12-28 failed the same way in `markdown-input.svelte.test.ts`
   (`typed_markdown_formats_live_and_emits_its_source`); it passed alone and in the next run.
-- **Long transcript rendering.** Off-screen rows are `content-visibility` placeholders on the
-  Chromium-based desktop, so layout and paint skip them, but every row's DOM nodes still mount on
-  open. Confirm the open time of a long lesson on the laptop.
+- **Long transcript rendering.** Only rows near the view are mounted; the browser's find-in-page
+  (a paired browser, not the desktop or Android app, which have none) misses the other rows. Confirm
+  memory, open time, and scrolling of a long lesson on the laptop.
 - **Native graph pinch on QtWebEngine is unverified.** The Chromium flows cover wheel and
   Ctrl+wheel graph zoom; a two-finger trackpad pinch in the installed app may still magnify the
   page instead of reaching the graph. Check it on the laptop.

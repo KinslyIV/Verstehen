@@ -10,7 +10,7 @@
 	import CodePage from '#lib/code/code-page.svelte';
 	import OpenOnLaptop from '#lib/code/open-on-laptop.svelte';
 	import { isTerminalFocused } from '#lib/code/focus.js';
-	import DeferredRow from '#lib/session/deferred-row.svelte';
+	import TranscriptRow from '#lib/session/transcript-row.svelte';
 	import {
 		OPENING_FAILURE,
 		awaitsOpening,
@@ -150,10 +150,10 @@
 	const dividers = $derived(compactionDividers(controller.entries));
 	const outcomes = $derived(proposalOutcomes(controller.entries));
 	const jobsByCall = $derived(new Map(controller.jobs.jobs.map((job) => [job.tool_call_id, job])));
-	const FIRST_ROWS = 12;
-	const BATCH_ROWS = 6;
-	let revealed = $state(FIRST_ROWS);
-	const deferredRows = $derived(Math.max(0, controller.entries.length - revealed));
+	/** The newest entries always stay mounted, so a lesson opens pinned to the bottom at real size. */
+	const KEPT_ROWS = 12;
+	const rowWindow = new Scroller.RowWindow();
+	Scroller.setRowWindow(rowWindow);
 	let viewport = $state<HTMLDivElement | null>(null);
 	let lesson = $state<HTMLElement | null>(null);
 	let dockBlock = $state<HTMLDivElement | null>(null);
@@ -215,29 +215,7 @@
 		});
 	});
 
-	/** Opening a lesson renders its newest rows' content at once, then older rows' a batch per painted frame. */
-	$effect(() => {
-		const total = controller.entries.length;
-		if (revealed === Infinity || total === 0) return;
-		let timer: ReturnType<typeof setTimeout> | undefined;
-		const frame = requestAnimationFrame(
-			() =>
-				(timer = setTimeout(() => {
-					revealed = revealed + BATCH_ROWS >= total ? Infinity : revealed + BATCH_ROWS;
-				}))
-		);
-		return () => {
-			cancelAnimationFrame(frame);
-			clearTimeout(timer);
-		};
-	});
-
-	/** Once every row has content, rows are measured in idle time so the scrollbar knows real heights. */
-	$effect(() => {
-		if (revealed !== Infinity || !viewport) return;
-		void controller.entries.length;
-		return Scroller.measureRows(viewport);
-	});
+	$effect(() => (viewport ? rowWindow.attach(viewport) : undefined));
 
 	function handleScroll() {
 		if (!viewport) return;
@@ -350,15 +328,12 @@
 	}
 
 	$effect(() => {
-		if (controller.isCode) return;
-		if (problem) revealed = Infinity;
-		focusedProblem = problem;
+		if (!controller.isCode) focusedProblem = problem;
 	});
 
-	/** Renders every row, then scrolls a teaching step into view and flashes it. */
-	async function jumpToStep(step: TeachingStep) {
-		revealed = Infinity;
-		await tick();
+	/** Mounts the step's row, then scrolls the step into view and flashes it. */
+	function jumpToStep(step: TeachingStep) {
+		rowWindow.reveal(step.entryId);
 		const target = viewport && teachingStepElement(viewport, step);
 		if (!target) return;
 		target.scrollIntoView({ block: 'start' });
@@ -503,9 +478,10 @@
 							{@const card = cards.get(entry.entry_id!)}
 							{@const block = planSnapshot(entry)}
 							{@const graphContext = graphContextOf(entry)}
-							<DeferredRow
-								deferred={index < deferredRows}
-								eager={index >= controller.entries.length - FIRST_ROWS}
+							<TranscriptRow
+								entryId={entry.entry_id}
+								kept={index >= controller.entries.length - KEPT_ROWS ||
+									entry.entry_id === focusedProblem}
 							>
 								{#if dividers.cutBefore && entry.entry_id === dividers.cutBefore.entryId}<Scroller.Item>
 										<div
@@ -726,7 +702,7 @@
 										</p>
 									</Scroller.Item>
 								{/each}
-							</DeferredRow>
+							</TranscriptRow>
 						{/each}
 						{#if controller.compacting}<p
 								data-testid="compacting-indicator"

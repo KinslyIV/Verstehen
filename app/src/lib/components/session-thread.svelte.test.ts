@@ -4,6 +4,7 @@ import { userEvent } from 'vitest/browser';
 import { questionBatch } from '#lib/questions/question-fixtures.js';
 import { render } from 'vitest-browser-svelte';
 import * as api from '#lib/api/client.js';
+import type { Entry } from '#lib/api/client.js';
 import { stashOpening } from '#lib/session/opening.js';
 import { COMPOSER_DRAFTS_STORAGE_KEY } from '#lib/session/composer-drafts.js';
 import SessionThread from './session-thread.svelte';
@@ -1022,4 +1023,151 @@ test('a_saved_tutor_quote_shows_as_a_card_on_the_message_and_the_answer', async 
 	expect(text.some((value) => value?.includes('Priors update'))).toBe(true);
 	expect(text.some((value) => value?.includes('A quoted answer note'))).toBe(true);
 	expect(text.every((value) => value?.includes('Tutor quote'))).toBe(true);
+});
+
+/** A lesson far taller than the view: each exchange is one learner and one tutor row. */
+async function longLesson(first: Entry[] = []) {
+	const exchanges: Entry[] = Array.from({ length: 40 }, (_, turn): Entry[] => [
+		{ kind: 'user' as const, entry_id: `u${turn}`, text: `Question ${turn}` },
+		{
+			kind: 'assistant' as const,
+			entry_id: `a${turn}`,
+			stop_reason: 'stop' as const,
+			parts: [
+				{ type: 'thinking' as const, thinking: `Weighing ${turn}.`, redacted: false },
+				{
+					type: 'text' as const,
+					text: `Answer ${turn}\n\n${'A slope compares rise with run. '.repeat(1 + (turn % 5) * 3)}`
+				}
+			]
+		}
+	]).flat();
+	const entries = [...first, ...exchanges];
+	let jump: (step: { entryId: string }) => void = () => {};
+	vi.mocked(api.getSession).mockResolvedValue({
+		side_segments: { by_entry: {}, entry_points: {}, current: null },
+		id: 'long',
+		title: 'Long lesson',
+		kind: 'teach',
+		turn_in_flight: false,
+		turn_error: null,
+		entries
+	});
+	const target = document.body.appendChild(document.createElement('div'));
+	target.style.height = '600px';
+	const screen = await render(SessionThreadHost, {
+		target,
+		props: { id: 'long', onwatch: (found) => (jump = found) }
+	});
+	await expect.element(screen.getByText('Answer 39')).toBeInTheDocument();
+	const viewport = screen.container.querySelector<HTMLElement>(
+		'[data-slot=message-scroller-viewport]'
+	)!;
+	const rows = () => [...viewport.querySelectorAll('[data-slot=message-scroller-item]')];
+	const empty = () => viewport.querySelectorAll('[data-unmounted]').length;
+	const has = (text: string) => viewport.textContent!.includes(text);
+	const toEnd = () => viewport.scrollTo(0, viewport.scrollHeight);
+	/** Every row drawn once, and only those near the view still hold content. */
+	const unseen = () => rows().some((row) => row.getAttribute('style')?.includes('height: 160px'));
+	const settled = () =>
+		expect.poll(() => has('Question 0') || unseen() || empty() < 30, { timeout: 8000 }).toBe(false);
+	await settled();
+	const jumpTo = (entryId: string) => jump({ entryId });
+	return { target, screen, viewport, rows, empty, has, toEnd, settled, jumpTo };
+}
+
+test('a_long_lesson_keeps_only_rows_near_the_view_mounted_and_opens_at_its_end', async () => {
+	const { screen, rows, empty } = await longLesson();
+	expect(rows().length).toBeGreaterThanOrEqual(80);
+	expect(rows().length - empty()).toBeLessThan(50);
+	await expect.element(screen.getByText('Answer 39')).toBeInViewport();
+});
+
+test('rows_mount_when_scrolled_near_and_leave_their_height_behind', async () => {
+	const { viewport, has, toEnd, settled } = await longLesson();
+	const height = viewport.scrollHeight;
+	viewport.scrollTo(0, 0);
+	await expect.poll(() => has('Question 0')).toBe(true);
+	toEnd();
+	await settled();
+	expect(Math.abs(viewport.scrollHeight - height)).toBeLessThan(2);
+});
+
+test('a_jump_past_the_mounted_rows_fills_the_view_before_it_paints', async () => {
+	const { viewport } = await longLesson();
+	viewport.scrollTop = 0;
+	await new Promise((done) => requestAnimationFrame(done));
+	const { bottom } = viewport.getBoundingClientRect();
+	const visible = [...viewport.querySelectorAll('[data-slot=message-scroller-item]')].filter(
+		(row) => row.getBoundingClientRect().top < bottom
+	);
+	expect(visible.length).toBeGreaterThan(0);
+	expect(visible.filter((row) => row.hasAttribute('data-unmounted'))).toEqual([]);
+});
+
+test('a_jump_to_a_step_far_up_mounts_it_and_shows_it', async () => {
+	const { screen, has, jumpTo } = await longLesson();
+	expect(has('Question 0')).toBe(false);
+	jumpTo('a0');
+	await expect.element(screen.getByText('Answer 0', { exact: false }).first()).toBeInViewport();
+});
+
+test('a_demo_far_from_view_keeps_its_row', async () => {
+	const { viewport, has, empty } = await longLesson([
+		{
+			kind: 'marker',
+			entry_id: 'demo',
+			marker_type: 'subagent-steer',
+			content: 'The demo is built.',
+			display: true,
+			details: { kind: 'demo', result: { title: 'Secant', html: '<p>demo</p>' } }
+		}
+	]);
+	expect(viewport.querySelector('[data-testid=demo-card]')).not.toBeNull();
+	expect(has('Question 0')).toBe(false);
+	expect(empty()).toBeGreaterThan(30);
+});
+
+test('rows_mounting_above_at_another_width_do_not_move_what_is_read', async () => {
+	const { target, viewport, rows } = await longLesson();
+	// Every remembered height is now wrong, so each row mounting above changes the content's height.
+	target.style.width = '320px';
+	const frames = () =>
+		new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+	await frames();
+	for (let step = 0; step < 30; step++) {
+		const middle = viewport.getBoundingClientRect().top + viewport.clientHeight / 2;
+		const read = rows().find((row) => row.getBoundingClientRect().bottom > middle)!;
+		const before = read.getBoundingClientRect().top;
+		viewport.scrollTop -= 150;
+		await frames();
+		expect(Math.abs(read.getBoundingClientRect().top - before - 150)).toBeLessThan(2);
+	}
+});
+
+test('a_row_the_learner_used_stays_mounted', async () => {
+	const { viewport, has, toEnd, empty } = await longLesson();
+	viewport.scrollTo(0, 0);
+	await expect.poll(() => has('Question 0')).toBe(true);
+	viewport.querySelector<HTMLButtonElement>('[data-slot=message-scroller-item] button')!.focus();
+	const thinking = [...viewport.querySelectorAll('button')].find((button) =>
+		button.textContent!.includes("AGENT'S THINKING")
+	)!;
+	await userEvent.click(thinking);
+	await expect.poll(() => has('Weighing 0.')).toBe(true);
+	(document.activeElement as HTMLElement).blur();
+	toEnd();
+	await expect.poll(() => has('Question 0')).toBe(false);
+	expect(has('Weighing 0.')).toBe(true);
+	expect(empty()).toBeGreaterThan(30);
+});
+
+test('a_selection_across_the_lesson_mounts_and_keeps_the_rows_it_covers', async () => {
+	const { viewport, has, empty, settled } = await longLesson();
+	getSelection()!.selectAllChildren(viewport);
+	await expect.poll(empty).toBe(0);
+	expect(getSelection()!.toString()).toContain('Question 0');
+	getSelection()!.removeAllRanges();
+	await settled();
+	expect(has('Question 0')).toBe(false);
 });

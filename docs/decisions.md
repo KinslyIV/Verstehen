@@ -1007,12 +1007,10 @@ stale grade.
   click-to-jump; LH has no turn navigation beyond its scroll-to-bottom button.
 - **Demos zoom in place:** LH opens images and figures fullscreen but not demos; Verstehen zooms a
   demo in a dialog without remounting its iframe, so its state survives.
-- **Off-screen transcript rows are `content-visibility` placeholders** so a long lesson opens
-  fast, and once every row has content they are drawn two at a time in idle time so the scrollbar
-  knows their real height; LH renders every row.
-- **Opening a lesson renders its newest 12 rows' content first** and older rows' content 6 per
-  painted frame, so the lesson's end shows in well under half the time; those 12 rows skip the
-  placeholder so the lesson opens pinned to the bottom without a jump. LH renders every row at once.
+- **Only transcript rows near the view are mounted:** rows farther than a few screens are empty
+  shells of their last height, which cuts a long lesson's page memory; rows the learner used, and
+  demo and plugin cards, stay mounted. The browser's find-in-page misses the text of empty rows.
+  LH renders every row.
 - **Streamed text is revealed in whole words about 30 times a second**, faster as the backlog grows,
   and snaps when the stream ends or reduced motion is set; LH shows text as it arrives.
 - **Demo iframes load near the viewport and unload far off-screen** (about two viewport heights),
