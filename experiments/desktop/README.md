@@ -81,6 +81,9 @@ get no extra work unless they come for free.
 ## Rules
 
 - **Never** use `~/.local/share/verstehen`; each run gets a fresh temporary data directory.
+- Pixal shows that a change works: one pair is enough, and only measurements, verify flows and
+  `make check` take its shared lock. The three pairs that decide run on the laptop. A step that keeps
+  failing is dropped and reported after a third try.
 - Checks, by the user's decision: run the tests, and only the verify flows for what changed. Never the
   full verify suite in this investigation.
 - Scripted model for every comparison. Real models only in the live runs below; never read or copy
