@@ -202,13 +202,13 @@ cards in a preview dialog and displays source selection only when restart needs 
   `packaging/icons`).
 - **Windowed rows:** every transcript row stays a scroller item, but its content is mounted only
   near the viewport (`row-window.ts`; LearnHarness renders every row, see
-  [decisions](../decisions.md)). A row mounts within 2 viewport heights and empties past 4, leaving
-  a shell of its last height, so scrolling back and forth does not remount it. Chromium's scroll
-  anchoring holds the view when a row above it mounts at another height. A scroll that lands past
-  the mounted rows (scrollbar drag, fling) mounts the visible ones before the paint. After opening,
-  idle time mounts each unseen row once, newest first, to learn its height (kept in whole pixels,
-  like scroll positions, so a reader above does not move by a fraction); until then its shell is
-  160 px.
+  [decisions](../decisions.md)). Rows in view mount before the paint, also after a jump (scrollbar
+  drag, fling); rows within 2 viewport heights follow over the frames in which nothing scrolls,
+  closest first. Rows past 4 empty once scrolling pauses, leaving a shell of their last height, so
+  scrolling back and forth does not remount them. Chromium's scroll anchoring holds the view when a
+  row above it mounts at another height. After opening, idle time mounts each unseen row once,
+  newest first, to learn its height (kept in whole pixels, like scroll positions, so a reader above
+  does not move by a fraction); until then its shell is 160 px.
 - **Rows that stay mounted:** the newest 12 entries and a focused problem (`TranscriptRow`
   `kept`); a row the learner clicked, typed, or scrolled in, so what they set there survives; a
   row holding keyboard focus or part of the selection (selecting everything mounts every row); and

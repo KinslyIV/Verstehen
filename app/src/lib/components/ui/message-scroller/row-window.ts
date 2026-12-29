@@ -4,6 +4,10 @@ import { flushSync, getContext, setContext } from 'svelte';
 const MOUNT_MARGIN = 2;
 const UNMOUNT_MARGIN = 4;
 const MEASURE_BATCH = 2;
+/** Time each frame gives to mounting rows that are near the view but not in it. */
+const FILL_BUDGET_MS = 6;
+/** Far rows are emptied once the reports pause this long, so a fast scroll does not pay for it. */
+const SWEEP_PAUSE_MS = 200;
 /** Content that a remount would restart or lose, so its row stays mounted. */
 const LIVE = [
 	'iframe',
@@ -39,7 +43,9 @@ export class RowWindow {
 	#mountObserver?: IntersectionObserver;
 	#unmountObserver?: IntersectionObserver;
 	#idle = 0;
-	#sweep = 0;
+	#fill = 0;
+	#scrolled = false;
+	#sweep: ReturnType<typeof setTimeout> | undefined;
 	#carry = 0;
 
 	/** Starts windowing inside `viewport`; returns a function that stops it. */
@@ -52,7 +58,10 @@ export class RowWindow {
 			this.#observe(height);
 		});
 		resized.observe(viewport);
-		const scroll = () => this.#mountVisible();
+		const scroll = () => {
+			this.#scrolled = true;
+			this.#mountVisible();
+		};
 		const interact = (event: Event) => {
 			const row = (event.target as Element).closest?.('[data-slot=message-scroller-item]');
 			if (row) this.#touched.add(row);
@@ -77,8 +86,9 @@ export class RowWindow {
 			viewport.removeEventListener('focusout', release);
 			document.removeEventListener('selectionchange', select);
 			cancelIdleCallback(this.#idle);
-			cancelAnimationFrame(this.#sweep);
-			this.#idle = this.#sweep = 0;
+			cancelAnimationFrame(this.#fill);
+			clearTimeout(this.#sweep);
+			this.#idle = this.#fill = 0;
 			this.#viewport = undefined;
 		};
 	}
@@ -124,17 +134,14 @@ export class RowWindow {
 			rootMargin: `${screens * height}px 0px`
 		});
 		this.#mountObserver = new IntersectionObserver((entries) => {
-			const entering: WindowedRow[] = [];
 			for (const { target, isIntersecting } of entries) {
 				const row = this.#rows.get(target);
 				if (!row) continue;
-				if (!isIntersecting) this.#near.delete(row);
-				else {
-					this.#near.add(row);
-					entering.push(row);
-				}
+				if (isIntersecting) this.#near.add(row);
+				else this.#near.delete(row);
 			}
-			this.#mount(entering);
+			this.#mountVisible();
+			this.#scheduleFill();
 			this.#scheduleMeasure();
 		}, options(MOUNT_MARGIN));
 		this.#unmountObserver = new IntersectionObserver((entries) => {
@@ -165,9 +172,33 @@ export class RowWindow {
 	}
 
 	#scheduleSweep() {
-		this.#sweep ||= requestAnimationFrame(() => {
-			this.#sweep = 0;
-			this.#release(this.#far);
+		clearTimeout(this.#sweep);
+		this.#sweep = setTimeout(() => this.#release(this.#far), SWEEP_PAUSE_MS);
+	}
+
+	/** Mounts near rows, closest first, over the frames in which nothing scrolled. */
+	#scheduleFill() {
+		this.#fill ||= requestAnimationFrame(() => {
+			this.#fill = 0;
+			if (!this.#viewport) return;
+			if (this.#scrolled) {
+				this.#scrolled = false;
+				return this.#scheduleFill();
+			}
+			const { top, height } = this.#viewport.getBoundingClientRect();
+			const middle = top + height / 2;
+			const waiting = [...this.#near]
+				.filter((row) => !row.mounted())
+				.map((row) => {
+					const box = row.element.getBoundingClientRect();
+					return { row, away: Math.abs((box.top + box.bottom) / 2 - middle) };
+				})
+				.sort((a, b) => a.away - b.away);
+			const until = performance.now() + FILL_BUDGET_MS;
+			let done = 0;
+			while (done < waiting.length && (done === 0 || performance.now() < until))
+				this.#mount([waiting[done++]!.row]);
+			if (done < waiting.length) this.#scheduleFill();
 		});
 	}
 

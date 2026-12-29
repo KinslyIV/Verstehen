@@ -1112,6 +1112,16 @@ test('a_jump_past_the_mounted_rows_fills_the_view_before_it_paints', async () =>
 	expect(visible.filter((row) => row.hasAttribute('data-unmounted'))).toEqual([]);
 });
 
+test('rows_just_outside_the_view_mount_once_the_scrolling_stops', async () => {
+	const { viewport, rows } = await longLesson();
+	viewport.scrollTop = 0;
+	const near = () => {
+		const { bottom } = viewport.getBoundingClientRect();
+		return rows().filter((row) => row.getBoundingClientRect().top < bottom + viewport.clientHeight);
+	};
+	await expect.poll(() => near().filter((row) => row.hasAttribute('data-unmounted'))).toEqual([]);
+});
+
 test('a_jump_to_a_step_far_up_mounts_it_and_shows_it', async () => {
 	const { screen, has, jumpTo } = await longLesson();
 	expect(has('Question 0')).toBe(false);
