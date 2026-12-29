@@ -4,7 +4,6 @@ import gc
 import sys
 
 from verstehen.store.database import Database
-from verstehen.teaching.pdf_lock import PDF_LOCK
 
 
 def trim_heap() -> None:
@@ -19,18 +18,8 @@ def trim_heap() -> None:
         trim(0)
 
 
-def shrink_pdf_cache() -> None:
-    """Evict MuPDF's global cache when PyMuPDF is already loaded, without importing it."""
-    pymupdf = sys.modules.get("pymupdf")
-    if pymupdf is None:
-        return
-    with PDF_LOCK:
-        pymupdf.TOOLS.store_shrink(100)
-
-
 def reclaim_pdf_memory() -> None:
-    """Release MuPDF's cache, Python cycles, and freed glibc heap pages after PDF work."""
-    shrink_pdf_cache()
+    """Release Python cycles and freed glibc heap pages after PDF work."""
     gc.collect()
     trim_heap()
 
@@ -40,6 +29,5 @@ async def trim_memory(database: Database, interval: float = 300) -> None:
     while True:
         await asyncio.sleep(interval)
         await database.shrink_memory()
-        await asyncio.to_thread(shrink_pdf_cache)
         gc.collect()
         trim_heap()

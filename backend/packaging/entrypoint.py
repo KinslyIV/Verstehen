@@ -3,6 +3,7 @@ import sys
 from pathlib import Path
 
 from verstehen.arguments import parse_arguments
+from verstehen.pdf import CHILD_FLAG
 from verstehen.terminal.pty_child import PTY_CHILD_FLAG, exec_on_pty
 
 SERVER_REFUSED = (
@@ -12,6 +13,11 @@ SERVER_REFUSED = (
 
 
 def run() -> None:
+    if sys.argv[1:2] == [CHILD_FLAG]:
+        from verstehen.pdf.child import main as run_pdf_child
+
+        run_pdf_child(*sys.argv[2:])
+        return
     if sys.argv[1:2] == [PTY_CHILD_FLAG]:
         exec_on_pty(sys.argv[2:])
         return
