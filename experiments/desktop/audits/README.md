@@ -1,0 +1,28 @@
+# Audits
+
+## Neon, on the laptop baseline (29 December 2026)
+
+Read-only audit by Gemini Neon of the [baseline](../results/laptop/2026-12-29-baseline/SUMMARY.md).
+Gains are its estimates until a branch measures them.
+
+**Verdict on the original question:** the evidence says no large saving needs Qt replaced or the
+backend split. CEF saved about 5% in the rough Pixal test; the split helps stalls caused by Python,
+not memory.
+
+| # | Proposal | Estimated gain | Branch |
+|---|---|---|---|
+| 1 | Keep NVIDIA's EGL libraries out when Mesa renders | 20-23 MB idle | `exp/desktop-knobs` |
+| 2 | Allocator settings or another allocator for the renderer heap; fewer raster threads | 50-120 MB after closing | `exp/desktop-knobs` |
+| 3 | Shorter terminal scrollback, earlier eviction | 15-30 MB per heavy terminal | later; changes what the learner keeps |
+| 4 | Lighter math, prose and code DOM | 60-140 MB at the peak | `exp/app-light-dom` |
+| 5 | Streamed text stops re-deriving the whole thread; first text without a full refresh | stream gap 683 to under 100 ms, first text 200-450 ms sooner | `exp/app-streaming` |
+| 6 | Mount only the rows near the viewport | 150-300 MB at the peak | after 4; breaks find-in-page, needs the user |
+| 7 | Defer backend imports | 30-55 MB idle, faster start | later |
+
+**Correction:** the audit expects glibc's mmap threshold to grow dynamically. `configure_heap_limits`
+sets `MALLOC_TRIM_THRESHOLD_`, which turns that off, so 131072 would change nothing; the branch
+tests lower values.
+
+**Rejected by the audit:** trimming the renderer from outside (sandboxed, no hook), DevTools memory
+pressure (needs a debugging port), discarding the page (loses live terminals), a separate GPU process,
+and more frequent backend trims (measured: frees nothing).
