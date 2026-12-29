@@ -92,6 +92,7 @@ class Sampler:
         status = processes.read_status(pid)
         self.registry[pid] = {
             "ppid": stat.ppid,
+            "born": entry["born"] if entry else stat.ppid,
             "tty": stat.tty,
             "args": [arg.replace(HOME, "~") for arg in args],
             "seccomp": int(status.get("Seccomp", 0)),
@@ -106,6 +107,7 @@ class Sampler:
             {pid: e["ppid"] for pid, e in entries.items()},
             {pid: e["tty"] for pid, e in entries.items()},
             self.app.pid,
+            {pid: e["born"] for pid, e in entries.items()},
         )
 
     def results(self) -> dict:

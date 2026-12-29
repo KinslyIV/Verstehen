@@ -12,6 +12,7 @@ KEYS = {
     "Enter": {"code": "Enter", "windowsVirtualKeyCode": 13, "text": "\r"},
     "Escape": {"code": "Escape", "windowsVirtualKeyCode": 27},
     "Backspace": {"code": "Backspace", "windowsVirtualKeyCode": 8},
+    "ArrowLeft": {"code": "ArrowLeft", "windowsVirtualKeyCode": 37},
 }
 
 

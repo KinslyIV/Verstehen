@@ -232,6 +232,59 @@ def comparable(records: list[dict]) -> list[dict]:
     return [r for r in records if r.get("phase") != "backend-pdf"]
 
 
+# A study step is compared with these same actions done alone.
+STUDY_BASELINES = {
+    "study-open": ("alone-open",),
+    "study-reply+pdf": ("alone-reply", "alone-pdf"),
+    "study-reply+side": ("alone-reply", "alone-side"),
+    "study-job+note": ("alone-job", "alone-note"),
+    "study-demo": ("alone-demo",),
+    "study-tabs": ("alone-tabs",),
+}
+
+
+def study_values(run: dict) -> dict[tuple[str, str], float]:
+    """(step, measure) for every study step, the median over its repetitions."""
+    found: dict[tuple[str, str], list[float]] = {}
+    footprint = totals(run, "footprint") if pss_usable(run) else []
+    for phase in run.get("phases", []):
+        step = phase["name"]
+        if not step.startswith(("alone-", "study-")) or "end" not in phase:
+            continue
+        for measure, value in step_values(run, phase, footprint).items():
+            found.setdefault((step, measure), []).append(value)
+    return {key: median(values) for key, values in found.items()}
+
+
+def step_values(
+    run: dict, phase: dict, footprint: list[tuple[float, float]]
+) -> dict[str, float]:
+    """What one repetition of a study step showed."""
+
+    def mine(kind: str) -> list[dict]:
+        key = (phase["name"], phase["cycle"])
+        return [r for r in run.get(kind, []) if (r["phase"], r["cycle"]) == key]
+
+    values: dict[str, float] = {}
+    timed = mine("timings")
+    for name in dict.fromkeys(t["name"] for t in timed):
+        values[name] = median(t["ms"] for t in timed if t["name"] == name)
+    if keys := [e["ms"] for e in mine("events") if e["type"] == "keydown"]:
+        values["typing delay p95 ms"] = percentile(keys, 95)
+    if gaps := [g for r in mine("frames") for g in r["gaps"]]:
+        values["frame gap p95 ms"] = percentile(gaps, 95)
+        values["frame gap max ms"] = max(gaps)
+    for stream in mine("updates"):
+        if stream["gaps"]:
+            values[f"{stream['name']} gap p95 ms"] = percentile(stream["gaps"], 95)
+    probes = run.get("probe", [])
+    if during := [s["ms"] for s in probes if phase["start"] <= s["t"] <= phase["end"]]:
+        values["backend request p95 ms"] = percentile(during, 95)
+    if sizes := in_phase(footprint, phase):
+        values["footprint peak MB"] = max(sizes)
+    return values
+
+
 def summarize(run: dict) -> dict[str, float | None]:
     """The metrics `compare` and the report headline use; None means not trustworthy."""
     metrics: dict[str, float | None] = {
@@ -239,6 +292,8 @@ def summarize(run: dict) -> dict[str, float | None]:
         for name, value in run.get("milestones", {}).items()
     }
     metrics |= memory_metrics(run)
+    if run["options"].get("study"):
+        return metrics | {f"{s} {m}": v for (s, m), v in study_values(run).items()}
     metrics |= backend_pdf_metrics(run)
     if idle := phase_named(run, "idle"):
         used = cpu_seconds(run, idle["end"]) - cpu_seconds(run, idle["start"])

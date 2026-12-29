@@ -142,6 +142,33 @@
 		return { from: frames.from, to: performance.now(), gaps: frames.gaps };
 	}
 
+	const updates = {};
+
+	/** Gaps between the changes of text under `root`, which is how a stream reaches the learner. */
+	function startUpdates(name, root) {
+		const run = { gaps: [], last: null };
+		run.observer = new MutationObserver((list) => {
+			const changed = list.some((change) => {
+				const node = change.target;
+				const element = node.nodeType === Node.TEXT_NODE ? node.parentElement : node;
+				if (!element?.closest(root) || element.closest('[data-testid="dispatch-card"]'))
+					return false;
+				return change.type === 'characterData' || change.addedNodes.length > 0;
+			});
+			if (!changed) return;
+			const now = performance.now();
+			if (run.last !== null) run.gaps.push(now - run.last);
+			run.last = now;
+		});
+		run.observer.observe(document, { subtree: true, childList: true, characterData: true });
+		updates[name] = run;
+	}
+
+	function stopUpdates(name) {
+		updates[name].observer.disconnect();
+		return updates[name].gaps;
+	}
+
 	/** The first visible element matching a selector whose label or text equals `name`. */
 	function find(selector, name) {
 		return [...document.querySelectorAll(selector)].find(
@@ -175,6 +202,8 @@
 		untilText,
 		startFrames,
 		stopFrames,
+		startUpdates,
+		stopUpdates,
 		find,
 		point
 	};

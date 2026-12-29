@@ -216,13 +216,27 @@ class Scenarios:
     def pdf(self, number: int) -> None:
         files = self.manifest["files"]
         self.open_session(files, "files session", "switch_ms")
+        self.open_pdf(files)
+        self.scroll_pdf(files["pages"])
+        if files["selectable"]:
+            self.select_pdf_text()
+        self.record.mark("pdf-open")
+        self.record.screenshot("pdf-open")
+        self.page.click(f'[aria-label="Close {files["pdf"]}"]')
+        self.page.wait_for(gone('[data-testid="pdf-viewer"]'), "PDF closed")
+        self.close_panel()
+
+    def open_pdf(self, files: dict, width: int = 700, drag: int = 600) -> None:
+        """Open the PDF from the Files tree of the session on screen."""
         if not self.panel_open():
             self.page.click(PANEL_TOGGLE)
         self.page.click('[role="tab"]', "Files")
         panel = self.page.point('[data-testid="files-panel"]')
-        if panel["width"] < 700:
+        if panel["width"] < width:
             handle = self.page.point('[aria-label="Resize right panel"]')
-            self.page.drag((handle["x"], handle["y"]), (handle["x"] - 600, handle["y"]))
+            self.page.drag(
+                (handle["x"], handle["y"]), (handle["x"] - drag, handle["y"])
+            )
         tree = '[data-testid="file-tree"] button'
         for folder in files["folders"]:
             self.page.point(tree, folder["name"])
@@ -244,14 +258,6 @@ class Scenarios:
             f"document.querySelectorAll('[data-testid=\"pdf-page\"]').length === {files['pages']}",
             "all PDF pages listed",
         )
-        self.scroll_pdf(files["pages"])
-        if files["selectable"]:
-            self.select_pdf_text()
-        self.record.mark("pdf-open")
-        self.record.screenshot("pdf-open")
-        self.page.click(f'[aria-label="Close {files["pdf"]}"]')
-        self.page.wait_for(gone('[data-testid="pdf-viewer"]'), "PDF closed")
-        self.close_panel()
 
     def scroll_pdf(self, pages: int) -> None:
         box = self.page.point('[data-testid="pdf-scroller"]')

@@ -40,6 +40,33 @@ also wrap the whole command in it. Put the baseline first; CEF has no sandbox, s
 Without a display: `xvfb-run -a -s "-screen 0 1920x1080x24" make desktop-bench VARIANT=qt`.
 The `-s` matters, because xvfb-run defaults to 640x480 in 8-bit color.
 
+## Study session
+
+`run qt --study` (or `compare ... --study`) replaces the phases with one long lesson where features
+overlap. Every action is first done alone, then the session repeats `--repeats` times (3) in one app
+process: the PDF is scrolled and selected while the teacher streams, a side question runs beside a
+second reply, a note is typed while the PDF job runs, the question is answered with the job's result
+card on screen, the demo card is zoomed, the panel tabs and graph are switched, then `--quiet`
+seconds (60) of reading and notes, everything closed and `--settle` (60 s). The report compares
+each overlapped step with the same action alone. A step that did not happen, or an overlap that
+ended early, fails the run. A job result is not delivered while a question waits for an answer, so
+the job finishes first and its wake turn asks the question.
+
+The harness presses the thread's "scroll to end" arrow where a learner would: before typing the
+next message, and after the second streamed reply starts, because the app can leave that reply below
+the fold. That reply's first visible text is therefore not timed; its stream gaps are.
+While a reply's first text streams, the side panel has no input, so the side question is asked on
+the previous teacher message with its own side button, opened just before the next one is sent.
+
+## Live runs
+
+`live claude_code|antigravity|codex [variant]` runs real models once through the app: one question
+and answer, one side question, one PDF job on [fixtures/live.pdf](fixtures/live.pdf) and one demo.
+`--pdf` reads another file, copied into the temporary folder, instead of the fixture. It uses the
+provider's subscription, never retries and saves numbers only. Codex uses the data
+directory `~/bench-artifacts/live-codex`, signed in there beforehand; the others use a temporary one.
+Provider CLIs and what they start are the `provider` class, outside the app totals.
+
 ## Reading the numbers
 
 - **footprint** is PSS + SwapPss (from `smaps_rollup`), the headline memory figure. App totals leave

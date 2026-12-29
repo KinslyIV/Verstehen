@@ -10,6 +10,7 @@ from pathlib import Path
 from bench.compare import compare
 from bench.ladder import ladder
 from bench.launcher import REPOSITORY, become_subreaper
+from bench.live import PDF, PROVIDERS, run_live
 from bench.report import render_directory
 from bench.run import Options, run_once
 from bench.selftest import selftest
@@ -20,7 +21,14 @@ RESULTS = REPOSITORY / "experiments" / "desktop" / "results"
 def run_options(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--cycles", type=int, default=Options.cycles)
     parser.add_argument("--idle", type=float, default=Options.idle)
-    parser.add_argument("--settle", type=float, nargs="+", default=Options().settle)
+    parser.add_argument("--settle", type=float, nargs="+", help="idle after closing")
+    parser.add_argument(
+        "--study", action="store_true", help="the study session instead of the phases"
+    )
+    parser.add_argument("--repeats", type=int, default=Options.repeats)
+    parser.add_argument(
+        "--quiet", type=float, default=Options.quiet, help="seconds of study after it"
+    )
     parser.add_argument(
         "--long", action="store_true", help="also wait for the 300 s trim"
     )
@@ -56,6 +64,15 @@ def parse() -> argparse.Namespace:
         command.add_argument(
             "--output", type=Path, help="reuse to resume on a later day"
         )
+    live = commands.add_parser(
+        "live", help="a few real model turns, once; uses the provider's subscription"
+    )
+    live.add_argument("provider", choices=sorted(PROVIDERS))
+    live.add_argument("variant", nargs="?", default="qt")
+    live.add_argument("--output", type=Path)
+    live.add_argument(
+        "--pdf", type=Path, help="copied into the temporary session folder"
+    )
     commands.add_parser("report", help="render a result directory").add_argument(
         "directory", type=Path
     )
@@ -80,6 +97,17 @@ def main() -> int:
     become_subreaper()
     if arguments.command == "selftest":
         return 0 if selftest(arguments.variant) else 1
+    if arguments.command == "live":
+        output = arguments.output or RESULTS / socket.gethostname() / (
+            f"{time.strftime('%Y-%m-%d')}-live-{arguments.provider}"
+        )
+        result = run_live(
+            arguments.provider, arguments.variant, output, arguments.pdf or PDF
+        )
+        print((output / "report.md").read_text())
+        return (
+            0 if result["model"] and not any(s["error"] for s in result["steps"]) else 1
+        )
     output = arguments.output or RESULTS / arguments.machine / (
         f"{time.strftime('%Y-%m-%d')}-{arguments.label}"
     )
@@ -89,7 +117,10 @@ def main() -> int:
         options = Options(
             cycles=arguments.cycles,
             idle=arguments.idle,
-            settle=arguments.settle,
+            settle=arguments.settle or ([60] if arguments.study else Options().settle),
+            study=arguments.study,
+            repeats=arguments.repeats,
+            quiet=arguments.quiet,
             long=arguments.long,
             demo_build=arguments.demo_build,
         )

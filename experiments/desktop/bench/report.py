@@ -127,6 +127,83 @@ def class_table(run: dict) -> str:
     return table(header, rows)
 
 
+def footprint_by_class(run: dict, phase: dict) -> dict[str, float]:
+    """PSS + SwapPss per process class at the phase's largest sample."""
+    pids = stats.app_pids(run)
+
+    def size(sample: dict, wanted: set[str]) -> float:
+        return (
+            sum(v[0] + v[2] for p, v in sample["procs"].items() if p in wanted) / 1024
+        )
+
+    samples = [s for s in run["samples"] if phase["start"] <= s["t"] <= phase["end"]]
+    if not samples or not stats.pss_usable(run):
+        return {}
+    peak = max(samples, key=lambda sample: size(sample, pids))
+    sizes: dict[str, float] = {}
+    for pid in pids:
+        kind = run["processes"][pid]["class"]
+        kind = kind if kind in ("main", "backend", "renderer") else "other"
+        sizes[kind] = sizes.get(kind, 0) + size(peak, {pid})
+    return {**sizes, "total": size(peak, pids)}
+
+
+STUDY_COLUMNS = {
+    "typing p95": "typing delay p95 ms",
+    "frame p95": "frame gap p95 ms",
+    "frame max": "frame gap max ms",
+    "reply gap p95": "reply_stream gap p95 ms",
+    "side gap p95": "side_stream gap p95 ms",
+    "backend p95": "backend request p95 ms",
+}
+
+
+def study_sections(run: dict) -> list[str]:
+    values = stats.study_values(run)
+    classes = ("total", "main", "backend", "renderer", "other")
+    rows = []
+    for step in dict.fromkeys(step for step, _ in values):
+        phases = stats.phases_named(run, step)
+        sizes = [footprint_by_class(run, phase) for phase in phases]
+        rows.append(
+            [
+                step,
+                number(median(p["end"] - p["start"] for p in phases), 1),
+                *(
+                    number(median(s.get(k, 0) for s in sizes) if all(sizes) else None)
+                    for k in classes
+                ),
+                *(number(values.get((step, m))) for m in STUDY_COLUMNS.values()),
+            ]
+        )
+    header = ["step", "s", "peak MB", *classes[1:], *STUDY_COLUMNS]
+    slower = []
+    for step, baselines in stats.STUDY_BASELINES.items():
+        for (name, measure), together in values.items():
+            if name != step or measure == "footprint peak MB":
+                continue
+            alone = [values[b, measure] for b in baselines if (b, measure) in values]
+            if not alone:
+                continue
+            worst = max(alone)
+            ratio = f"{together / worst:.2f}×" if worst else "n/a"
+            slower.append([step, measure, number(worst), number(together), ratio])
+    closed = stats.settle_names(run)[-1]
+    footprint = stats.totals(run, "footprint") if stats.pss_usable(run) else []
+    growth = [
+        [str(phase["cycle"] + 1), number(stats.at_end(footprint, phase))]
+        for phase in stats.phases_named(run, closed)
+    ]
+    return [
+        "## Study session (median over repetitions; times in ms)",
+        table(header, rows),
+        "## Together against alone (the slower of the two actions done alone)",
+        table(["step", "measure", "alone", "together", "ratio"], slower),
+        f"## Footprint after closing everything ({closed}), by repetition",
+        table(["repetition", "MB"], growth),
+    ]
+
+
 def flag_lines(run: dict) -> str:
     """The command lines Chromium really runs with: the browser's from CDP, one per renderer."""
     lines = [f"- browser: `{run['environment'].get('browser_flags', 'not recorded')}`"]
@@ -201,6 +278,7 @@ def render_run(run: dict) -> str:
             if not run["failed"]
             else [],
         ),
+        *(study_sections(run) if run["options"].get("study") else []),
         "## Phases (MB; app processes, without the launcher wrapper and terminal tools)",
         phase_table(run),
         "## By process class",
