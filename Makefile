@@ -1,4 +1,4 @@
-.PHONY: setup check check-backend check-frontend test fmt lock-migrations dev verify verify-run verify-live api-types app app-image app-deb app-deb-image app-rpm app-rpm-image app-macos android-setup android-debug android android-key
+.PHONY: setup check check-backend check-frontend test fmt lock-migrations dev verify verify-run verify-live api-types app app-image app-deb app-deb-image app-rpm app-rpm-image app-macos android-setup android-debug android android-key desktop-bench
 
 MARIMO_PLUGIN_DIST := backend/src/verstehen/core_plugins/marimo-visualizer/dist
 MCP_PLUGIN_DIST := backend/src/verstehen/core_plugins/mcp-servers/dist
@@ -100,3 +100,7 @@ android:
 
 android-key:
 	bash packaging/android.sh key
+
+# Desktop experiments (experiments/desktop/bench): VARIANT=qt runs one, ARGS passes the CLI.
+desktop-bench:
+	PYTHONPATH=experiments/desktop uv run --project backend --no-sync python -m bench $(if $(VARIANT),run $(VARIANT)) $(ARGS)
