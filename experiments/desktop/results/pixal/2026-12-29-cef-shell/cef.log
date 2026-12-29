@@ -1,0 +1,50 @@
+
+DevTools listening on ws://127.0.0.1:47029/devtools/browser/109ea55f-7a5b-40c5-8cd3-34a6e0453299
+
+(process:435994): GLib-GIO-CRITICAL **: 12:44:35.739: g_settings_schema_source_lookup: assertion 'source != NULL' failed
+CEF X11 window=0x200003
+[ERROR:gpu/command_buffer/service/context_group.cc:146] ContextResult::kFatalFailure: WebGL2 blocklisted
+The shell could not answer pick-files
+Traceback (most recent call last):
+  File "/home/immata/.t3/worktrees/Verstehen/t3-fb6b8a94-f06517efb6f0c661/backend/src/verstehen/desktop/split/host.py", line 146, in _answer
+    result = await self._host.run(request.call)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/immata/.t3/worktrees/Verstehen/t3-fb6b8a94-f06517efb6f0c661/backend/src/verstehen/desktop/split/host.py", line 75, in run
+    return await self._file_picker()
+           ^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/immata/.t3/worktrees/Verstehen/t3-fb6b8a94-f06517efb6f0c661/experiments/desktop/cef/shell.py", line 37, in __call__
+    raise RuntimeError(UNAVAILABLE)
+RuntimeError: not available in the CEF trial
+The shell could not answer pick-folder
+Traceback (most recent call last):
+  File "/home/immata/.t3/worktrees/Verstehen/t3-fb6b8a94-f06517efb6f0c661/backend/src/verstehen/desktop/split/host.py", line 146, in _answer
+    result = await self._host.run(request.call)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/immata/.t3/worktrees/Verstehen/t3-fb6b8a94-f06517efb6f0c661/backend/src/verstehen/desktop/split/host.py", line 73, in run
+    return await self._folder_picker()
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/immata/.t3/worktrees/Verstehen/t3-fb6b8a94-f06517efb6f0c661/experiments/desktop/cef/shell.py", line 37, in __call__
+    raise RuntimeError(UNAVAILABLE)
+RuntimeError: not available in the CEF trial
+The shell could not answer open-note
+Traceback (most recent call last):
+  File "/home/immata/.t3/worktrees/Verstehen/t3-fb6b8a94-f06517efb6f0c661/backend/src/verstehen/desktop/split/host.py", line 146, in _answer
+    result = await self._host.run(request.call)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/immata/.t3/worktrees/Verstehen/t3-fb6b8a94-f06517efb6f0c661/backend/src/verstehen/desktop/split/host.py", line 77, in run
+    return await self._note_picker.open()
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/immata/.t3/worktrees/Verstehen/t3-fb6b8a94-f06517efb6f0c661/experiments/desktop/cef/shell.py", line 37, in __call__
+    raise RuntimeError(UNAVAILABLE)
+RuntimeError: not available in the CEF trial
+The shell could not answer create-note
+Traceback (most recent call last):
+  File "/home/immata/.t3/worktrees/Verstehen/t3-fb6b8a94-f06517efb6f0c661/backend/src/verstehen/desktop/split/host.py", line 146, in _answer
+    result = await self._host.run(request.call)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/immata/.t3/worktrees/Verstehen/t3-fb6b8a94-f06517efb6f0c661/backend/src/verstehen/desktop/split/host.py", line 79, in run
+    return await self._note_picker.create()
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/immata/.t3/worktrees/Verstehen/t3-fb6b8a94-f06517efb6f0c661/experiments/desktop/cef/shell.py", line 37, in __call__
+    raise RuntimeError(UNAVAILABLE)
+RuntimeError: not available in the CEF trial

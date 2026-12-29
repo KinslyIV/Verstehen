@@ -7,27 +7,36 @@ import socket
 import sys
 import threading
 
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
+
 from verstehen.cli import VerstehenServer, configure_logging, uvicorn_config
 from verstehen.config import Settings, load_settings
 from verstehen.desktop.launch import STOP_TIMEOUT_SECONDS, spa_directory
-from verstehen.desktop.split.link import ShellLink
+from verstehen.desktop.split.link import ShellError, ShellLink
 
 logger = logging.getLogger(__name__)
+
+
+async def shell_failure(_request: Request, error: Exception) -> JSONResponse:
+    return JSONResponse({"error": str(error)}, status_code=503)
 
 
 class ShellBackendServer(VerstehenServer):
     """Tells the shell once it is listening."""
 
     def __init__(self, link: ShellLink, settings: Settings) -> None:
-        super().__init__(
-            uvicorn_config(
-                settings,
-                link.demo_runner,
-                link.folder_picker,
-                link.file_picker,
-                link.note_picker,
-            )
+        config = uvicorn_config(
+            settings,
+            link.demo_runner,
+            link.folder_picker,
+            link.file_picker,
+            link.note_picker,
         )
+        app = config.app
+        assert isinstance(app, FastAPI)
+        app.add_exception_handler(ShellError, shell_failure)
+        super().__init__(config)
         self._link = link
 
     async def startup(self, sockets: list[socket.socket] | None = None) -> None:
