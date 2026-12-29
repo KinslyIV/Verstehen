@@ -1,4 +1,4 @@
-"""Interleaved A/B runs that resume where they stopped."""
+"""Interleaved runs of two or more variants that resume where they stopped."""
 
 import json
 import os
@@ -16,17 +16,31 @@ def usable(run: dict, allow_contended: bool) -> bool:
     return not run["failed"] and (allow_contended or not run["contention"]["contended"])
 
 
-def complete_pairs(directory: Path, manifest: dict) -> list[tuple[int, dict, dict]]:
-    """(pair number, A, B) for the manifest's pairs where both runs exist and count."""
+def order(count: int, number: int) -> list[int]:
+    """Variant positions in launch order, rotated each round so drift favours none."""
+    return [(number + position) % count for position in range(count)]
+
+
+def run_directory(directory: Path, number: int, position: int, name: str) -> Path:
+    return directory / f"round-{number}-{position}-{name}"
+
+
+def complete_pairs(
+    directory: Path, manifest: dict, other: int
+) -> list[tuple[int, dict, dict]]:
+    """(round, first variant's run, `other`'s run) for rounds where both exist and count."""
     pairs = []
-    for pair in range(manifest["pairs"]):
-        paths = [directory / f"pair-{pair}-{side}" / "run.json" for side in ("a", "b")]
+    for number in range(manifest["pairs"]):
+        paths = [
+            run_directory(directory, number, i, manifest["variants"][i]) / "run.json"
+            for i in (0, other)
+        ]
         if not all(path.exists() for path in paths):
             continue
         a, b = (json.loads(path.read_text()) for path in paths)
         allowed = manifest["allow_contended"]
         if usable(a, allowed) and usable(b, allowed):
-            pairs.append((pair, a, b))
+            pairs.append((number, a, b))
     return pairs
 
 
@@ -74,14 +88,8 @@ def require_same_display(
         raise SystemExit(f"{directory}: {run['failed']}; use a new directory.")
 
 
-def order(pair: int) -> tuple[str, str]:
-    """A B, then B A, and so on, so drift over time does not favour one side."""
-    return ("a", "b") if pair % 2 == 0 else ("b", "a")
-
-
 def compare(
-    a: str,
-    b: str,
+    names: list[str],
     pairs: int,
     options: Options,
     output: Path,
@@ -89,29 +97,28 @@ def compare(
 ) -> bool:
     """False when some run kept failing or contended; finished runs are never repeated."""
     output.mkdir(parents=True, exist_ok=True)
-    names = {"a": a, "b": b}
-    expected = {}
-    for side, name in names.items():
+    expected = []
+    for name in names:
         env = {**os.environ, **load_variant(name).env}
-        expected[side] = environment.fingerprint(name, env)
+        expected.append(environment.fingerprint(name, env))
     pending = []
-    displays: dict[str, tuple[object, object]] = {}
-    for pair in range(pairs):
-        for side in order(pair):
-            directory = output / f"pair-{pair}-{side}"
+    displays: dict[int, tuple[object, object]] = {}
+    for number in range(pairs):
+        for side in order(len(names), number):
+            directory = run_directory(output, number, side, names[side])
             if finished(
                 directory, names[side], options, expected[side], allow_contended
             ):
                 run = json.loads((directory / "run.json").read_text())
                 displays[side] = display_of(run)
             else:
-                pending.append((pair, side, directory))
-    manifest = {**names, "pairs": pairs, "allow_contended": allow_contended}
+                pending.append((number, side, directory))
+    manifest = {"variants": names, "pairs": pairs, "allow_contended": allow_contended}
     write_json(output / "compare.json", manifest)
     complete = True
-    for pair, side, directory in pending:
+    for number, side, directory in pending:
         for attempt in range(ATTEMPTS):
-            label = f"pair {pair + 1}/{pairs}: {side.upper()} {names[side]}"
+            label = f"round {number + 1}/{pairs}: {names[side]}"
             print(f"{label} (attempt {attempt + 1})", flush=True)
             run = run_once(names[side], options, directory)
             if usable(run, allow_contended):

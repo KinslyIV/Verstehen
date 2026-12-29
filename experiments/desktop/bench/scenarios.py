@@ -42,6 +42,9 @@ PDF_INKED = f"""{SHOWN_PAGES}.every((page) => {{
   const data = small.getImageData(0, 0, 32, 32).data;
   return data.some((value, i) => value !== data[i % 4]);
 }})"""
+DEMO_CARD = '[data-testid="demo-card"]'
+# The card starts at 360px; the demo's own frame reports its height once it has run.
+DEMO_RAN = "!['', '360px'].includes(document.querySelector('[data-testid=\"demo-iframe\"]')?.style.height ?? '')"
 GRAPH_MOUNTED = "document.querySelector('[data-testid=\"graph-canvas\"]')?.width > 0"
 GRAPH_INKED = """(() => {
   const small = new OffscreenCanvas(64, 40).getContext('2d', {willReadFrequently: true});
@@ -94,8 +97,14 @@ class Scenarios:
     """One app run through the manifest's data."""
 
     def __init__(
-        self, page: Page, record: Recorder, manifest: dict, server: Server
+        self,
+        page: Page,
+        record: Recorder,
+        manifest: dict,
+        server: Server,
+        demo_build: bool = False,
     ) -> None:
+        self.demo_build = demo_build
         self.page = page
         self.record = record
         self.manifest = manifest
@@ -137,6 +146,7 @@ class Scenarios:
             ("graph", self.graph),
             ("terminal", self.terminal),
             ("demo", self.demo),
+            *([("demo-build", self.build_demo)] if self.demo_build else []),
             ("backend-pdf", self.backend_pdf),
         ):
             with self.record.phase(phase, number):
@@ -341,24 +351,14 @@ class Scenarios:
         self.leave()
 
     def demo(self, number: int) -> None:
-        demo = self.manifest["demos"][number]
-        opened = f"location.pathname === '/session/{demo['id']}' && {visible(COMPOSER)}"
-        self.open_session(demo, "demo session", "switch_ms", when(opened))
-        self.send("Show me a demo.")
-        ms = self.page.timed(
-            when(visible('[data-testid="demo-card"]')),
-            lambda: self.page.click("button", "Send"),
-            "demo card",
-            120,
+        """Open a prepared demo card, zoom it, and come back; no model or verifier runs."""
+        demo = self.manifest["demo"]
+        shown = (
+            f"location.pathname === '/session/{demo['id']}' && "
+            f"{visible(DEMO_CARD)} && {DEMO_RAN}"
         )
-        self.record.timing("demo_build_ms", ms)
-        self.page.until_text(THREAD_SELECTOR, f"The demo is ready, run {number}.")
-        self.page.wait_for(
-            "!['', '360px'].includes("
-            "document.querySelector('[data-testid=\"demo-iframe\"]')?.style.height ?? '')",
-            "the demo ran and reported its height",
-        )
-        self.turn_ended()
+        self.open_session(demo, "prepared demo card", "demo_open_ms", when(shown))
+        self.page.sleep(1)
         self.page.click('[data-testid="demo-zoom"]')
         self.page.wait_for(
             "!!document.querySelector('[data-testid=\"demo-spacer\"]')", "demo zoomed"
@@ -372,12 +372,26 @@ class Scenarios:
             gone('[data-testid="demo-spacer"]'), "Escape reached the demo frame", 10
         )
         self.leave()
-        self.open_session(
-            demo,
-            "return to the demo",
-            "switch_ms",
-            when(visible('[data-testid="demo-card"]')),
+        self.open_session(demo, "return to the demo", "switch_ms", when(shown))
+        self.leave()
+
+    def build_demo(self, number: int) -> None:
+        """A demo built by the scripted model; it needs the app's verifier, which CEF lacks."""
+        demo = self.manifest["demos"][number]
+        opened = f"location.pathname === '/session/{demo['id']}' && {visible(COMPOSER)}"
+        self.open_session(demo, "demo session", "switch_ms", when(opened))
+        self.send("Show me a demo.")
+        ms = self.page.timed(
+            when(visible(DEMO_CARD)),
+            lambda: self.page.click("button", "Send"),
+            "demo card",
+            120,
         )
+        self.record.timing("demo_build_ms", ms)
+        self.page.until_text(THREAD_SELECTOR, f"The demo is ready, run {number}.")
+        self.page.wait_for(DEMO_RAN, "the demo ran and reported its height")
+        self.turn_ended()
+        self.leave()
 
     def backend_pdf(self, number: int) -> None:
         """The app's PDF reader extracts and renders the scans while the learner types and scrolls."""

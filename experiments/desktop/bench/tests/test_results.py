@@ -43,17 +43,33 @@ def saved_run(**changes: object) -> dict:
     return run | changes
 
 
-def test_only_complete_pairs_in_the_manifest_are_compared(tmp_path) -> None:
+def test_each_comparison_uses_only_its_complete_rounds(tmp_path) -> None:
     def write(name: str, **changes: object) -> None:
         (tmp_path / name).mkdir()
         (tmp_path / name / "run.json").write_text(json.dumps(saved_run(**changes)))
 
-    for name in ("pair-0-a", "pair-0-b", "pair-1-a", "pair-2-a", "pair-3-a"):
-        write(name)
-    write("pair-2-b", failed="a step")
-    write("pair-3-b")
-    found = complete_pairs(tmp_path, {"pairs": 3, "allow_contended": False})
-    assert [pair for pair, _, _ in found] == [0]
+    for number in range(4):
+        write(f"round-{number}-0-qt")
+    write("round-0-1-split-qt")
+    write("round-2-1-split-qt", failed="a step")
+    write("round-3-1-split-qt")
+    write("round-1-2-cef")
+    manifest = {
+        "variants": ["qt", "split-qt", "cef"],
+        "pairs": 3,
+        "allow_contended": False,
+    }
+    assert [n for n, _, _ in complete_pairs(tmp_path, manifest, 1)] == [0]
+    assert [n for n, _, _ in complete_pairs(tmp_path, manifest, 2)] == [1]
+
+
+def test_runs_with_different_steps_are_not_compared() -> None:
+    def run(variant: str, timing: str) -> dict:
+        return saved_run(variant=variant, timings=[{"name": timing, "ms": 1}])
+
+    pairs = [(0, run("qt", "switch_ms"), run("cef", "pdf_open_ms"))]
+    with pytest.raises(SystemExit, match="same steps"):
+        report.render_compare(["qt", "cef"], [pairs])
 
 
 def run_with(unreadable_rss_kib: int) -> dict:
@@ -164,5 +180,6 @@ def test_a_ladder_step_from_another_setup_is_not_mixed_in(tmp_path) -> None:
         ladder.finished(path, "abc", 4)
 
 
-def test_pairs_alternate_order() -> None:
-    assert [order(i) for i in range(3)] == [("a", "b"), ("b", "a"), ("a", "b")]
+def test_the_launch_order_rotates_each_round() -> None:
+    assert [order(2, i) for i in range(3)] == [[0, 1], [1, 0], [0, 1]]
+    assert [order(3, i) for i in range(3)] == [[0, 1, 2], [1, 2, 0], [2, 0, 1]]

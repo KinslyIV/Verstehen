@@ -42,6 +42,7 @@ class Options:
     idle: float = 20
     settle: list[float] = field(default_factory=lambda: [10, 30])
     long: bool = False
+    demo_build: bool = False
     heap_snapshots: bool = False
     screenshots: bool = False
 
@@ -170,7 +171,7 @@ def scenarios(
     options: Options,
     output: Path,
 ) -> None:
-    script = Scenarios(page, record, manifest, server)
+    script = Scenarios(page, record, manifest, server, options.demo_build)
     with record.phase("idle", 0):
         page.sleep(options.idle)
     for cycle in range(options.cycles):
@@ -196,7 +197,9 @@ def run_once(variant_name: str, options: Options, output: Path) -> dict:
     data_dir.mkdir()
     manifest = seed(data_dir, workspace, options.cycles)
     script_path = workspace / "script.json"
-    script_path.write_text(json.dumps(model_script(options.cycles, manifest["scans"])))
+    script_path.write_text(
+        json.dumps(model_script(options.cycles, manifest["scans"], options.demo_build))
+    )
     variant = load_variant(variant_name)
     port = free_port()
     env = app_environment(variant, data_dir, script_path, port)

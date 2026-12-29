@@ -316,6 +316,9 @@ async def _seed(data_dir: Path, workspace: Path, demos: int) -> dict:
         demo_ids = [
             await session(f"Bench demo {n}", assessment()) for n in range(demos)
         ]
+        card_id = await session(
+            "Bench demo card", assessment() + demo_entries(demo_html())
+        )
         nodes, chains, positions = graph_data(rng, [c["id"] for c in chats])
         async with GraphStore(database).transaction() as ledger:
             ledger.nodes.extend(nodes)
@@ -335,6 +338,7 @@ async def _seed(data_dir: Path, workspace: Path, demos: int) -> dict:
             "selectable": True,
         },
         "code": {"id": code_id},
+        "demo": {"id": card_id},
         "demos": [{"id": demo_id} for demo_id in demo_ids],
         "scans": str(scans / SCANS_NAME),
         "counts": {
@@ -389,43 +393,45 @@ def reader_script(cycle: int, scans: str) -> list[dict]:
     ]
 
 
-def model_script(cycles: int, scans: str = "") -> list[dict]:
-    """Replies are consumed per role in order: per cycle an answer, a demo and a PDF read."""
+def demo_replies(cycle: int, html: str) -> list[dict]:
+    """A teacher turn that asks for a demo, and the builder that writes and runs it."""
+    arguments = {"title": DEMO_TITLE, "brief": "A secant slope demo."}
+    return [
+        {
+            "role": "teacher",
+            "text": "I will build something you can play with.",
+            "tool_calls": [
+                {"name": "demo", "id": f"demo-{cycle}", "arguments": arguments}
+            ],
+        },
+        {"role": "teacher", "text": "While it builds, picture two points."},
+        {"role": "teacher", "text": f"The demo is ready, run {cycle}."},
+        {
+            "role": "demoBuilder",
+            "tool_calls": [{"name": "write_demo", "arguments": {"html": html}}],
+        },
+        {
+            "role": "demoBuilder",
+            "tool_calls": [{"name": "run_demo", "arguments": {}}],
+        },
+        {"role": "demoBuilder", "text": "Slide x2 toward 1."},
+    ]
+
+
+def model_script(cycles: int, scans: str = "", demo_build: bool = False) -> list[dict]:
+    """Replies are consumed per role in order: per cycle an answer, a demo build and a PDF read."""
     replies: list[dict] = [{"role": "bench-title", "title": "Bench demo", "text": ""}]
-    html = demo_html()
+    html = demo_html() if demo_build else ""
     for cycle in range(cycles):
-        replies += [
+        replies.append(
             {
                 "role": "teacher",
                 "text": stream_text(cycle),
                 "chunks": STREAM_CHUNKS,
                 "delay_ms": STREAM_DELAY_MS,
-            },
-            {
-                "role": "teacher",
-                "text": "I will build something you can play with.",
-                "tool_calls": [
-                    {
-                        "name": "demo",
-                        "id": f"demo-{cycle}",
-                        "arguments": {
-                            "title": DEMO_TITLE,
-                            "brief": "A secant slope demo.",
-                        },
-                    }
-                ],
-            },
-            {"role": "teacher", "text": "While it builds, picture two points."},
-            {"role": "teacher", "text": f"The demo is ready, run {cycle}."},
-            {
-                "role": "demoBuilder",
-                "tool_calls": [{"name": "write_demo", "arguments": {"html": html}}],
-            },
-            {
-                "role": "demoBuilder",
-                "tool_calls": [{"name": "run_demo", "arguments": {}}],
-            },
-            {"role": "demoBuilder", "text": "Slide x2 toward 1."},
-            *reader_script(cycle, scans),
-        ]
+            }
+        )
+        if demo_build:
+            replies += demo_replies(cycle, html)
+        replies += reader_script(cycle, scans)
     return replies

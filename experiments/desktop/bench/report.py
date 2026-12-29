@@ -222,13 +222,17 @@ def render_run(run: dict) -> str:
     return "\n\n".join(parts) + "\n"
 
 
-def render_compare(
-    a_name: str, b_name: str, pairs: list[tuple[int, dict, dict]]
+def steps_of(run: dict) -> tuple:
+    """Which phases ran and what was timed, which compared runs must share."""
+    phases = tuple((p["name"], p["cycle"]) for p in run.get("phases", []))
+    return phases, frozenset(t["name"] for t in run.get("timings", []))
+
+
+def comparison_table(
+    count: int, other: int, pairs: list[tuple[int, dict, dict]], swapped: float
 ) -> str:
-    """One row per metric, judged pair by pair; `pairs` holds (pair number, A run, B run)."""
+    """One row per metric, judged round by round; A is the first variant, B is `other`."""
     summaries = [(n, stats.summarize(a), stats.summarize(b)) for n, a, b in pairs]
-    runs = [run for _, a, b in pairs for run in (a, b)]
-    swapped = max(stats.swapped_mb(run) for run in runs)
     keys = dict.fromkeys(k for _, a, b in summaries for k in (*a, *b))
     rows = []
     for key in keys:
@@ -241,10 +245,10 @@ def render_compare(
             rows.append([key, "n/a", "n/a", "0", "", "", "", "", "not measured"])
             continue
         judged = stats.paired([(a, b) for _, a, b in measured], stats.floor(key))
-        by_order = []
-        for first in ("a", "b"):
-            found = [b - a for n, a, b in measured if order(n)[0] == first]
-            by_order.append(f"{median(found):+.1f}" if found else "–")
+        by_order: dict[bool, list[float]] = {True: [], False: []}
+        for n, a, b in measured:
+            launched = order(count, n)
+            by_order[launched.index(0) < launched.index(other)].append(b - a)
         verdict = judged["verdict"]
         if swapped > stats.MATERIAL_SWAP_MB and stats.is_memory(key):
             verdict = "withheld: swapped"
@@ -256,12 +260,37 @@ def render_compare(
                 str(judged["pairs"]),
                 f"{judged['median']:+.1f} ({judged['low']:+.1f} to {judged['high']:+.1f})",
                 f"{judged['agree']}/{judged['pairs']}",
-                *by_order,
+                *(
+                    f"{median(by_order[first]):+.1f}" if by_order[first] else "–"
+                    for first in (True, False)
+                ),
                 verdict,
             ]
         )
-    notes = [f"**{a_name}** (A) against **{b_name}** (B), {len(pairs)} complete pairs."]
-    if busy := sum(run["contention"]["contended"] for run in runs):
+    header = ["metric", "A median", "B median", "pairs", "B−A median (range)"]
+    header += ["same sign", "B−A, A first", "B−A, B first", "verdict"]
+    return table(header, rows)
+
+
+def render_compare(
+    names: list[str], comparisons: list[list[tuple[int, dict, dict]]]
+) -> str:
+    """Each later variant against the first; `comparisons` holds its complete rounds."""
+    # The first variant's runs are loaded once per comparison; count each run once.
+    distinct = list(
+        {
+            (run["variant"], run.get("started_at")): run
+            for pairs in comparisons
+            for _, a, b in pairs
+            for run in (a, b)
+        }.values()
+    )
+    if len({steps_of(run) for run in distinct}) > 1:
+        raise SystemExit("The compared runs did not run the same steps.")
+    swapped = max(stats.swapped_mb(run) for run in distinct)
+    title = " vs ".join(names)
+    notes = [f"Every variant against **{names[0]}** (A), round by round."]
+    if busy := sum(run["contention"]["contended"] for run in distinct):
         notes.append(f"- **{busy} counted runs were contended: do not trust timings.**")
     if swapped > stats.MATERIAL_SWAP_MB:
         notes.append(f"- **Up to {swapped:.0f} MB was swapped: memory is not judged.**")
@@ -276,21 +305,22 @@ def render_compare(
         "height",
         "scale",
     ):
-        a_value = str(pairs[0][1]["environment"].get(key))
-        values = {str(run["environment"].get(key)) for run in runs}
-        notes.append(
-            f"- {key}: {' | '.join(sorted(values)) if len(values) > 1 else a_value}"
-        )
+        values = {str(run["environment"].get(key)) for run in distinct}
+        notes.append(f"- {key}: {' | '.join(sorted(values))}")
     floors = ", ".join(f"{part} {value:g}" for part, value in stats.FLOORS)
     notes.append(
         f"- `differs`: all pairs (at least {stats.MIN_PAIRS}) agree in sign and the median "
         f"difference is above the floor ({floors})."
     )
-    header = ["metric", "A median", "B median", "pairs", "B−A median (range)"]
-    header += ["same sign", "B−A, A first", "B−A, B first", "verdict"]
-    return "\n".join(
-        [f"# {a_name} vs {b_name}", "", *notes, "", table(header, rows), ""]
-    )
+    sections = [f"# {title}", "", *notes]
+    for other, pairs in enumerate(comparisons, 1):
+        sections += ["", f"## {names[other]} (B) against {names[0]} (A)", ""]
+        sections.append(
+            comparison_table(len(names), other, pairs, swapped)
+            if pairs
+            else "No complete round yet."
+        )
+    return "\n".join([*sections, ""])
 
 
 def render_ladder(steps: dict[str, list[dict]]) -> str:
@@ -325,10 +355,13 @@ def render_directory(directory: Path) -> str:
     """Render whatever a result directory holds and save it next to the JSON."""
     if (directory / "compare.json").exists():
         manifest = json.loads((directory / "compare.json").read_text())
-        pairs = complete_pairs(directory, manifest)
-        if not pairs:
-            return "No finished pair yet.\n"
-        markdown = render_compare(manifest["a"], manifest["b"], pairs)
+        names = manifest["variants"]
+        comparisons = [
+            complete_pairs(directory, manifest, other) for other in range(1, len(names))
+        ]
+        if not any(comparisons):
+            return "No finished round yet.\n"
+        markdown = render_compare(names, comparisons)
     elif (directory / "ladder.json").exists():
         steps: dict[str, list[dict]] = {}
         for name in json.loads((directory / "ladder.json").read_text())["steps"]:
