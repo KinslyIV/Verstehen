@@ -236,7 +236,7 @@ asyncio.run(main())
 `;
 
 /** POSTs the app itself aborts: a superseded model refresh and a stopped note edit. */
-const abortablePosts = ['/api/models/refresh', '/api/files/notes/edit'];
+const abortablePosts = ['/api/models/refresh', '/api/files/notes/edit', '/api/sessions/focus'];
 
 const pluginFixtures = resolve(appDirectory, '../backend/tests/fixtures/plugins');
 
