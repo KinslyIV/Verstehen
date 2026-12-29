@@ -206,7 +206,8 @@ cards in a preview dialog and displays source selection only when restart needs 
   a shell of its last height, so scrolling back and forth does not remount it. Chromium's scroll
   anchoring holds the view when a row above it mounts at another height. A scroll that lands past
   the mounted rows (scrollbar drag, fling) mounts the visible ones before the paint. After opening,
-  idle time mounts each unseen row once, newest first, to learn its height; until then its shell is
+  idle time mounts each unseen row once, newest first, to learn its height (kept in whole pixels,
+  like scroll positions, so a reader above does not move by a fraction); until then its shell is
   160 px.
 - **Rows that stay mounted:** the newest 12 entries and a focused problem (`TranscriptRow`
   `kept`); a row the learner clicked, typed, or scrolled in, so what they set there survives; a

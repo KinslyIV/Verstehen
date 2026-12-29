@@ -16,12 +16,14 @@
 	}: MessageScrollerPrimitive.ItemProps = $props();
 	const row = getRowState();
 	const rowWindow = getRowWindow();
-	let mounted = $state(untrack(() => !rowWindow || (row?.().kept ?? false)));
+	// Derived, so a streamed delta does not re-run every row's effect.
+	const kept = $derived(row?.().kept ?? false);
+	let mounted = $state(untrack(() => !rowWindow || kept));
 	let height = $state(UNSEEN_HEIGHT);
 
 	// A row that stops being kept stays mounted until the window finds it far and unused.
 	$effect.pre(() => {
-		if (row?.().kept) mounted = true;
+		if (kept) mounted = true;
 	});
 
 	$effect(() => {
@@ -29,7 +31,7 @@
 		return rowWindow.add({
 			element: ref,
 			entryId: () => row?.().entryId,
-			kept: () => row?.().kept ?? false,
+			kept: () => kept,
 			mounted: () => mounted,
 			mount: () => (mounted = true),
 			unmount: (last) => {

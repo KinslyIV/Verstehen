@@ -107,7 +107,7 @@ test('demo frames follow the viewport and stay live while zoomed', async ({
 	const viewport = page.locator('[data-slot="message-scroller-viewport"]');
 	const box = (await viewport.boundingBox())!;
 	await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-	// Newest rows render first; a reader scrolling up while older rows render keeps their place.
+	// Older rows are measured in idle time; a reader scrolling up meanwhile keeps their place.
 	const newest = page.getByText('Tutor turn 30');
 	await expect(newest).toBeVisible();
 	await page.mouse.wheel(0, -200);
@@ -138,7 +138,7 @@ test('demo frames follow the viewport and stay live while zoomed', async ({
 	await scrollTo('end');
 	await expect(page.getByText('Tutor turn 30')).toBeVisible();
 	await expect(page.getByTestId('demo-iframe')).toHaveCount(0);
-	// Paint every content-visibility: auto row once so scrollHeight only reflects demo unload/reload.
+	// Walk the lesson once so every row has its height and scrollHeight only reflects the demo.
 	await viewport.evaluate(
 		(element) =>
 			new Promise<void>((done) => {

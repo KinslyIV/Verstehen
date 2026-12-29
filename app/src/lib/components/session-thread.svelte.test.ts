@@ -1026,7 +1026,7 @@ test('a_saved_tutor_quote_shows_as_a_card_on_the_message_and_the_answer', async 
 });
 
 /** A lesson far taller than the view: each exchange is one learner and one tutor row. */
-async function longLesson(first: Entry[] = []) {
+async function longLesson(first: Entry[] = [], saved: Partial<api.SessionDetail> = {}) {
 	const exchanges: Entry[] = Array.from({ length: 40 }, (_, turn): Entry[] => [
 		{ kind: 'user' as const, entry_id: `u${turn}`, text: `Question ${turn}` },
 		{
@@ -1042,17 +1042,19 @@ async function longLesson(first: Entry[] = []) {
 			]
 		}
 	]).flat();
-	const entries = [...first, ...exchanges];
+	const entries = [...first, ...exchanges, ...((saved.entries as Entry[] | undefined) ?? [])];
 	let jump: (step: { entryId: string }) => void = () => {};
-	vi.mocked(api.getSession).mockResolvedValue({
+	const record = {
 		side_segments: { by_entry: {}, entry_points: {}, current: null },
 		id: 'long',
 		title: 'Long lesson',
-		kind: 'teach',
+		kind: 'teach' as const,
 		turn_in_flight: false,
 		turn_error: null,
+		...saved,
 		entries
-	});
+	} as api.SessionDetail;
+	vi.mocked(api.getSession).mockResolvedValue(record);
 	const target = document.body.appendChild(document.createElement('div'));
 	target.style.height = '600px';
 	const screen = await render(SessionThreadHost, {
@@ -1073,7 +1075,12 @@ async function longLesson(first: Entry[] = []) {
 		expect.poll(() => has('Question 0') || unseen() || empty() < 30, { timeout: 8000 }).toBe(false);
 	await settled();
 	const jumpTo = (entryId: string) => jump({ entryId });
-	return { target, screen, viewport, rows, empty, has, toEnd, settled, jumpTo };
+	/** Saves more entries to the lesson and tells the thread to reload it. */
+	const append = (more: Entry[]) => {
+		vi.mocked(api.getSession).mockResolvedValue({ ...record, entries: [...entries, ...more] });
+		window.dispatchEvent(new CustomEvent('verstehen:sessions-changed', { detail: 'long' }));
+	};
+	return { target, screen, viewport, rows, empty, has, toEnd, settled, jumpTo, append };
 }
 
 test('a_long_lesson_keeps_only_rows_near_the_view_mounted_and_opens_at_its_end', async () => {
@@ -1170,4 +1177,74 @@ test('a_selection_across_the_lesson_mounts_and_keeps_the_rows_it_covers', async 
 	getSelection()!.removeAllRanges();
 	await settled();
 	expect(has('Question 0')).toBe(false);
+});
+
+test('a_row_leaving_the_newest_entries_while_in_view_stays_mounted', async () => {
+	const { target, viewport, rows, has, append } = await longLesson();
+	target.style.height = '3000px';
+	const oldestKept = rows().at(-12)!;
+	expect(oldestKept.getBoundingClientRect().bottom).toBeGreaterThan(
+		viewport.getBoundingClientRect().top
+	);
+	append([
+		{ kind: 'user', entry_id: 'more-u', text: 'One more' },
+		{
+			kind: 'assistant',
+			entry_id: 'more-a',
+			stop_reason: 'stop',
+			parts: [{ type: 'text', text: 'One more answer' }]
+		}
+	]);
+	await expect.poll(() => has('One more answer')).toBe(true);
+	expect(oldestKept.hasAttribute('data-unmounted')).toBe(false);
+	expect(oldestKept.textContent).not.toBe('');
+});
+
+test('following_a_streamed_reply_stays_at_the_end_while_older_rows_stay_empty', async () => {
+	let emit: ((event: api.TurnEvent) => void) | undefined;
+	vi.mocked(api.streamTurn).mockImplementation((_id, receive, _signal, opened) => {
+		emit = receive;
+		opened?.();
+		return new Promise<boolean>(() => {});
+	});
+	const { viewport, empty, has } = await longLesson([], {
+		kind: 'chat',
+		turn_in_flight: true,
+		entries: [{ kind: 'user', entry_id: 'ask', text: 'Go on' }]
+	});
+	await expect.poll(() => emit).toBeDefined();
+	const fromEnd = () => viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop;
+	const reply = (lines: number) => ({
+		kind: 'assistant' as const,
+		entry_id: 'live',
+		stop_reason: 'stop' as const,
+		parts: [
+			{
+				type: 'text' as const,
+				text: Array.from({ length: lines }, (_, i) => `Line ${i} of the reply.`).join('\n\n')
+			}
+		]
+	});
+	emit!({ type: 'message_start', message: reply(1) });
+	for (let lines = 10; lines <= 60; lines += 10) {
+		emit!({ type: 'message_update', message: reply(lines) });
+		await expect.poll(() => has(`Line ${lines - 1} of`)).toBe(true);
+		await expect.poll(fromEnd).toBeLessThan(2);
+	}
+	expect(empty()).toBeGreaterThan(30);
+});
+
+test('a_row_that_grew_while_mounted_leaves_its_new_height_behind', async () => {
+	const { viewport, rows, has, toEnd } = await longLesson();
+	viewport.scrollTo(0, 0);
+	await expect.poll(() => has('Question 0')).toBe(true);
+	const first = rows()[0] as HTMLElement;
+	const late = document.createElement('div');
+	late.style.height = '300px';
+	first.append(late);
+	const grown = first.getBoundingClientRect().height;
+	expect(grown).toBeGreaterThan(300);
+	toEnd();
+	await expect.poll(() => first.hasAttribute('data-unmounted')).toBe(true);
+	expect(first.getBoundingClientRect().height).toBeCloseTo(grown, 0);
 });

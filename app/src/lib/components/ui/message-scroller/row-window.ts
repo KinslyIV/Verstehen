@@ -171,10 +171,10 @@ export class RowWindow {
 	}
 
 	/** Reads every height before emptying any row, so the layout is computed once. */
-	#release(rows: Iterable<WindowedRow>) {
+	#release(rows: Iterable<WindowedRow>, round = (height: number) => height) {
 		const releasing = [...rows]
 			.filter((row) => row.mounted() && !this.#stays(row))
-			.map((row) => ({ row, height: row.element.getBoundingClientRect().height }))
+			.map((row) => ({ row, height: round(row.element.getBoundingClientRect().height) }))
 			.filter(({ height }) => height > 0);
 		for (const { row, height } of releasing) {
 			this.#measured.add(row.element);
@@ -234,7 +234,11 @@ export class RowWindow {
 				done += batch.length;
 				flushSync(() => batch.forEach((row) => row.mount()));
 				for (const row of batch) this.#measured.add(row.element);
-				this.#release(batch.filter((row) => !this.#near.has(row)));
+				// Whole pixels, like scroll positions: a reader above never moves by a fraction.
+				this.#release(
+					batch.filter((row) => !this.#near.has(row)),
+					Math.round
+				);
 			}
 			if (done < unseen.length) this.#scheduleMeasure();
 		});
