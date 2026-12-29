@@ -1,0 +1,9 @@
+ok   rollup PSS matches smaps: pid 1068951: 26719 kB rollup, 26715 kB summed
+ok   rollup PSS matches smaps: pid 1068955: 385717 kB rollup, 385547 kB summed
+ok   rollup PSS matches smaps: pid 1068995: 23002 kB rollup, 22908 kB summed
+ok   rollup PSS matches smaps: pid 1069024: 124936 kB rollup, 124832 kB summed
+ok   a 150 ms click handler shows: click→paint 10 → 152 ms
+ok   it is recorded as a long task: [151] ms
+ok   a 80 MB leak shows: renderer PSS 123 → 204 MB
+ok   a missing step fails: a missing step: not seen within 1 s
+ok   an already true step fails: an already true condition: already true before the action
