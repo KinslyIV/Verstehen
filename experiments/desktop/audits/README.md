@@ -26,3 +26,15 @@ tests lower values.
 **Rejected by the audit:** trimming the renderer from outside (sandboxed, no hook), DevTools memory
 pressure (needs a debugging port), discarding the page (loses live terminals), a separate GPU process,
 and more frequent backend trims (measured: frees nothing).
+
+## Long lessons: advice before building (29 December 2026)
+
+Neon's read-only advice for `exp/session-window`, with what was checked against the laptop run
+`results/laptop/2026-12-29-knobs/screen/qt/run.json`.
+
+| Advice | Status |
+|---|---|
+| The 133 ms scroll hitch is our own idle cleanup: a synchronous full GC 5 s after opening | Supported by the run: the longest frame falls where the renderer drops from 373 to 263 MB. Fix assigned |
+| The +330 MB while streaming comes from rebuilding `entries` on each update, so every settled row recomputes | The rebuild is in the code; that it causes the growth is unproven. `exp/app-streaming` measures it first |
+| Window the rows' inner content, about -140 to -190 MB when a lesson opens | Estimate only. `exp/session-window` tests it |
+| Do not paginate the session request: about 1 MB, and the page's summaries need the full history | Size to be confirmed |
