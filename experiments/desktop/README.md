@@ -14,7 +14,7 @@ of the investigation. A rejected experiment keeps its branch; only its results f
 | `exp/desktop-bench` | What do memory, startup and responsiveness cost today, and where do they go? | nothing |
 | `exp/desktop-split-qt` | Does a separate backend process improve recovery and responsiveness, and at what memory cost? | nothing |
 | `exp/desktop-cef` | Feasibility gate for CEF Python: [findings](cef/README.md) | merged |
-| `exp/desktop-cef-shell` | What does the app cost and feel like in a CEF Python shell? | the split's shell channel |
+| `exp/desktop-cef-shell` | What does the app cost and feel like in a CEF Python shell? | merged, laptop run pending |
 | `exp/desktop-pdf-worker` | Does a short-lived PDF process give memory back? | a baseline showing PDF work retains memory |
 | `exp/desktop-retention` | Does the page retain memory it should free? | baseline heap snapshots |
 
