@@ -89,7 +89,13 @@ class PdfWorker:
             if self.last_used == last_used:
                 self.stop_child()
 
+    def interrupt(self) -> None:
+        """Fail a running operation; a later call starts a new child."""
+        if (child := self.child) is not None:
+            child.process.kill()
+
     def close(self) -> None:
+        self.interrupt()
         self.executor.shutdown(cancel_futures=True)
         with self.lock:
             if self.timer is not None:
@@ -146,7 +152,9 @@ class PdfWorker:
                 success, value = pickle.load(child.stream)
             except (EOFError, OSError, pickle.PickleError) as error:
                 self.stop_child()
-                raise RuntimeError("PDF worker exited during the operation") from error
+                raise ChildProcessError(
+                    "PDF worker exited during the operation"
+                ) from error
             finally:
                 with request.lock:
                     request.connection = None

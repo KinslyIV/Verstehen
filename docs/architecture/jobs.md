@@ -33,7 +33,7 @@ right panel's Jobs tab with End), and the cards (`dispatch-card`, `marker-card`,
 The app resolves access and reads each PDF snapshot before passing its bytes to the child.
 A single child performs one operation at a time and exits after five idle seconds, releasing
 MuPDF's caches and allocations. Cancellation or an interrupted child fails the active call.
-The worker starts again for the next call. The app preserves file validation messages and maps
+Quitting the app stops a running operation. The worker starts again for the next call. The app preserves file validation messages and maps
 native MuPDF errors to their built-in Python base type without importing the library.
 
 ## How it works
