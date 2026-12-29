@@ -1,0 +1,108 @@
+{
+  "root_pid": 361864,
+  "duration_ms": 21.8,
+  "pss_kib": 325174,
+  "processes": [
+    {
+      "pid": 361864,
+      "pss_kib": 115098,
+      "argv": [
+        ".venv/bin/python",
+        "probe.py",
+        "--no-sandbox-value",
+        "none",
+        "--namespace-only"
+      ],
+      "NoNewPrivs": "0",
+      "Seccomp": "0",
+      "Seccomp_filters": "0",
+      "NSpid": "361864",
+      "user_namespace": "user:[4026531837]"
+    },
+    {
+      "pid": 361867,
+      "pss_kib": 17502,
+      "argv": [
+        "/home/immata/.t3/worktrees/Verstehen/t3-348c6fbc-b75057105c4a1a1a/experiments/desktop/cef/.venv/lib/python3.14/site-packages/cefpython3/subprocess --type=zygote --no-zygote-sandbox --no-sandbox --enable-crash-reporter=, --change-stack-guard-on-fork=enable --user-data-dir=/tmp/cef-probe-tf7pr4v1 --locales-dir-path=/home/immata/.t3/worktrees/Verstehen/t3-348c6fbc-b75057105c4a1a1a/experiments/desktop/cef/.venv/lib/python3.14/site-packages/cefpython3/locales --log-items=none --log-severity=error --resources-dir-path=/home/immata/.t3/worktrees/Verstehen/t3-348c6fbc-b75057105c4a1a1a/experiments/desktop/cef/.venv/lib/python3.14/site-packages/cefpython3 --ozone-platform=x11 --js-flags=--expose-gc --disable-setuid-sandbox --log-file=/tmp/cef-probe-tf7pr4v1/cef.log --disable-gpu-shader-disk-cache"
+      ],
+      "NoNewPrivs": "1",
+      "Seccomp": "0",
+      "Seccomp_filters": "0",
+      "NSpid": "361867",
+      "user_namespace": "user:[4026531837]"
+    },
+    {
+      "pid": 361868,
+      "pss_kib": 13884,
+      "argv": [
+        "/home/immata/.t3/worktrees/Verstehen/t3-348c6fbc-b75057105c4a1a1a/experiments/desktop/cef/.venv/lib/python3.14/site-packages/cefpython3/subprocess --type=zygote --no-sandbox --enable-crash-reporter=, --change-stack-guard-on-fork=enable --user-data-dir=/tmp/cef-probe-tf7pr4v1 --locales-dir-path=/home/immata/.t3/worktrees/Verstehen/t3-348c6fbc-b75057105c4a1a1a/experiments/desktop/cef/.venv/lib/python3.14/site-packages/cefpython3/locales --log-items=none --log-severity=error --resources-dir-path=/home/immata/.t3/worktrees/Verstehen/t3-348c6fbc-b75057105c4a1a1a/experiments/desktop/cef/.venv/lib/python3.14/site-packages/cefpython3 --ozone-platform=x11 --js-flags=--expose-gc --disable-setuid-sandbox --log-file=/tmp/cef-probe-tf7pr4v1/cef.log --disable-gpu-shader-disk-cache"
+      ],
+      "NoNewPrivs": "1",
+      "Seccomp": "0",
+      "Seccomp_filters": "0",
+      "NSpid": "361868",
+      "user_namespace": "user:[4026531837]"
+    },
+    {
+      "pid": 361892,
+      "pss_kib": 37354,
+      "argv": [
+        "/home/immata/.t3/worktrees/Verstehen/t3-348c6fbc-b75057105c4a1a1a/experiments/desktop/cef/.venv/lib/python3.14/site-packages/cefpython3/subprocess --type=utility --utility-sub-type=network.mojom.NetworkService --lang=en-US --service-sandbox-type=none --no-sandbox --enable-crash-reporter=, --change-stack-guard-on-fork=enable --user-data-dir=/tmp/cef-probe-tf7pr4v1 --locales-dir-path=/home/immata/.t3/worktrees/Verstehen/t3-348c6fbc-b75057105c4a1a1a/experiments/desktop/cef/.venv/lib/python3.14/site-packages/cefpython3/locales --log-items=none --log-severity=error --resources-dir-path=/home/immata/.t3/worktrees/Verstehen/t3-348c6fbc-b75057105c4a1a1a/experiments/desktop/cef/.venv/lib/python3.14/site-packages/cefpython3 --ozone-platform=x11 --js-flags=--expose-gc --disable-setuid-sandbox --log-file=/tmp/cef-probe-tf7pr4v1/cef.log --disable-gpu-shader-disk-cache --shared-files=v8_context_snapshot_data:100 --metrics-shmem-handle=4,i,6325013562574376928,10949705913541699195,524288 --field-trial-handle=3,i,1298589734581518826,2161707689193503734,262144 --disable-features=AutofillActorMode,GlicActorUi,LensOverlay --variations-seed-version --pseudonymization-salt-handle=7,i,458049713834252230,9318499658673772964,4 --trace-process-track-uuid=3190708989122997041 --log-file=/tmp/cef-probe-tf7pr4v1/cef.log"
+      ],
+      "NoNewPrivs": "1",
+      "Seccomp": "0",
+      "Seccomp_filters": "0",
+      "NSpid": "361892",
+      "user_namespace": "user:[4026531837]"
+    },
+    {
+      "pid": 361890,
+      "pss_kib": 61303,
+      "argv": [
+        "/home/immata/.t3/worktrees/Verstehen/t3-348c6fbc-b75057105c4a1a1a/experiments/desktop/cef/.venv/lib/python3.14/site-packages/cefpython3/subprocess --type=gpu-process --no-sandbox --ozone-platform=x11 --enable-crash-reporter=, --change-stack-guard-on-fork=enable --user-data-dir=/tmp/cef-probe-tf7pr4v1 --locales-dir-path=/home/immata/.t3/worktrees/Verstehen/t3-348c6fbc-b75057105c4a1a1a/experiments/desktop/cef/.venv/lib/python3.14/site-packages/cefpython3/locales --log-items=none --log-severity=error --resources-dir-path=/home/immata/.t3/worktrees/Verstehen/t3-348c6fbc-b75057105c4a1a1a/experiments/desktop/cef/.venv/lib/python3.14/site-packages/cefpython3 --js-flags=--expose-gc --disable-setuid-sandbox --log-file=/tmp/cef-probe-tf7pr4v1/cef.log --disable-gpu-shader-disk-cache --gpu-preferences=UAAAAAAAAAAgARQEAAAAAAAAAAAAAGAAAQAAAAAAAAAAAAAAAAAAAAIAAAAAAAAAAAAAAAAAAAAYAAAAAAAAABgAAAAAAAAAAQAAAAAAAAAIAAAAAAAAAAgAAAAAAAAA --shared-files --metrics-shmem-handle=4,i,3104184917223139319,6927844727279251285,262144 --field-trial-handle=3,i,1298589734581518826,2161707689193503734,262144 --disable-features=AutofillActorMode,GlicActorUi,LensOverlay --variations-seed-version --pseudonymization-salt-handle=7,i,458049713834252230,9318499658673772964,4 --trace-process-track-uuid=3190708988185955192 --log-file=/tmp/cef-probe-tf7pr4v1/cef.log"
+      ],
+      "NoNewPrivs": "1",
+      "Seccomp": "0",
+      "Seccomp_filters": "0",
+      "NSpid": "361890",
+      "user_namespace": "user:[4026531837]"
+    },
+    {
+      "pid": 361901,
+      "pss_kib": 10730,
+      "argv": [
+        "/home/immata/.t3/worktrees/Verstehen/t3-348c6fbc-b75057105c4a1a1a/experiments/desktop/cef/.venv/lib/python3.14/site-packages/cefpython3/subprocess --type=utility --utility-sub-type=storage.mojom.StorageService --lang=en-US --service-sandbox-type=utility --no-sandbox --enable-crash-reporter=, --change-stack-guard-on-fork=enable --user-data-dir=/tmp/cef-probe-tf7pr4v1 --locales-dir-path=/home/immata/.t3/worktrees/Verstehen/t3-348c6fbc-b75057105c4a1a1a/experiments/desktop/cef/.venv/lib/python3.14/site-packages/cefpython3/locales --log-items=none --log-severity=error --resources-dir-path=/home/immata/.t3/worktrees/Verstehen/t3-348c6fbc-b75057105c4a1a1a/experiments/desktop/cef/.venv/lib/python3.14/site-packages/cefpython3 --ozone-platform=x11 --js-flags=--expose-gc --disable-setuid-sandbox --log-file=/tmp/cef-probe-tf7pr4v1/cef.log --disable-gpu-shader-disk-cache --shared-files=v8_context_snapshot_data:100 --metrics-shmem-handle=4,i,7146225777317548348,2902361302350538832,524288 --field-trial-handle=3,i,1298589734581518826,2161707689193503734,262144 --disable-features=AutofillActorMode,GlicActorUi,LensOverlay --variations-seed-version --pseudonymization-salt-handle=7,i,458049713834252230,9318499658673772964,4 --trace-process-track-uuid=3190708990060038890 --log-file=/tmp/cef-probe-tf7pr4v1/cef.log"
+      ],
+      "NoNewPrivs": "1",
+      "Seccomp": "0",
+      "Seccomp_filters": "0",
+      "NSpid": "361901",
+      "user_namespace": "user:[4026531837]"
+    },
+    {
+      "pid": 361919,
+      "pss_kib": 23148,
+      "argv": [
+        "/home/immata/.t3/worktrees/Verstehen/t3-348c6fbc-b75057105c4a1a1a/experiments/desktop/cef/.venv/lib/python3.14/site-packages/cefpython3/subprocess --type=renderer --enable-crash-reporter=, --change-stack-guard-on-fork=enable --user-data-dir=/tmp/cef-probe-tf7pr4v1 --locales-dir-path=/home/immata/.t3/worktrees/Verstehen/t3-348c6fbc-b75057105c4a1a1a/experiments/desktop/cef/.venv/lib/python3.14/site-packages/cefpython3/locales --log-items=none --log-severity=error --resources-dir-path=/home/immata/.t3/worktrees/Verstehen/t3-348c6fbc-b75057105c4a1a1a/experiments/desktop/cef/.venv/lib/python3.14/site-packages/cefpython3 --ozone-platform=x11 --js-flags=--expose-gc --no-sandbox --disable-setuid-sandbox --log-file=/tmp/cef-probe-tf7pr4v1/cef.log --disable-gpu-shader-disk-cache --no-sandbox --js-flags=--expose-gc --ozone-platform=x11 --lang=en-US --num-raster-threads=2 --enable-main-frame-before-activation --renderer-client-id=6 --time-ticks-at-unix-epoch=-1798387740150226 --launch-time-ticks=153531149885 --shared-files=v8_context_snapshot_data:100 --metrics-shmem-handle=4,i,17599480165594675704,7203349675354971905,2097152 --field-trial-handle=3,i,1298589734581518826,2161707689193503734,262144 --disable-features=AutofillActorMode,GlicActorUi,LensOverlay --variations-seed-version --pseudonymization-salt-handle=7,i,458049713834252230,9318499658673772964,4 --trace-process-track-uuid=3190708991934122588 --log-file=/tmp/cef-probe-tf7pr4v1/cef.log"
+      ],
+      "NoNewPrivs": "1",
+      "Seccomp": "0",
+      "Seccomp_filters": "0",
+      "NSpid": "361919",
+      "user_namespace": "user:[4026531837]"
+    },
+    {
+      "pid": 361921,
+      "pss_kib": 46155,
+      "argv": [
+        "/home/immata/.t3/worktrees/Verstehen/t3-348c6fbc-b75057105c4a1a1a/experiments/desktop/cef/.venv/lib/python3.14/site-packages/cefpython3/subprocess --type=renderer --enable-crash-reporter=, --change-stack-guard-on-fork=enable --user-data-dir=/tmp/cef-probe-tf7pr4v1 --locales-dir-path=/home/immata/.t3/worktrees/Verstehen/t3-348c6fbc-b75057105c4a1a1a/experiments/desktop/cef/.venv/lib/python3.14/site-packages/cefpython3/locales --log-items=none --log-severity=error --resources-dir-path=/home/immata/.t3/worktrees/Verstehen/t3-348c6fbc-b75057105c4a1a1a/experiments/desktop/cef/.venv/lib/python3.14/site-packages/cefpython3 --ozone-platform=x11 --js-flags=--expose-gc --no-sandbox --disable-setuid-sandbox --log-file=/tmp/cef-probe-tf7pr4v1/cef.log --disable-gpu-shader-disk-cache --no-sandbox --js-flags=--expose-gc --ozone-platform=x11 --lang=en-US --num-raster-threads=2 --enable-main-frame-before-activation --renderer-client-id=5 --time-ticks-at-unix-epoch=-1798387740150226 --launch-time-ticks=153531152029 --shared-files=v8_context_snapshot_data:100 --metrics-shmem-handle=4,i,5394542918512569397,8714504078491864262,2097152 --field-trial-handle=3,i,1298589734581518826,2161707689193503734,262144 --disable-features=AutofillActorMode,GlicActorUi,LensOverlay --variations-seed-version --pseudonymization-salt-handle=7,i,458049713834252230,9318499658673772964,4 --trace-process-track-uuid=3190708990997080739 --log-file=/tmp/cef-probe-tf7pr4v1/cef.log"
+      ],
+      "NoNewPrivs": "1",
+      "Seccomp": "0",
+      "Seccomp_filters": "0",
+      "NSpid": "361921",
+      "user_namespace": "user:[4026531837]"
+    }
+  ],
+  "chrome_sandbox_report": "Sandbox Status\nLayer 1 Sandbox\tNone\nPID namespaces\tNo\nNetwork namespaces\tNo\nSeccomp-BPF sandbox\tNo\nSeccomp-BPF sandbox supports TSYNC\tNo\nPtrace Protection with Yama LSM (Broker)\tNo\nPtrace Protection with Yama LSM (Non-broker)\tNo\n\nYou are NOT adequately sandboxed."
+}
