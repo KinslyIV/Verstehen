@@ -15,8 +15,13 @@ of the investigation. A rejected experiment keeps its branch; only its results f
 | `exp/desktop-split-qt` | Does a separate backend process improve recovery and responsiveness, and at what memory cost? | nothing |
 | `exp/desktop-cef` | Feasibility gate for CEF Python: [findings](cef/README.md) | merged |
 | `exp/desktop-cef-shell` | What does the app cost and feel like in a CEF Python shell? | merged, laptop run pending |
-| `exp/desktop-pdf-worker` | Does a short-lived PDF process give memory back? | a baseline showing PDF work retains memory |
+| `exp/desktop-pdf-worker` | Does a short-lived PDF process stop PDF jobs freezing the window, and give memory back? | merged harness: jobs freeze single-process Qt for 1.5-2 s (Pixal), because MuPDF holds Python's global lock |
+| `exp/app-light-dom` | Does lighter lesson markup save memory or time? | Pixal: 15% fewer nodes, peak 10-42 MiB lower, no proven speed gain; laptop run pending |
+| `exp/session-window` | Does keeping only nearby messages in the page cut a long lesson's memory while scrolling stays smooth? | requested by the user; laptop: opening a long lesson adds ~220 MB to the renderer, streaming in it ~330 MB more |
 | `exp/desktop-retention` | Does the page retain memory it should free? | baseline heap snapshots |
+
+The user chose the separate PDF process on 2026-12-29: it ships as its own PR to `dev` once measured
+and reviewed, whatever happens with the other experiments.
 
 Not tested for now, by the user's decision: Wails, Electron, system Chromium. PyGObject, pywebview
 (GTK) and Tauri use the same WebKitGTK engine as Wails on Linux, so they wait with it.
@@ -60,10 +65,24 @@ decided only if CEF is worth adopting. Until then:
 Unsent text surviving a crash, rare restart races and similar edge cases do not decide anything. They
 get no extra work unless they come for free.
 
+## Coverage: isolated, realistic, real
+
+- **Isolated phases** say what one feature costs.
+- **The study session** overlaps features as a learner does: a PDF open and scrolled while the
+  teacher streams, notes typed and a side chat answered while a PDF job runs, tabs switched, then
+  everything closed. It uses the app's real PDF, notes and job code with scripted replies, so every
+  variant gets identical work.
+- **Live runs**, requested by the user: a few turns with Claude Code `haiku` (lesson, side chat, PDF
+  job, demo) on a test data folder. They measure provider processes and find gaps in the scripted
+  scenarios; they never rank variants, because replies differ.
+- **Observed real use**: a passive recorder on the user's own app that reads only `/proc` numbers. It
+  covers Codex, Antigravity, MCP servers and their real documents.
+
 ## Rules
 
 - **Never** use `~/.local/share/verstehen`; each run gets a fresh temporary data directory.
-- Offline scripted model only. No real-model calls, no credentials.
+- Scripted model for every comparison. Real models only in the live runs below; never read or copy
+  credentials.
 - Compare memory by PSS summed over one simultaneous sample of the process tree. Never sum RSS.
 - Keep raw results as JSON in `experiments/desktop/results/<machine>/<date>-<label>/`.
 - Numbers from Pixal (headless, software rendering) check that the harness works. Decisions use
@@ -72,7 +91,8 @@ get no extra work unless they come for free.
 
 ## Who does what
 
-Sonnet 5.6 and GPT-6.2 Sol implement, and a fresh Sol delegate reviews each branch. Gemini Neon audits
-performance and memory: read-only, once the laptop baseline exists and again on the final
-comparison, with the measurements attached. Its suggestions become experiments and are kept only
-if the harness shows the gain.
+Sonnet 5.6 and GPT-6.2 Sol implement, and a fresh Sol delegate reviews each branch. Gemini Neon advises
+on every performance or memory experiment, by the user's decision: the plan before it is built, a
+performance review of the result, and an audit of the final comparison. It works read-only, with the
+measurements attached. Its suggestions become experiments and are kept only if the harness shows the
+gain.

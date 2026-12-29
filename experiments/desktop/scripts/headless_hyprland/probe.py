@@ -11,7 +11,13 @@ from pathlib import Path
 
 from bench import environment, processes
 from bench.cdp import CDP, http_json
-from bench.launcher import App, app_environment, become_subreaper, free_port, load_variant
+from bench.launcher import (
+    App,
+    app_environment,
+    become_subreaper,
+    free_port,
+    load_variant,
+)
 from bench.page import Page
 from bench.run import wait_for_start
 from bench.sampler import Sampler
@@ -37,6 +43,28 @@ FRAMES = """new Promise(done => {
   };
   requestAnimationFrame(tick);
 })"""
+
+
+SETTINGS = ("MALLOC", "LD_PRELOAD", "MIMALLOC", "__EGL", "GLIBC_TUNABLES")
+
+
+def settings(pid: int) -> dict:
+    """The allocator settings a process was executed with, and what it has mapped."""
+    try:
+        environ = Path(f"/proc/{pid}/environ").read_bytes().split(b"\0")
+        maps = Path(f"/proc/{pid}/maps").read_text().splitlines()
+    except OSError:
+        return {}
+    libraries = {line.split()[-1].rsplit("/", 1)[-1] for line in maps if ".so" in line}
+    status = processes.read_status(pid)
+    return {
+        "env": sorted(v.decode() for v in environ if v.decode().startswith(SETTINGS)),
+        "seccomp": int(status.get("Seccomp", -1)),
+        "threads": int(status.get("Threads", 0)),
+        "glibc_heap": any(line.endswith("[heap]") for line in maps),
+        "allocators": sorted(n for n in libraries if "malloc" in n),
+        "nvidia_libraries": sorted(n for n in libraries if "nvidia" in n.lower()),
+    }
 
 
 def windows(root: Path) -> list[dict]:
@@ -78,7 +106,9 @@ def main() -> None:
         page.sleep(3)
         result |= environment.page_facts(page, port)
         browser = CDP(http_json(port, "version")["webSocketDebuggerUrl"])
-        result["browser_command_line"] = browser.call("SystemInfo.getInfo")["commandLine"]
+        result["browser_command_line"] = browser.call("SystemInfo.getInfo")[
+            "commandLine"
+        ]
         browser.close()
         result["app_url"] = target["url"].split("?")[0]
         result["webgl_renderer"] = page.evaluate(WEBGL)
@@ -94,7 +124,7 @@ def main() -> None:
         sampler.take()
         classes = sampler.classes()
         result["processes"] = [
-            {"class": classes[pid], "args": processes.read_cmdline(pid)}
+            {"class": classes[pid], "args": processes.read_cmdline(pid)} | settings(pid)
             for pid in sorted(app.descendants())
             if pid in classes
         ]

@@ -1,0 +1,7 @@
+# qt with mimalloc 3.7.3 preloaded, purging freed pages at once. See results for how to get the library.
+command = ["uv", "run", "--project", "backend", "--no-sync", "python", "-m", "verstehen.desktop"]
+
+[env]
+QTWEBENGINE_CHROMIUM_FLAGS = "--allow-sandbox-debugging"
+LD_PRELOAD = "/tmp/verstehen-knobs-lib/libmimalloc.so"
+MIMALLOC_PURGE_DELAY = "0"

@@ -1,10 +1,12 @@
-"""Interleaved A/B runs that resume where they stopped."""
+"""Interleaved runs of two or more variants that resume where they stopped."""
 
 import json
+import os
 from dataclasses import asdict
 from pathlib import Path
 
 from bench import environment
+from bench.launcher import load_variant
 from bench.run import Options, run_once, write_json
 
 ATTEMPTS = 2
@@ -14,36 +16,80 @@ def usable(run: dict, allow_contended: bool) -> bool:
     return not run["failed"] and (allow_contended or not run["contention"]["contended"])
 
 
+def order(count: int, number: int) -> list[int]:
+    """Variant positions in launch order, rotated each round so drift favours none."""
+    return [(number + position) % count for position in range(count)]
+
+
+def run_directory(directory: Path, number: int, position: int, name: str) -> Path:
+    return directory / f"round-{number}-{position}-{name}"
+
+
+def complete_pairs(
+    directory: Path, manifest: dict, other: int
+) -> list[tuple[int, dict, dict]]:
+    """(round, first variant's run, `other`'s run) for rounds where both exist and count."""
+    pairs = []
+    for number in range(manifest["pairs"]):
+        paths = [
+            run_directory(directory, number, i, manifest["variants"][i]) / "run.json"
+            for i in (0, other)
+        ]
+        if not all(path.exists() for path in paths):
+            continue
+        a, b = (json.loads(path.read_text()) for path in paths)
+        allowed = manifest["allow_contended"]
+        if usable(a, allowed) and usable(b, allowed):
+            pairs.append((number, a, b))
+    return pairs
+
+
 def finished(
     directory: Path,
     variant: str,
     options: Options,
-    revision: str,
+    expected: dict[str, str],
     allow_contended: bool = False,
 ) -> bool:
-    """A saved run counts when it is usable with the same variant, options and revision."""
+    """A saved run counts when it is usable with the same variant, options and fingerprint."""
     path = directory / "run.json"
     if not path.exists():
         return False
     run = json.loads(path.read_text())
     if not usable(run, allow_contended):
         return False
-    saved = (run["variant"], run["options"], run["environment"]["revision"])
-    if saved != (variant, asdict(options), revision):
+    differs = [k for k, v in expected.items() if run["environment"].get(k) != v]
+    if run["variant"] != variant:
+        differs.append("variant")
+    if run["options"] != asdict(options):
+        differs.append("options")
+    if differs:
         raise SystemExit(
-            f"{path} was recorded with another variant, options or revision; use a new directory."
+            f"{path} was recorded with another {', '.join(differs)}; use a new directory."
         )
     return True
 
 
-def order(pair: int) -> tuple[str, str]:
-    """A B, then B A, and so on, so drift over time does not favour one side."""
-    return ("a", "b") if pair % 2 == 0 else ("b", "a")
+def display_of(run: dict) -> tuple[object, object]:
+    """What only the running app knows: its scale and the display system it connected to."""
+    environment = run["environment"]
+    return environment.get("scale"), environment.get("window_system")
+
+
+def require_same_display(
+    run: dict, earlier: tuple[object, object], directory: Path
+) -> None:
+    """Keep a run from another screen out of the results, and stop before adding more."""
+    if display_of(run) != earlier:
+        run["failed"] = (
+            f"scale or window system {display_of(run)} differs from {earlier}"
+        )
+        write_json(directory / "run.json", run)
+        raise SystemExit(f"{directory}: {run['failed']}; use a new directory.")
 
 
 def compare(
-    a: str,
-    b: str,
+    names: list[str],
     pairs: int,
     options: Options,
     output: Path,
@@ -51,23 +97,34 @@ def compare(
 ) -> bool:
     """False when some run kept failing or contended; finished runs are never repeated."""
     output.mkdir(parents=True, exist_ok=True)
-    names = {"a": a, "b": b}
-    revision = environment.git("rev-parse", "HEAD")
+    expected = []
+    for name in names:
+        env = {**os.environ, **load_variant(name).env}
+        expected.append(environment.fingerprint(name, env))
     pending = []
-    for pair in range(pairs):
-        for side in order(pair):
-            directory = output / f"pair-{pair}-{side}"
-            if not finished(directory, names[side], options, revision, allow_contended):
-                pending.append((pair, side, directory))
-    manifest = {**names, "pairs": pairs, "allow_contended": allow_contended}
+    displays: dict[int, tuple[object, object]] = {}
+    for number in range(pairs):
+        for side in order(len(names), number):
+            directory = run_directory(output, number, side, names[side])
+            if finished(
+                directory, names[side], options, expected[side], allow_contended
+            ):
+                run = json.loads((directory / "run.json").read_text())
+                displays[side] = display_of(run)
+            else:
+                pending.append((number, side, directory))
+    manifest = {"variants": names, "pairs": pairs, "allow_contended": allow_contended}
     write_json(output / "compare.json", manifest)
     complete = True
-    for pair, side, directory in pending:
+    for number, side, directory in pending:
         for attempt in range(ATTEMPTS):
-            label = f"pair {pair + 1}/{pairs}: {side.upper()} {names[side]}"
+            label = f"round {number + 1}/{pairs}: {names[side]}"
             print(f"{label} (attempt {attempt + 1})", flush=True)
             run = run_once(names[side], options, directory)
             if usable(run, allow_contended):
+                require_same_display(
+                    run, displays.setdefault(side, display_of(run)), directory
+                )
                 break
             reason = run["failed"] or "; ".join(run["contention"]["reasons"])
             print(f"  not counted: {reason[:300]}", flush=True)

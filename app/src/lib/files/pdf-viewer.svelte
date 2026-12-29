@@ -288,6 +288,7 @@
 			await Promise.all([task.promise, textLayer.render()]);
 			if (entry.cancelled) return;
 			entry.ready = true;
+			element.dataset.painted = 'true';
 			const mark = highlightPage(number);
 			if (pendingRevealPage === number) {
 				pendingRevealPage = null;
@@ -353,6 +354,7 @@
 			canvas.height = 0;
 		}
 		element?.replaceChildren();
+		element?.removeAttribute('data-painted');
 		entry.pdfPage?.cleanup();
 		rendered.delete(number);
 	}

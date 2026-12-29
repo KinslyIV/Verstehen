@@ -1,7 +1,9 @@
 """One app run: seed, launch, walk the scenarios, stop, and save everything as JSON."""
 
 import base64
+import http.client
 import json
+import os
 import shutil
 import tempfile
 import time
@@ -9,27 +11,38 @@ import traceback
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
-from bench import contention, environment
-from bench.cdp import CDP, http_json
+from bench import contention, environment, processes
+from bench.cdp import CDP, CDPError, http_json
 from bench.launcher import App, app_environment, free_port, load_variant
 from bench.page import Page, StepFailed
 from bench.record import Recorder
 from bench.renderers import renderer_targets
 from bench.sampler import Sampler
-from bench.scenarios import COMPOSER, Scenarios, visible
+from bench.scenarios import COMPOSER, Scenarios, Server
 from bench.seed import model_script, seed
 
-HEALTHY_LINE = "Application startup complete"
+LIFESPAN_LINE = "Application startup complete"
+APP_MARKER = "!!document.querySelector('[data-testid=\"sidebar-graph\"]')"
+# Resolved by the page itself once the app shows its composer, so startup is not polled.
+INTERACTIVE = f"""new Promise((done) => {{
+  const ready = () => {APP_MARKER} &&
+    [...document.querySelectorAll('{COMPOSER}')].some((box) => box.checkVisibility());
+  const observer = new MutationObserver(() => check());
+  const check = () => ready() && (observer.disconnect(), requestAnimationFrame(() => done(true)));
+  observer.observe(document, {{subtree: true, childList: true, attributes: true}});
+  check();
+}})"""
 TRIM_INTERVAL = 300
 SUSPEND_TOLERANCE_SECONDS = 1.0
 
 
 @dataclass
 class Options:
-    cycles: int = 3
-    idle: float = 60
-    settle: list[float] = field(default_factory=lambda: [10, 60])
+    cycles: int = 2
+    idle: float = 20
+    settle: list[float] = field(default_factory=lambda: [10, 30])
     long: bool = False
+    demo_build: bool = False
     heap_snapshots: bool = False
     screenshots: bool = False
 
@@ -51,34 +64,68 @@ def log_errors(*logs: Path) -> list[str]:
     ]
 
 
+def answers(port: int) -> bool:
+    """Whether anything on this port answers HTTP, with any status."""
+    connection = http.client.HTTPConnection("127.0.0.1", port, timeout=0.5)
+    try:
+        connection.request("GET", "/")
+        connection.getresponse()
+        return True
+    except OSError, http.client.HTTPException:
+        return False
+    finally:
+        connection.close()
+
+
+def shows_the_app(cdp: CDP) -> bool:
+    try:
+        found = cdp.call(
+            "Runtime.evaluate", {"expression": APP_MARKER, "returnByValue": True}, 5
+        )
+    except CDPError:
+        return False
+    return bool(found["result"].get("value"))
+
+
 def wait_for_start(
-    app: App, port: int, log: Path, sampler: Sampler
-) -> tuple[dict, dict]:
-    """Poll until the window exists, the server is healthy and the page shows the app."""
-    started = sampler.origin
+    app: App, cdp_port: int, log: Path, sampler: Sampler
+) -> tuple[dict, Page, int]:
+    """The startup milestones, the app's page and its server port, found the same way everywhere."""
     milestones: dict[str, float] = {}
+    tree = processes.ProcessTree(os.getpid())
+    server_port = None
+    targets: dict[str, CDP] = {}
     deadline = time.monotonic() + 90
     while time.monotonic() < deadline:
         if (code := app.exit_code()) is not None:
             raise StepFailed(
                 f"the app exited with {code} while starting:\n{read(app.output)[-3000:]}"
             )
-        elapsed = round((time.monotonic() - started) * 1000)
-        if "healthy_ms" not in milestones and HEALTHY_LINE in read(log):
-            milestones["healthy_ms"] = elapsed
-        try:
-            targets = http_json(port, "list")
-        except OSError, ValueError:
-            targets = []
-        assert isinstance(targets, list)
-        pages = [t for t in targets if t.get("type") == "page"]
-        if pages:
-            milestones.setdefault("window_ms", elapsed)
-        for target in pages:
-            if target.get("url", "").startswith("http://127.0.0.1:"):
+        elapsed = round((time.monotonic() - sampler.origin) * 1000)
+        if "lifespan_log_ms" not in milestones and LIFESPAN_LINE in read(log):
+            milestones["lifespan_log_ms"] = elapsed
+        if server_port is None:
+            listening = processes.listening_ports(tree.read()) - {cdp_port}
+            server_port = next((port for port in listening if answers(port)), None)
+            if server_port:
+                milestones["server_answers_ms"] = round(
+                    (time.monotonic() - sampler.origin) * 1000
+                )
+        else:
+            try:
+                listed = http_json(cdp_port, "list")
+            except OSError, ValueError:
+                listed = []
+            assert isinstance(listed, list)
+            origin = f"http://127.0.0.1:{server_port}/"
+            for target in listed:
+                if target.get("type") != "page" or not target["url"].startswith(origin):
+                    continue
                 milestones.setdefault("navigated_ms", elapsed)
-                if "healthy_ms" in milestones:
-                    return milestones, target
+                if target["id"] not in targets:
+                    targets[target["id"]] = CDP(target["webSocketDebuggerUrl"])
+                if shows_the_app(targets[target["id"]]):
+                    return milestones, Page(targets[target["id"]]), server_port
         time.sleep(0.02)
     raise StepFailed(f"the app did not start:\n{read(app.output)[-3000:]}")
 
@@ -98,7 +145,7 @@ def write_json(path: Path, value: dict) -> None:
 
 
 class RendererWatch:
-    """Identify renderers whenever a process not seen before appears."""
+    """Called between phases only: identifies renderers when a new process has appeared."""
 
     def __init__(self, port: int, sampler: Sampler) -> None:
         self.port = port
@@ -117,9 +164,14 @@ class RendererWatch:
 
 
 def scenarios(
-    page: Page, record: Recorder, manifest: dict, options: Options, output: Path
+    page: Page,
+    record: Recorder,
+    manifest: dict,
+    server: Server,
+    options: Options,
+    output: Path,
 ) -> None:
-    script = Scenarios(page, record, manifest)
+    script = Scenarios(page, record, manifest, server, options.demo_build)
     with record.phase("idle", 0):
         page.sleep(options.idle)
     for cycle in range(options.cycles):
@@ -130,9 +182,9 @@ def scenarios(
             page.heap_snapshot(output / f"heap-{which}.heapsnapshot")
 
 
-def wait_for_trim(page: Page, record: Recorder, healthy_ms: float) -> None:
+def wait_for_trim(page: Page, record: Recorder, lifespan_ms: float) -> None:
     """Sleep until ten seconds after the backend's next periodic trim."""
-    since = record.now() - healthy_ms / 1000
+    since = record.now() - lifespan_ms / 1000
     with record.phase("after-trim", 0):
         page.sleep(TRIM_INTERVAL - since % TRIM_INTERVAL + 10)
 
@@ -145,7 +197,9 @@ def run_once(variant_name: str, options: Options, output: Path) -> dict:
     data_dir.mkdir()
     manifest = seed(data_dir, workspace, options.cycles)
     script_path = workspace / "script.json"
-    script_path.write_text(json.dumps(model_script(options.cycles)))
+    script_path.write_text(
+        json.dumps(model_script(options.cycles, manifest["scans"], options.demo_build))
+    )
     variant = load_variant(variant_name)
     port = free_port()
     env = app_environment(variant, data_dir, script_path, port)
@@ -160,7 +214,7 @@ def run_once(variant_name: str, options: Options, output: Path) -> dict:
         "options": asdict(options),
         "diagnostic": options.diagnostic,
         "started_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
-        "environment": environment.facts(env),
+        "environment": environment.facts(variant_name, env),
         "seed": manifest["counts"],
         "failed": None,
     }
@@ -170,30 +224,32 @@ def run_once(variant_name: str, options: Options, output: Path) -> dict:
     app.start()
     sampler = Sampler(app, origin)
     sampler.start()
-    record = watch = page = cdp = None
+    record = watch = page = None
     try:
-        milestones, target = wait_for_start(app, port, log, sampler)
+        milestones, page, server_port = wait_for_start(app, port, log, sampler)
         result["milestones"] = milestones
-        cdp = CDP(target["webSocketDebuggerUrl"])
-        page = Page(cdp)
-        page.wait_for(visible(COMPOSER), "the app is interactive", 60)
-        page.wait_for(
-            "new Promise(done => requestAnimationFrame(() => done(true)))", "a frame"
-        )
+        page.await_page(INTERACTIVE, "the app is interactive", 60)
         milestones["interactive_ms"] = round((time.monotonic() - origin) * 1000)
         sampler.take("interactive")
         shots = output / "screenshots" if options.screenshots else None
         if shots:
             shots.mkdir(exist_ok=True)
-        record = Recorder(page, sampler, shots)
         watch = RendererWatch(port, sampler)
+        record = Recorder(page, sampler, shots, watch)
         watch()
-        page.idle = watch
         result["environment"] |= environment.page_facts(page, port)
+        result["environment"]["window_system"] = environment.window_system(
+            list(sampler.classes())
+        )
+        cookies = page.cdp.call(
+            "Network.getCookies", {"urls": [f"http://127.0.0.1:{server_port}/"]}
+        )["cookies"]
+        cookie = "; ".join(f"{c['name']}={c['value']}" for c in cookies)
         page.drain()
-        scenarios(page, record, manifest, options, output)
+        server = Server(server_port, cookie, data_dir)
+        scenarios(page, record, manifest, server, options, output)
         if options.long:
-            wait_for_trim(page, record, milestones["healthy_ms"])
+            wait_for_trim(page, record, milestones["lifespan_log_ms"])
         if errors := [e for e in log_errors(log) if "has no reply" in e]:
             raise StepFailed(f"the model script ran out: {errors[0]}")
     except Exception as error:
@@ -208,8 +264,8 @@ def run_once(variant_name: str, options: Options, output: Path) -> dict:
                 pass
     finally:
         sampler.stop()
-        if cdp:
-            cdp.close()
+        if page:
+            page.cdp.close()
         result["teardown"] = app.stop()
         result["errors"] = {
             "log": log_errors(log)[:50],
