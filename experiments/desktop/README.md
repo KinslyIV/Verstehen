@@ -50,6 +50,16 @@ decided only if CEF is worth adopting. Until then:
   laptop check and describes the workloads shared by both engines.
 - Adopting CEF requires a working sandbox first.
 
+## What matters, in order
+
+1. Memory: idle, during a real lesson, and after closing heavy views.
+2. Responsiveness: typing, scrolling, streaming, opening a lesson, startup.
+3. Saved data stays safe, and every feature the learner uses still works.
+4. Maintenance: code size, dependencies, updates, other platforms.
+
+Unsent text surviving a crash, rare restart races and similar edge cases do not decide anything. They
+get no extra work unless they come for free.
+
 ## Rules
 
 - **Never** use `~/.local/share/verstehen`; each run gets a fresh temporary data directory.
