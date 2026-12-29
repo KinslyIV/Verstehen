@@ -38,8 +38,9 @@ def qt(output: Path) -> dict:
 
 
 def heartbeat(path: Path, in_process: bool) -> dict:
-    from verstehen.jobs.workers.pdf_ops import pdf_render, read_pdf
     from verstehen.pdf import operations
+
+    from verstehen.jobs.workers.pdf_ops import pdf_render, read_pdf
 
     done = threading.Event()
     ready = threading.Event()

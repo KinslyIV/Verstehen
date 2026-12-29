@@ -1,5 +1,4 @@
 """Usage: guard.py CHECKOUT bench ARGS... | guard.py CHECKOUT pdf OUTPUT_DIR.
-
 Runs CHECKOUT's harness, launching only while the installed app is idle and the machine quiet.
 """
 
@@ -13,8 +12,7 @@ checkout = Path(sys.argv[1]).resolve()
 sys.path[:0] = [str(HERE.parent / "observe"), str(checkout / "experiments" / "desktop")]
 
 import observe  # noqa: E402
-from bench import contention, stats  # noqa: E402
-from bench import compare, run  # noqa: E402
+from bench import compare, contention, run, stats  # noqa: E402  # noqa: E402
 
 BUSY_APP_CORES = 0.05
 QUIET_CORES = 0.35
