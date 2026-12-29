@@ -21,6 +21,29 @@ of the investigation. A rejected experiment keeps its branch; only its results f
 | `exp/session-window` | Does keeping only nearby messages in the page cut a long lesson's memory while scrolling stays smooth? | done, not shipped: 120 MB less with a long lesson open, but late frames in a fast scroll go from 0.4% to 31%, because a screen of rows takes ~50 ms to build. [Results](results/laptop/2026-12-29-session-window/README.md) |
 | `exp/desktop-retention` | Does the page retain memory it should free? | baseline heap snapshots |
 
+| `exp/load-previous` | Does opening a long lesson with its newest messages and a **Load previous messages** button save memory without rougher scrolling? | being built, then measured on the laptop |
+
+## Conclusions (29 December 2026)
+
+Measured on the laptop with #199 and #200 included. Rounds that disagreed are in the linked results.
+
+| Option | Decision | Why |
+|---|---|---|
+| Server in its own process | The user chose it; being built as `feat/split-desktop` | Clearer structure, the window survives a server crash, faster startup (0.5 s in the cleaner of two late rounds, 1.2 s in the earlier three). Memory and smoothness are about equal. Costs ~950 lines plus tests and a second process to manage |
+| CEF Python instead of Qt | No | No clear gain over the split on Qt, and it needs X11 and a working sandbox first. [Three-way](results/laptop/2026-12-29-three-way-2/README.md) |
+| Skip the NVIDIA EGL libraries | No | Closed + 60 s only 22-34 MB lower in 3 of 3 pairs; the bar was 50. [Repeat](results/laptop/2026-12-29-mesa-merged/README.md) |
+| Mount only the rows near the view | No | Rougher fast scrolling; replaced by `exp/load-previous` |
+
+Not answered: typing delay of the split during overlapping study actions. No
+[study session](results/laptop/2026-12-29-study/README.md) pass completed.
+
+The user's own launcher sets `VK_DRIVER_FILES` (AMD only) and `VERSTEHEN_DEVTOOLS=1`; the checked runs
+set neither. It touches no EGL, X11/Wayland or Chromium setting, so comparisons should hold, but
+absolute memory and startup in the installed app may differ slightly.
+
+Dragging over ~5.6 px PDF text selects nothing in Qt (scripted mouse). At 1920 px the default panel
+leaves 373 px for the page, so this is the default layout. Not new: `dev` before #200 does it too.
+
 The user chose the separate PDF process on 2026-12-29: it ships as its own PR to `dev` once measured
 and reviewed, whatever happens with the other experiments.
 
