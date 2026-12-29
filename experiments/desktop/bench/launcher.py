@@ -61,21 +61,27 @@ def free_port() -> int:
 
 
 def app_environment(
-    variant: Variant, data_dir: Path, script: Path, port: int
+    variant: Variant,
+    data_dir: Path,
+    script: Path | None,
+    port: int,
+    home: Path | None = None,
 ) -> dict[str, str]:
     """The inherited environment without VERSTEHEN_*, then the run's settings, then the variant's."""
     env = {k: v for k, v in os.environ.items() if not k.startswith("VERSTEHEN_")}
-    shell = data_dir.parent / "bench-shell"
-    shell.write_text(SHELL_SCRIPT.format(home=data_dir.parent))
+    home = home or data_dir.parent
+    shell = home / "bench-shell"
+    shell.write_text(SHELL_SCRIPT.format(home=home))
     shell.chmod(0o700)
     env.pop("ENV", None)
     env |= {
         "VERSTEHEN_DATA_DIR": str(data_dir),
-        "VERSTEHEN_FAKE_MODEL_SCRIPT": str(script),
         "VERSTEHEN_SPA_DIR": str(REPOSITORY / "app" / "build"),
         "QTWEBENGINE_REMOTE_DEBUGGING": str(port),
         "SHELL": str(shell),
     }
+    if script:
+        env["VERSTEHEN_FAKE_MODEL_SCRIPT"] = str(script)
     for key, value in variant.env.items():
         if value:
             env[key] = value

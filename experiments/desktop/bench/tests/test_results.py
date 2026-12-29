@@ -5,7 +5,7 @@ from dataclasses import asdict
 
 import pytest
 
-from bench import contention, ladder, report, stats
+from bench import contention, ladder, processes, report, stats
 from bench.compare import complete_pairs, finished, order, require_same_display
 from bench.run import Options
 
@@ -183,3 +183,39 @@ def test_a_ladder_step_from_another_setup_is_not_mixed_in(tmp_path) -> None:
 def test_the_launch_order_rotates_each_round() -> None:
     assert [order(2, i) for i in range(3)] == [[0, 1], [1, 0], [0, 1]]
     assert [order(3, i) for i in range(3)] == [[0, 1, 2], [1, 2, 0], [2, 0, 1]]
+
+
+def test_the_open_ended_typing_phase_stays_out_of_the_overall_figures() -> None:
+    events = [{"phase": "switch", "ms": 10}, {"phase": "backend-pdf", "ms": 900}]
+    assert stats.comparable(events) == events[:1]
+
+
+def test_a_provider_and_its_reparented_helpers_are_their_own_class() -> None:
+    cmdlines = {
+        10: ["python", "-m", "verstehen.desktop"],
+        11: ["/usr/bin/codex", "app-server"],
+        12: ["node", "/opt/mcp-helper.js"],
+    }
+    born, now = {10: 1, 11: 10, 12: 11}, {10: 1, 11: 10, 12: 1}
+    classes = processes.classify(cmdlines, now, {}, 10, born)
+    assert classes == {10: "main", 11: "provider", 12: "provider"}
+
+
+def test_the_study_compares_each_step_with_the_same_action_done_alone() -> None:
+    def phase(name: str, start: float) -> dict:
+        return {"name": name, "cycle": 0, "start": start, "end": start + 1}
+
+    def timing(step: str, ms: float) -> dict:
+        return {"phase": step, "cycle": 0, "name": "note_save_ms", "ms": ms}
+
+    run = {
+        "processes": {},
+        "samples": [],
+        "options": {"study": True},
+        "phases": [phase("alone-note", 0), phase("study-job+note", 1)],
+        "timings": [timing("alone-note", 800), timing("study-job+note", 1600)],
+    }
+    values = stats.study_values(run)
+    assert values["alone-note", "note_save_ms"] == 800
+    assert values["study-job+note", "note_save_ms"] == 1600
+    assert "alone-note" in stats.STUDY_BASELINES["study-job+note"]

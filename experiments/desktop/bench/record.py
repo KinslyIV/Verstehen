@@ -6,7 +6,7 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
-from bench.page import Page, StepFailed
+from bench.page import Page, StepFailed, js
 from bench.sampler import Sampler
 
 
@@ -29,6 +29,7 @@ class Recorder:
         self.events: list[dict] = []
         self.long_tasks: list[dict] = []
         self.frame_runs: list[dict] = []
+        self.update_runs: list[dict] = []
         self.current = {"phase": "startup", "cycle": 0}
 
     def now(self) -> float:
@@ -63,6 +64,17 @@ class Recorder:
         assert isinstance(run, dict)
         self.frame_runs.append(
             {**self.current, "name": name, "gaps": [round(g, 1) for g in run["gaps"]]}
+        )
+
+    @contextmanager
+    def updates(self, name: str, root: str) -> Iterator[None]:
+        """Record the gaps between text changes under `root` while the block runs."""
+        self.page.evaluate(f"__bench.startUpdates({js(name)}, {js(root)})")
+        yield
+        gaps = self.page.evaluate(f"__bench.stopUpdates({js(name)})")
+        assert isinstance(gaps, list)
+        self.update_runs.append(
+            {**self.current, "name": name, "gaps": [round(g, 1) for g in gaps]}
         )
 
     @contextmanager

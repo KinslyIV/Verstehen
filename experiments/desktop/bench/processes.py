@@ -8,7 +8,8 @@ from pathlib import Path
 CLOCK_TICKS = os.sysconf("SC_CLK_TCK")
 PAGE_KB = os.sysconf("SC_PAGE_SIZE") // 1024
 WRAPPERS = {"uv", "uvx", "sh", "bash", "env", "xvfb-run", "dbus-run-session"}
-NOT_APP = {"launcher", "terminal"}
+NOT_APP = {"launcher", "terminal", "provider"}
+PROVIDER_COMMANDS = {"claude", "agy", "codex", "codex.js"}
 
 
 @dataclass(frozen=True)
@@ -197,6 +198,19 @@ def runs_verstehen(args: list[str]) -> bool:
     )
 
 
+def from_provider(
+    pid: int, cmdlines: Mapping[int, list[str]], born: Mapping[int, int]
+) -> bool:
+    """A provider CLI, or anything one of them started: MCP helpers and tool shells."""
+    seen = set()
+    while pid in cmdlines and pid not in seen:
+        seen.add(pid)
+        if any(Path(arg).name in PROVIDER_COMMANDS for arg in cmdlines[pid][:2]):
+            return True
+        pid = born.get(pid, 0)
+    return False
+
+
 def chromium_class(args: list[str]) -> str | None:
     kind = switch_value(args, "type")
     if kind is None:
@@ -231,12 +245,16 @@ def classify(
     parents: Mapping[int, int],
     ttys: Mapping[int, int],
     launched: int,
+    born: Mapping[int, int] | None = None,
 ) -> dict[int, str]:
+    """`born` is each process's first parent, so a re-parented helper stays with its provider."""
     main = main_process(cmdlines, parents, launched)
     classes = {}
     for pid, args in cmdlines.items():
         if kind := chromium_class(args):
             classes[pid] = kind
+        elif from_provider(pid, cmdlines, born or parents):
+            classes[pid] = "provider"
         elif ttys.get(pid):
             classes[pid] = "terminal"
         elif pid == main:
