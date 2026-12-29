@@ -41,8 +41,9 @@ The user's own launcher sets `VK_DRIVER_FILES` (AMD only) and `VERSTEHEN_DEVTOOL
 set neither. It touches no EGL, X11/Wayland or Chromium setting, so comparisons should hold, but
 absolute memory and startup in the installed app may differ slightly.
 
-Dragging over ~5.6 px PDF text selects nothing in Qt (scripted mouse). At 1920 px the default panel
-leaves 373 px for the page, so this is the default layout. Not new: `dev` before #200 does it too.
+Dragging over small PDF text works; the reported failure came from the test. With real X11 input 20 of
+20 lines select at 56% zoom (twice); with CDP mouse events 5 of 20. Don't use CDP drags to test text
+selection. Native Wayland input was not tested.
 
 The user chose the separate PDF process on 2026-12-29: it ships as its own PR to `dev` once measured
 and reviewed, whatever happens with the other experiments.
