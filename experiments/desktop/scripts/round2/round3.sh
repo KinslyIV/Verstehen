@@ -15,7 +15,7 @@ Co-Authored-By: Claude Sonnet 5.6 <noreply@anthropic.com>" && git push -q origin
 "$here/windows.sh" "$root" /tmp/verstehen-windows3.log &
 watcher=$!
 "$here/settings.sh" "$root" "$results/2026-12-29-three-way-2" \
-    qt-nosandbox split-qt-nosandbox cef --pairs 2 --cycles 2 --idle 20 --settle 10 60
+    qt-nosandbox split-qt-nosandbox cef --pairs 2 --cycles 1 --idle 10 --settle 60
 publish "Refresh the three-way comparison with the PDF worker merged"
 echo THREEWAY-DONE
 "$here/settings.sh" "$root" "$results/2026-12-29-study" \
