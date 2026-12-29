@@ -1,5 +1,5 @@
 # qt with only Mesa's EGL vendor and glibc serving allocations from 16 KiB with mmap.
-command = ["uv", "run", "--project", "backend", "--no-sync", "python", "-m", "verstehen.desktop"]
+command = ["backend/.venv/bin/python", "-m", "verstehen.desktop"]
 
 [env]
 QTWEBENGINE_CHROMIUM_FLAGS = "--allow-sandbox-debugging"
