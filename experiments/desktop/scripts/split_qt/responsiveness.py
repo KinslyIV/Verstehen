@@ -15,7 +15,7 @@ from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import QApplication
 
 from backend.tests.shell.split_support import REPOSITORY
-from experiments.desktop.scripts.split_qt.burn import BURN_SECONDS, with_burn_route
+from experiments.desktop.scripts.split_qt.burn import with_burn_route
 
 VARIANTS = ("qt", "split-qt")
 KINDS = ("idle", "loop", "c-call")
@@ -45,15 +45,27 @@ def measure(variant: str) -> list[dict]:
     register_demo_scheme()
     app = QApplication(sys.argv)
     shell = build_shell(variant, app)
-    ticks: list[float] = []
+    ticks: list[tuple[float, float]] = []
+    armed = [0.0]
     timer = QTimer()
     timer.setTimerType(Qt.TimerType.PreciseTimer)
-    timer.timeout.connect(lambda: ticks.append(time.monotonic()))
+    timer.setSingleShot(True)
     results: list[dict] = []
+
+    def arm() -> None:
+        armed[0] = time.monotonic()
+        timer.start(TICK_MILLISECONDS)
+
+    def tick() -> None:
+        late = (time.monotonic() - armed[0]) * 1000 - TICK_MILLISECONDS
+        ticks.append((armed[0], max(0.0, late)))
+        arm()
+
+    timer.timeout.connect(tick)
 
     def begin() -> None:
         shell.page.runJavaScript("window.burns = []; 0")
-        timer.start(TICK_MILLISECONDS)
+        arm()
         jobs = [kind for _ in range(BURNS_PER_KIND) for kind in KINDS]
         for number, kind in enumerate(jobs, start=1):
             script = (
@@ -72,20 +84,15 @@ def measure(variant: str) -> list[dict]:
 
     def finish(encoded: str) -> None:
         for burn in json.loads(encoded):
-            during = [
-                tick for tick in ticks if burn["start"] <= tick <= burn["end"] + 0.05
-            ]
-            before = max(tick for tick in ticks if tick < burn["start"])
-            moments = [before, *during]
             late = [
-                max(0.0, (next_ - tick) * 1000 - TICK_MILLISECONDS)
-                for tick, next_ in zip(moments, moments[1:], strict=False)
+                value
+                for moment, value in ticks
+                if burn["start"] - TICK_MILLISECONDS / 1000 <= moment <= burn["end"]
             ]
             results.append(
                 {
                     "kind": burn["kind"],
                     "seconds": burn["end"] - burn["start"],
-                    "ticks": len(during),
                     "late_ms": [round(value, 2) for value in late],
                 }
             )
@@ -111,8 +118,14 @@ def summarize(runs: dict[str, list[dict]]) -> dict[str, dict]:
             summary[f"{variant} {kind}"] = {
                 "burns": len(mine),
                 "burn_seconds": round(statistics.median(b["seconds"] for b in mine), 2),
-                "ticks_per_burn": statistics.median(b["ticks"] for b in mine),
-                "expected_ticks": round(BURN_SECONDS * 1000 / TICK_MILLISECONDS),
+                "callbacks_per_burn": statistics.median(
+                    len(b["late_ms"]) for b in mine
+                ),
+                "callbacks_if_never_late": round(
+                    statistics.median(b["seconds"] for b in mine)
+                    * 1000
+                    / TICK_MILLISECONDS
+                ),
                 "late_ms_median": round(statistics.median(late), 2),
                 "late_ms_p95": round(late[int(len(late) * 0.95)], 2),
                 "late_ms_max": round(late[-1], 2),

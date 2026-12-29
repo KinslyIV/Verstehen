@@ -1,0 +1,332 @@
+{
+ "idle_seconds": 30,
+ "load_average_at_end": [
+  0.2490234375,
+  1.26611328125,
+  2.9326171875
+ ],
+ "flags": "offscreen --disable-gpu --no-sandbox",
+ "summary": {
+  "qt": {
+   "server_ready_s": {
+    "median": 3.22,
+    "min": 3.2,
+    "max": 3.63
+   },
+   "page_first_request_s": {
+    "median": 4.43,
+    "min": 4.42,
+    "max": 4.84
+   },
+   "pss_mib chromium renderer": {
+    "median": 118.75,
+    "min": 117.01,
+    "max": 125.52
+   },
+   "pss_mib chromium zygote": {
+    "median": 36.73,
+    "min": 36.36,
+    "max": 36.91
+   },
+   "pss_mib single process": {
+    "median": 290.95,
+    "min": 290.65,
+    "max": 291.51
+   },
+   "pss_mib total": {
+    "median": 446.5,
+    "min": 444.59,
+    "max": 453.19
+   }
+  },
+  "split-qt": {
+   "server_ready_s": {
+    "median": 3.05,
+    "min": 3.04,
+    "max": 3.08
+   },
+   "page_first_request_s": {
+    "median": 4.06,
+    "min": 4.04,
+    "max": 4.07
+   },
+   "pss_mib backend": {
+    "median": 132.33,
+    "min": 132.16,
+    "max": 132.41
+   },
+   "pss_mib chromium renderer": {
+    "median": 117.5,
+    "min": 117.1,
+    "max": 124.9
+   },
+   "pss_mib chromium zygote": {
+    "median": 36.77,
+    "min": 36.4,
+    "max": 36.84
+   },
+   "pss_mib shell": {
+    "median": 151.68,
+    "min": 151.09,
+    "max": 152.09
+   },
+   "pss_mib total": {
+    "median": 438.33,
+    "min": 437.68,
+    "max": 445.07
+   }
+  }
+ },
+ "runs": [
+  {
+   "variant": "qt",
+   "server_ready_s": 3.633,
+   "page_first_request_s": 4.845,
+   "processes": [
+    {
+     "role": "single process",
+     "pss_mib": 291.5078125
+    },
+    {
+     "role": "chromium zygote",
+     "pss_mib": 20.5498046875
+    },
+    {
+     "role": "chromium zygote",
+     "pss_mib": 16.359375
+    },
+    {
+     "role": "chromium renderer",
+     "pss_mib": 124.712890625
+    }
+   ]
+  },
+  {
+   "variant": "split-qt",
+   "server_ready_s": 3.042,
+   "page_first_request_s": 4.035,
+   "processes": [
+    {
+     "role": "shell",
+     "pss_mib": 151.0927734375
+    },
+    {
+     "role": "chromium zygote",
+     "pss_mib": 20.4482421875
+    },
+    {
+     "role": "chromium zygote",
+     "pss_mib": 16.3154296875
+    },
+    {
+     "role": "backend",
+     "pss_mib": 132.3125
+    },
+    {
+     "role": "chromium renderer",
+     "pss_mib": 124.8984375
+    }
+   ]
+  },
+  {
+   "variant": "split-qt",
+   "server_ready_s": 3.058,
+   "page_first_request_s": 4.044,
+   "processes": [
+    {
+     "role": "shell",
+     "pss_mib": 151.68359375
+    },
+    {
+     "role": "chromium zygote",
+     "pss_mib": 20.4658203125
+    },
+    {
+     "role": "chromium zygote",
+     "pss_mib": 16.37109375
+    },
+    {
+     "role": "backend",
+     "pss_mib": 132.1630859375
+    },
+    {
+     "role": "chromium renderer",
+     "pss_mib": 117.6484375
+    }
+   ]
+  },
+  {
+   "variant": "qt",
+   "server_ready_s": 3.22,
+   "page_first_request_s": 4.425,
+   "processes": [
+    {
+     "role": "single process",
+     "pss_mib": 290.951171875
+    },
+    {
+     "role": "chromium zygote",
+     "pss_mib": 20.4091796875
+    },
+    {
+     "role": "chromium zygote",
+     "pss_mib": 16.318359375
+    },
+    {
+     "role": "chromium renderer",
+     "pss_mib": 125.515625
+    }
+   ]
+  },
+  {
+   "variant": "qt",
+   "server_ready_s": 3.196,
+   "page_first_request_s": 4.419,
+   "processes": [
+    {
+     "role": "single process",
+     "pss_mib": 291.3896484375
+    },
+    {
+     "role": "chromium zygote",
+     "pss_mib": 20.279296875
+    },
+    {
+     "role": "chromium zygote",
+     "pss_mib": 16.083984375
+    },
+    {
+     "role": "chromium renderer",
+     "pss_mib": 118.748046875
+    }
+   ]
+  },
+  {
+   "variant": "split-qt",
+   "server_ready_s": 3.079,
+   "page_first_request_s": 4.068,
+   "processes": [
+    {
+     "role": "shell",
+     "pss_mib": 151.1025390625
+    },
+    {
+     "role": "chromium zygote",
+     "pss_mib": 20.4287109375
+    },
+    {
+     "role": "chromium zygote",
+     "pss_mib": 16.3388671875
+    },
+    {
+     "role": "backend",
+     "pss_mib": 132.3994140625
+    },
+    {
+     "role": "chromium renderer",
+     "pss_mib": 117.4150390625
+    }
+   ]
+  },
+  {
+   "variant": "split-qt",
+   "server_ready_s": 3.048,
+   "page_first_request_s": 4.062,
+   "processes": [
+    {
+     "role": "shell",
+     "pss_mib": 151.8173828125
+    },
+    {
+     "role": "chromium zygote",
+     "pss_mib": 20.498046875
+    },
+    {
+     "role": "chromium zygote",
+     "pss_mib": 16.3203125
+    },
+    {
+     "role": "backend",
+     "pss_mib": 132.328125
+    },
+    {
+     "role": "chromium renderer",
+     "pss_mib": 117.0986328125
+    }
+   ]
+  },
+  {
+   "variant": "qt",
+   "server_ready_s": 3.222,
+   "page_first_request_s": 4.439,
+   "processes": [
+    {
+     "role": "single process",
+     "pss_mib": 290.6474609375
+    },
+    {
+     "role": "chromium zygote",
+     "pss_mib": 20.35546875
+    },
+    {
+     "role": "chromium zygote",
+     "pss_mib": 16.2666015625
+    },
+    {
+     "role": "chromium renderer",
+     "pss_mib": 118.072265625
+    }
+   ]
+  },
+  {
+   "variant": "qt",
+   "server_ready_s": 3.217,
+   "page_first_request_s": 4.433,
+   "processes": [
+    {
+     "role": "single process",
+     "pss_mib": 290.716796875
+    },
+    {
+     "role": "chromium zygote",
+     "pss_mib": 20.533203125
+    },
+    {
+     "role": "chromium zygote",
+     "pss_mib": 16.328125
+    },
+    {
+     "role": "chromium renderer",
+     "pss_mib": 117.0078125
+    }
+   ]
+  },
+  {
+   "variant": "split-qt",
+   "server_ready_s": 3.054,
+   "page_first_request_s": 4.06,
+   "processes": [
+    {
+     "role": "shell",
+     "pss_mib": 152.0908203125
+    },
+    {
+     "role": "chromium zygote",
+     "pss_mib": 20.3427734375
+    },
+    {
+     "role": "chromium zygote",
+     "pss_mib": 16.0576171875
+    },
+    {
+     "role": "backend",
+     "pss_mib": 132.4072265625
+    },
+    {
+     "role": "chromium renderer",
+     "pss_mib": 117.4970703125
+    }
+   ]
+  }
+ ]
+}
