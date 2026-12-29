@@ -5,7 +5,7 @@ root=$1 output=$(realpath -m "$2")
 repository=$(realpath "$here/../../../..")
 shift 2
 for pass in 1 2 3; do
-    "$here/../headless_hyprland/on.sh" "$root" timeout -k 10 5400 \
+    "$here/../headless_hyprland/on.sh" "$root" env ${BENCH_DISPLAY:+DISPLAY="$BENCH_DISPLAY"} timeout -k 10 7200 \
         backend/.venv/bin/python "$here/guard.py" "$repository" bench \
         compare "$@" --machine laptop --output "$output" && break
 done
