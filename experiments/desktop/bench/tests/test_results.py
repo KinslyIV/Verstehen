@@ -54,6 +54,19 @@ def test_an_unreadable_process_still_counts_in_the_fallback_metric() -> None:
     assert stats.totals(run_with(200 * 1024), "rss") == [(1.0, 200.5)]
 
 
+def test_terminal_tools_count_only_in_the_all_in_total() -> None:
+    run = {
+        "processes": {"1": {"class": "main"}, "2": {"class": "terminal"}},
+        "samples": [{"t": 1.0, "procs": {"1": [2048, 1024, 512], "2": [1024, 0, 0]}}],
+    }
+    assert [stats.totals(run, m) for m in ("pss", "all", "private", "swap")] == [
+        [(1.0, 2.0)],
+        [(1.0, 3.0)],
+        [(1.0, 1.0)],
+        [(1.0, 0.5)],
+    ]
+
+
 def samples(busy_per_second: float) -> list[dict]:
     """Ten seconds in which the app uses one core and `busy_per_second` cores are busy."""
     return [

@@ -7,6 +7,8 @@ from bench.processes import NOT_APP
 
 SIGNIFICANT_GAP_KB = 8 * 1024
 MIN_RUNS = 3
+# Position of each `smaps_rollup` figure in a sample; "all" adds terminal tools and the launcher.
+SMAPS = {"pss": 0, "all": 0, "private": 1, "swap": 2}
 
 
 def percentile(values: list[float], share: float) -> float:
@@ -30,30 +32,35 @@ def app_pids(run: dict) -> set[str]:
     return {pid for pid, p in run["processes"].items() if p["class"] not in NOT_APP}
 
 
-def unreadable_gap(run: dict, sample: dict) -> int:
-    """Unshared RSS (kB) of app processes whose PSS could not be read in this sample."""
-    app = app_pids(run)
-    return sum(sample["rss"][p] for p in sample.get("unreadable", []) if p in app)
+def counted_pids(run: dict, metric: str) -> set[str]:
+    return set(run["processes"]) if metric == "all" else app_pids(run)
 
 
-def pss_usable(run: dict) -> bool:
-    return all(unreadable_gap(run, s) <= SIGNIFICANT_GAP_KB for s in run["samples"])
+def pss_usable(run: dict, metric: str = "pss") -> bool:
+    """False when the processes `smaps_rollup` could not read hold too much to leave out."""
+    pids = counted_pids(run, metric)
+    return all(
+        sum(s["rss"][p] for p in s.get("unreadable", []) if p in pids)
+        <= SIGNIFICANT_GAP_KB
+        for s in run["samples"]
+    )
 
 
 def totals(run: dict, metric: str) -> list[tuple[float, float]]:
-    """(time, MB) per sample for `pss` or `rss` summed over app processes, or the scope's `cgroup`."""
-    app = app_pids(run)
+    """(time, MB) per sample: a `SMAPS` figure or `rss` summed over processes, or `cgroup`."""
+    pids = counted_pids(run, metric)
     series = []
     for sample in run["samples"]:
         if metric == "cgroup":
-            if sample.get("cgroup") is not None:
-                series.append((sample["t"], sample["cgroup"] / 1024))
-        elif metric == "pss":
-            kib = sum(m[0] for p, m in sample["procs"].items() if p in app)
-            series.append((sample["t"], kib / 1024))
+            if sample.get("cgroup") is None:
+                continue
+            kib = sample["cgroup"]
+        elif metric == "rss":
+            kib = sum(v for p, v in sample["rss"].items() if p in pids)
         else:
-            kib = sum(v for p, v in sample["rss"].items() if p in app)
-            series.append((sample["t"], kib / 1024))
+            column = SMAPS[metric]
+            kib = sum(m[column] for p, m in sample["procs"].items() if p in pids)
+        series.append((sample["t"], kib / 1024))
     return series
 
 
@@ -94,10 +101,17 @@ def settle_names(run: dict) -> list[str]:
 
 def memory_metrics(run: dict) -> dict[str, float | None]:
     metrics: dict[str, float | None] = {}
-    labels = {"pss": "PSS", "rss": "RSS−shared", "cgroup": "cgroup"}
+    labels = {
+        "pss": "PSS",
+        "all": "all-in PSS",
+        "private": "private",
+        "swap": "SwapPss",
+        "rss": "RSS−shared",
+        "cgroup": "cgroup",
+    }
     for metric, label in labels.items():
         series = totals(run, metric)
-        usable = metric != "pss" or pss_usable(run)
+        usable = metric not in SMAPS or pss_usable(run, metric)
 
         def keep(value: float | None) -> float | None:
             return value if usable else None

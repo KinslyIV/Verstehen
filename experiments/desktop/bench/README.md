@@ -20,14 +20,15 @@ natively; do not cover or minimise it (a hidden window stops animation frames an
 make desktop-bench ARGS="selftest qt"                 # first, on every new machine
 make desktop-bench VARIANT=qt                         # 3 cycles, 60 s idle, settle 10 and 60 s
 make desktop-bench ARGS="ladder"                      # memory attribution, 5 rounds
-make desktop-bench ARGS="compare qt split-qt --output /some/dir"   # 5 interleaved pairs
+make desktop-bench ARGS="compare qt OTHER --output /some/dir"      # 5 interleaved pairs
 make desktop-bench ARGS="report /some/dir"
 ```
 
 `run` also takes `--cycles`, `--idle`, `--settle`, `--long` (waits for the backend's 300 s trim),
 and the diagnostic `--screenshots` and `--heap-snapshots`, which perturb the numbers and belong in
-separate runs. `compare` and `ladder` write every finished run at once: run the same command again
-with the same `--output` to continue after sleep or a lost connection. Under SSH, use `tmux`.
+separate runs. Keep `--heap-snapshots` and `--long` apart too: a snapshot inflates what follows it. `compare` and `ladder` write every finished run at once: run the same command again
+with the same `--output` to continue after sleep or a lost connection; they refuse results from
+another revision. Under SSH, use `tmux`.
 
 Without a display: `xvfb-run -a -s "-screen 0 1920x1080x24" make desktop-bench VARIANT=qt`.
 The `-s` matters, because xvfb-run defaults to 640x480 in 8-bit color.
@@ -35,7 +36,8 @@ The `-s` matters, because xvfb-run defaults to 640x480 in 8-bit color.
 ## Reading the numbers
 
 - **PSS** (from `smaps_rollup`) is the figure to compare. App totals leave out the launcher wrapper
-  (`uv`) and terminal tools; the class table shows both.
+  (`uv`) and terminal tools; **all-in PSS** counts every process. **private** and **SwapPss** are
+  shown separately: PSS leaves swapped pages out, so keep the machine from swapping.
 - **RSS−shared** (from `statm`) is readable for every process but is not PSS. **cgroup** is
   `memory.current` of the run's systemd user scope: it needs no per-process access, but page cache
   is charged to whoever touched it first, so it is usually well below PSS. Compare like with like.

@@ -45,6 +45,9 @@ def warnings(run: dict) -> list[str]:
         for p in run["processes"].values()
     ):
         found.append("A renderer runs without a seccomp filter: the sandbox is off.")
+    swapped = max((v for _, v in stats.totals(run, "swap")), default=0)
+    if swapped * 1024 > stats.SIGNIFICANT_GAP_KB:
+        found.append(f"Up to {swapped:.0f} MB was swapped out; PSS leaves that out.")
     if not stats.pss_usable(run):
         found.append(
             "The gap is large: PSS metrics are withheld. Use RSS−shared and cgroup."
@@ -57,7 +60,8 @@ def warnings(run: dict) -> list[str]:
 
 
 def phase_table(run: dict) -> str:
-    series = {name: stats.totals(run, name) for name in ("pss", "rss", "cgroup")}
+    names = ("pss", "private", "swap", "all", "rss", "cgroup")
+    series = {name: stats.totals(run, name) for name in names}
     rows = []
     for phase in run.get("phases", []):
         if "end" not in phase:
@@ -71,8 +75,7 @@ def phase_table(run: dict) -> str:
                 number(phase["end"] - phase["start"], 1),
                 number(stats.at_end(series["pss"], phase)),
                 number(max(pss) if pss else None),
-                number(stats.at_end(series["rss"], phase)),
-                number(stats.at_end(series["cgroup"], phase)),
+                *(number(stats.at_end(series[name], phase)) for name in names[1:]),
                 number(
                     stats.cpu_seconds(run, phase["end"])
                     - stats.cpu_seconds(run, phase["start"]),
@@ -86,7 +89,8 @@ def phase_table(run: dict) -> str:
                 number(load[1] if load else None),
             ]
         )
-    header = ["phase", "s", "PSS end", "PSS peak", "RSS−sh", "cgroup", "CPU s"]
+    header = ["phase", "s", "PSS end", "PSS peak", "private", "SwapPss", "all-in"]
+    header += ["RSS−sh", "cgroup", "CPU s"]
     header += ["JS heap", "nodes", "listeners", "docs", "other cores", "PSI %"]
     return table(header, rows)
 
