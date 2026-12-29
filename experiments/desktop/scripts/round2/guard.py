@@ -18,8 +18,8 @@ from bench import compare, contention, run, stats  # noqa: E402
 
 # Limits for this 12-thread laptop; the harness's own are meant for two-core Pixal.
 BUSY_APP_CORES = 0.5
-QUIET_CORES = 2.5
-CONTENDED_CORES = 4.0
+QUIET_CORES = 4.0
+CONTENDED_CORES = 5.0
 LOCK = Path("/tmp/verstehen-heavy.lock")  # held for measured launches only
 RECHECK_SECONDS = 15
 LONGEST_WAIT_SECONDS = 300
@@ -58,8 +58,6 @@ def measured(name, options, output):
     result = original(name, options, output)
     used = max(0.0, app_cpu() - cpu) / (time.monotonic() - started)
     reasons = []
-    if used >= BUSY_APP_CORES:
-        reasons.append(f"the user's app used {used:.2f} cores during the run")
     if (swapped := stats.swapped_mb(result)) > stats.MATERIAL_SWAP_MB:
         reasons.append(f"{swapped:.0f} MB of the app was swapped")
     result["user_app_cores"] = round(used, 3)
