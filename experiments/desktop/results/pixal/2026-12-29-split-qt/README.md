@@ -31,7 +31,9 @@ Memory and startup: five alternating launches each, idle 30 s, PSS of the whole 
 | Server ready | 3.22 s | 3.05 s |
 | Page's first API request | 4.43 s | 4.06 s |
 
-The second interpreter costs no measurable memory. One extra sample showed 197 MiB anonymous memory
+At this idle checkpoint the split tree was smaller in all five pairs, by 6.2 to 14.9 MiB. This does
+not isolate the second interpreter's cost, nor show peak or retained memory under load. "Server
+ready" is Uvicorn's startup log line, which precedes the first successful health request. One extra sample showed 197 MiB anonymous memory
 in the single process against 70 + 119 = 189 MiB split; why is not established.
 
 A backend-only restart on a quiet machine: 2.1–2.5 s to ready, 0.8 s to stop (four runs).
@@ -45,6 +47,8 @@ Raw: `responsiveness.json`.
 | a pure-Python loop | **5.2** / 27 ms | 67 of 100 | 0.09 / 1.0 ms | 100 of 100 |
 | one call holding the GIL | **110 / 828 ms** | 3 of 70 | 0.10 / 1.0 ms | 78 of 78 |
 
+The GIL-holding call recalibrates per request, so its median length differed: 0.70 s single, 0.78 s
+split. The gap in lateness is real for this synthetic load; its size for real jobs is unknown.
 This measures Python callbacks only. Input and frame latency in the page were not measured. The
 shell's 50 ms signal heartbeat is such a callback, so a GIL-holding call should stall the Qt UI
 thread today; that is an inference. Whether any real backend work holds the GIL that long was not
@@ -88,6 +92,10 @@ checked.
   like the terminal's `PTY_CHILD_FLAG`.
 - A backend crash still loses the running turn, terminals and unsaved editor text.
 - A hung but living backend is not detected.
+- A request that connects after the restart drains the socket, but before the new backend accepts, is
+  run by the new backend.
+- A Marimo package install running when the backend dies keeps running in its own session and holds
+  the notebook lock, so the new backend can refuse notebooks until it ends.
 - A native dialog that is open when the backend dies stays open; its answer is ignored.
 - After a renderer crash the page stays blank, as today.
 - After `kill -9` of the backend, shell terminals were gone. Provider CLIs and MCP servers were not
