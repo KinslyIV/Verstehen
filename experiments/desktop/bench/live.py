@@ -172,7 +172,10 @@ class LiveLesson:
 
     def side_question(self) -> None:
         if not self.page.evaluate(visible(SIDE_INPUT)):
-            self.page.click('button[aria-label="Toggle right panel"]')
+            # The app may have opened the panel by itself, and the toggle would close it.
+            toggle = 'button[aria-label="Toggle right panel"]'
+            if self.page.evaluate(f"!{visible(toggle + '[aria-expanded=true]')}"):
+                self.page.click(toggle)
             self.page.click('[role="tab"]', "Side chat")
         self.page.click(SIDE_INPUT)
         self.page.type("In one sentence, what does a negative slope mean?")
@@ -497,7 +500,8 @@ def render_live(run: dict) -> str:
         f"{max((v for _, v in provider), default=0):.0f} MB (PSS + SwapPss, sampled).",
         f"Errors in the app log: {run['log_errors']}.",
         "Provider wait is each step's time minus the time the app's processes were computing "
-        "(at most one core): an estimate.",
+        "(at most one core). Repainting while waiting counts as computing, so do not rely "
+        "on this split under software rendering.",
         "",
     ]
     return "\n".join(lines)
