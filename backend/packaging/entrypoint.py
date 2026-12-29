@@ -2,9 +2,7 @@ import os
 import sys
 from pathlib import Path
 
-from verstehen.arguments import parse_arguments
 from verstehen.pdf import CHILD_FLAG
-from verstehen.terminal.pty_child import PTY_CHILD_FLAG, exec_on_pty
 
 SERVER_REFUSED = (
     "The desktop app has no server mode. Server mode runs from the server bundle "
@@ -18,6 +16,10 @@ def run() -> None:
 
         run_pdf_child(*sys.argv[2:])
         return
+
+    from verstehen.arguments import parse_arguments
+    from verstehen.terminal.pty_child import PTY_CHILD_FLAG, exec_on_pty
+
     if sys.argv[1:2] == [PTY_CHILD_FLAG]:
         exec_on_pty(sys.argv[2:])
         return

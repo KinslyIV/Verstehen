@@ -244,6 +244,25 @@ def test_the_packaged_desktop_refuses_server_mode_and_says_where_it_runs(
     assert "no server mode" in result.stderr
 
 
+def test_the_packaged_pdf_process_starts_without_the_app_modules():
+    packaging = Path(__file__).parents[2] / "packaging"
+    code = """
+import sys
+import entrypoint
+import verstehen.pdf.child
+print([name for name in ("pydantic", "aiosqlite", "PySide6") if name in sys.modules])
+"""
+    result = subprocess.run(
+        [sys.executable, "-c", code],
+        cwd=packaging,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=True,
+    )
+    assert result.stdout.strip() == "[]"
+
+
 def test_the_desktop_app_loads_and_serves_without_playwright(tmp_path: Path):
     code = f"""
 import sys
