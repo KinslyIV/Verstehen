@@ -15,7 +15,7 @@ of the investigation. A rejected experiment keeps its branch; only its results f
 | `exp/desktop-split-qt` | Does a separate backend process improve recovery and responsiveness, and at what memory cost? | nothing |
 | `exp/desktop-cef` | Feasibility gate for CEF Python: [findings](cef/README.md) | merged |
 | `exp/desktop-cef-shell` | What does the app cost and feel like in a CEF Python shell? | merged, laptop run pending |
-| `exp/desktop-pdf-worker` | Does a short-lived PDF process stop PDF jobs freezing the window, and give memory back? | yes: worst freezes 1.5 s → 17 ms on the laptop. Shipped as PR #199 (`fix/pdf-process`); all its checks passed on 29 December |
+| `exp/desktop-pdf-worker` | Does a short-lived PDF process stop PDF jobs freezing the window, and give memory back? | yes: worst freezes 1.5 s → 17 ms on the laptop. Merged into `dev` as PR #199 on 29 December, after all its checks passed |
 | `exp/app-light-dom` | Does lighter lesson markup save memory or time? | Pixal: 15% fewer nodes, peak 10-42 MiB lower, no proven speed gain; laptop run pending |
 | `exp/app-streaming` | Why does streaming in a long lesson stutter and grow memory? | done on Pixal: a scrollbar colour restyled every row and refetches re-rendered them; fixed on `fix/smoother-lessons`, laptop pairs pending. The memory peak is V8's heap growth policy |
 | `exp/session-window` | Does keeping only nearby messages in the page cut a long lesson's memory while scrolling stays smooth? | requested by the user; laptop: opening a long lesson adds ~220 MB to the renderer, streaming in it ~330 MB more |
