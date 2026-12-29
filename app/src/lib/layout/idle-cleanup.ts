@@ -1,7 +1,8 @@
 const QUIET_MS = 5_000;
 /** Constant input still gets one cleanup a minute, so freed memory cannot pile up. */
 const MAX_WAIT_MS = 60_000;
-const INPUT = ['wheel', 'scroll', 'pointerdown', 'pointermove', 'touchstart', 'keydown'];
+/** Not `scroll`: the lesson following a reply scrolls by itself, which is not the learner. */
+const INPUT = ['wheel', 'pointerdown', 'pointermove', 'touchstart', 'touchmove', 'keydown'];
 const LISTEN = { capture: true, passive: true };
 const LAST_RESORT = { type: 'major', execution: 'sync', flavor: 'last-resort' } as const;
 const cacheCleanups = new Set<(evictCaches: boolean) => void>();
