@@ -8,7 +8,7 @@ from pathlib import Path
 
 HEADER = re.compile(r"^([0-9a-f]+)-([0-9a-f]+) (\S+) \S+ \S+ \S+\s*(.*)$")
 ARENA = 64 * 2**20
-MESA = ("libgallium", "libLLVM", "libEGL", "libgbm", "libGL", "libvulkan", "libdrm", "dri/")
+MESA = ("libnvidia", "libgallium", "libLLVM", "libEGL", "libgbm", "libGL", "libvulkan", "libdrm", "dri/")
 
 
 def parse(path: Path) -> list[dict]:
