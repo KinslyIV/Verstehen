@@ -17,6 +17,7 @@ of the investigation. A rejected experiment keeps its branch; only its results f
 | `exp/desktop-cef-shell` | What does the app cost and feel like in a CEF Python shell? | merged, laptop run pending |
 | `exp/desktop-pdf-worker` | Does a short-lived PDF process stop PDF jobs freezing the window, and give memory back? | merged harness: jobs freeze single-process Qt for 1.5-2 s (Pixal), because MuPDF holds Python's global lock |
 | `exp/app-light-dom` | Does lighter lesson markup save memory or time? | Pixal: 15% fewer nodes, peak 10-42 MiB lower, no proven speed gain; laptop run pending |
+| `exp/session-window` | Does keeping only nearby messages in the page cut a long lesson's memory while scrolling stays smooth? | requested by the user; laptop: opening a long lesson adds ~220 MB to the renderer, streaming in it ~330 MB more |
 | `exp/desktop-retention` | Does the page retain memory it should free? | baseline heap snapshots |
 
 The user chose the separate PDF process on 2026-12-29: it ships as its own PR to `dev` once measured
