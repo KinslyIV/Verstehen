@@ -1,4 +1,4 @@
-"""Print a before/after table from `measure.py` outputs: each figure's median and its range."""
+"""Print a table from `measure.py` outputs: each side's median and range for every figure."""
 
 import json
 import statistics
@@ -21,28 +21,28 @@ def flatten(value: object, prefix: str = "") -> dict[str, float]:
 
 
 def cell(values: list[float]) -> str:
+    if not values:
+        return ""
     median = statistics.median(values)
     return f"{median:g} ({min(values):g}–{max(values):g})"
 
 
-def main(directory: Path) -> None:
-    sides = {
+def main(directory: Path, sides: list[str]) -> None:
+    runs = {
         side: [
             flatten(json.loads(path.read_text()))
-            for path in sorted(directory.glob(f"{side}-*.json"))
+            for path in sorted(directory.glob(f"{side}.*.json"))
         ]
-        for side in ("before", "after")
+        for side in sides
     }
-    print(
-        f"| figure | before (n={len(sides['before'])}) | after (n={len(sides['after'])}) |"
-    )
-    print("|---|---|---|")
-    for key in sides["before"][0]:
-        row = [
-            cell([run[key] for run in runs if key in run]) for runs in sides.values()
+    print("| figure |", " | ".join(f"{s} (n={len(r)})" for s, r in runs.items()), "|")
+    print("|---" * (len(sides) + 1) + "|")
+    for key in runs[sides[0]][0]:
+        cells = [
+            cell([run[key] for run in found if key in run]) for found in runs.values()
         ]
-        print(f"| {key} | {row[0]} | {row[1]} |")
+        print(f"| {key} | {' | '.join(cells)} |")
 
 
 if __name__ == "__main__":
-    main(Path(sys.argv[1]))
+    main(Path(sys.argv[1]), sys.argv[2:])

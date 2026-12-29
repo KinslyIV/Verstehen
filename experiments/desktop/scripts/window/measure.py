@@ -1,5 +1,5 @@
 """One launch of the harness's long lesson for one build: open, scroll, fling, stream, close.
-Run alternating launches of two builds, then `summary.py` over the outputs; see README.md."""
+Run alternating launches with `pair.sh`, then `summary.py` over the outputs; see README.md."""
 
 import argparse
 import json
@@ -7,6 +7,7 @@ import os
 import shutil
 import tempfile
 import time
+import traceback
 from pathlib import Path
 
 from bench import processes
@@ -56,6 +57,22 @@ DRAG = f"""new Promise((done) => {{
 }})"""
 
 
+def asleep() -> float:
+    """Seconds this machine has spent suspended since boot."""
+    return time.clock_gettime(time.CLOCK_BOOTTIME) - time.monotonic()
+
+
+def gap_figures(gaps: list[float]) -> dict:
+    gaps = sorted(gaps)
+    return {
+        "frames": len(gaps),
+        "p50_ms": round(gaps[len(gaps) // 2], 1),
+        "p95_ms": round(gaps[int(len(gaps) * 0.95)], 1),
+        "max_ms": round(gaps[-1], 1),
+        "over_50ms": sum(gap > 50 for gap in gaps),
+    }
+
+
 def footprint(pid: int) -> float:
     memory = processes.read_memory(pid)
     return (memory.pss + memory.swap) / 1024 if memory else 0.0
@@ -86,14 +103,7 @@ class Run:
     def frames(self, action) -> dict:
         self.page.evaluate("__bench.startFrames()")
         action()
-        gaps = sorted(self.page.evaluate("__bench.stopFrames()")["gaps"])
-        return {
-            "frames": len(gaps),
-            "p50_ms": round(gaps[len(gaps) // 2], 1),
-            "p95_ms": round(gaps[int(len(gaps) * 0.95)], 1),
-            "max_ms": round(gaps[-1], 1),
-            "over_50ms": sum(gap > 50 for gap in gaps),
-        }
+        return gap_figures(self.page.evaluate("__bench.stopFrames()")["gaps"])
 
     def blank(self, action) -> dict:
         self.page.evaluate(WATCH_BLANK)
@@ -157,7 +167,12 @@ def measure(variant_name: str, build: Path, output: Path) -> None:
     app.start()
     sampler = Sampler(app, origin)
     sampler.start()
-    result: dict = {"build": build.name, "load": os.getloadavg()[0]}
+    slept = asleep()
+    result: dict = {
+        "build": build.name,
+        "variant": variant_name,
+        "load": os.getloadavg()[0],
+    }
     try:
         log = data_dir / "logs" / "verstehen.log"
         _, page, _ = wait_for_start(app, port, log, sampler)
@@ -201,6 +216,7 @@ def measure(variant_name: str, build: Path, output: Path) -> None:
 
         page.click(COMPOSER)
         page.type("Explain the secant slope once more, slowly.")
+        page.drain()
         peak = {"renderer_mb": 0.0, "app_mb": 0.0, "heap_mb": 0.0}
         page.evaluate("__bench.startFrames()")
         result["first_text_ms"] = round(
@@ -217,10 +233,14 @@ def measure(variant_name: str, build: Path, output: Path) -> None:
             if page.evaluate(f"{THREAD}.textContent.includes('STREAM-END-0')"):
                 break
             time.sleep(0.5)
-        gaps = sorted(page.evaluate("__bench.stopFrames()")["gaps"])
-        result["stream_frames"] = {
-            "p95_ms": round(gaps[int(len(gaps) * 0.95)], 1),
-            "max_ms": round(gaps[-1], 1),
+        result["stream_frames"] = gap_figures(
+            page.evaluate("__bench.stopFrames()")["gaps"]
+        )
+        tasks = [task["ms"] for task in page.drain()[1]]
+        result["stream_long_tasks"] = {
+            "number": len(tasks),
+            "total_ms": round(sum(tasks)),
+            "longest_ms": round(max(tasks, default=0)),
         }
         result["stream_peak"] = peak
         page.wait_for(
@@ -241,6 +261,8 @@ def measure(variant_name: str, build: Path, output: Path) -> None:
         sampler.stop()
         app.stop()
         shutil.rmtree(workspace, ignore_errors=True)
+    if asleep() - slept > 1:
+        raise SystemExit("the machine slept during the run")
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(json.dumps(result).replace(str(Path.home()), "~"))
 
@@ -252,5 +274,9 @@ if __name__ == "__main__":
     parser.add_argument("--output", type=Path, required=True)
     arguments = parser.parse_args()
     become_subreaper()
-    measure(arguments.variant, arguments.build, arguments.output)
+    try:
+        measure(arguments.variant, arguments.build, arguments.output)
+    except BaseException:
+        traceback.print_exc()
+        os._exit(1)
     os._exit(0)

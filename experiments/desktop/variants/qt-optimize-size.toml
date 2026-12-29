@@ -1,0 +1,6 @@
+# qt with V8 preferring a small heap over speed.
+command = ["backend/.venv/bin/python", "-m", "verstehen.desktop"]
+
+[env]
+QTWEBENGINE_CHROMIUM_FLAGS = "--allow-sandbox-debugging --js-flags=--optimize-for-size"
+VERSTEHEN_DESKTOP_PORT = "29420"
