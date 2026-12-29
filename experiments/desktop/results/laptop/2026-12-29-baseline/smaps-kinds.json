@@ -1,0 +1,614 @@
+{
+ "closed0 main": {
+  "pss_MB": 414.7,
+  "swap_MB": 0.0,
+  "kinds_MB": {
+   "other anonymous": 145.9,
+   "Qt and Chromium libraries": 93.9,
+   "glibc arenas (64 MiB shape)": 68.3,
+   "GPU driver libraries (Mesa, LLVM)": 42.6,
+   "glibc main heap": 30.1,
+   "Python and extension modules": 12.8,
+   "shared memory (memfd, shm)": 11.7,
+   "other system libraries": 5.8,
+   "data files (paks, fonts, snapshots, caches)": 2.0,
+   "GPU device mappings": 1.0,
+   "thread stacks": 0.5,
+   "other kernel/anon-named": 0.0
+  },
+  "top_files_MB": [
+   [
+    "libQt6WebEngineCore.so.6",
+    59.7
+   ],
+   [
+    "libLLVM.so.23.1",
+    12.5
+   ],
+   [
+    "libnvidia-gpucomp.so.620.85.02",
+    12.0
+   ],
+   [
+    "memfd:wayland-shm (deleted)",
+    7.9
+   ],
+   [
+    "libQt6Gui.so.6",
+    7.4
+   ],
+   [
+    "libnvidia-eglcore.so.620.85.02",
+    7.2
+   ],
+   [
+    "_rust.abi3.so",
+    6.6
+   ],
+   [
+    "libgallium-26.3.3-arch1.1.so",
+    5.7
+   ],
+   [
+    "libQt6Widgets.so.6",
+    3.4
+   ],
+   [
+    ".org.chromium.Chromium.FHw9zb (deleted)",
+    3.4
+   ],
+   [
+    "libnvidia-glvkspirv.so.620.85.02",
+    3.4
+   ],
+   [
+    "QtWidgets.abi3.so",
+    3.2
+   ],
+   [
+    "QtCore.abi3.so",
+    3.2
+   ],
+   [
+    "libQt6Quick.so.6",
+    3.1
+   ]
+  ]
+ },
+ "closed0 renderer": {
+  "pss_MB": 290.3,
+  "swap_MB": 0.0,
+  "kinds_MB": {
+   "glibc main heap": 104.6,
+   "Qt and Chromium libraries": 75.6,
+   "V8": 30.3,
+   "other anonymous": 29.0,
+   "glibc arenas (64 MiB shape)": 24.1,
+   "PartitionAlloc": 17.1,
+   "shared memory (memfd, shm)": 4.6,
+   "data files (paks, fonts, snapshots, caches)": 3.9,
+   "thread stacks": 0.7,
+   "other system libraries": 0.4,
+   "GPU driver libraries (Mesa, LLVM)": 0.1,
+   "other kernel/anon-named": 0.0,
+   "Python and extension modules": 0.0
+  },
+  "top_files_MB": [
+   [
+    "libQt6WebEngineCore.so.6",
+    74.8
+   ],
+   [
+    ".org.chromium.Chromium.FHw9zb (deleted)",
+    3.4
+   ],
+   [
+    "icudtl.dat",
+    2.9
+   ],
+   [
+    ".org.chromium.Chromium.smLcG3 (deleted)",
+    1.0
+   ],
+   [
+    "v8_context_snapshot.bin",
+    0.6
+   ],
+   [
+    "libQt6Quick.so.6",
+    0.1
+   ],
+   [
+    "libQt6Gui.so.6",
+    0.1
+   ],
+   [
+    "libQt6Qml.so.6",
+    0.1
+   ],
+   [
+    "en-US.pak",
+    0.1
+   ],
+   [
+    "qtwebengine_resources.pak",
+    0.1
+   ],
+   [
+    "libm.so.6",
+    0.1
+   ],
+   [
+    ".org.chromium.Chromium.umQG5W (deleted)",
+    0.1
+   ],
+   [
+    "libQt6Core.so.6",
+    0.1
+   ],
+   [
+    ".org.chromium.Chromium.9jaUni (deleted)",
+    0.1
+   ]
+  ]
+ },
+ "closed1 main": {
+  "pss_MB": 417.5,
+  "swap_MB": 0.0,
+  "kinds_MB": {
+   "other anonymous": 147.2,
+   "Qt and Chromium libraries": 93.9,
+   "glibc arenas (64 MiB shape)": 68.9,
+   "GPU driver libraries (Mesa, LLVM)": 42.6,
+   "glibc main heap": 30.9,
+   "Python and extension modules": 12.8,
+   "shared memory (memfd, shm)": 11.8,
+   "other system libraries": 5.8,
+   "data files (paks, fonts, snapshots, caches)": 2.0,
+   "GPU device mappings": 1.0,
+   "thread stacks": 0.5,
+   "other kernel/anon-named": 0.0
+  },
+  "top_files_MB": [
+   [
+    "libQt6WebEngineCore.so.6",
+    59.7
+   ],
+   [
+    "libLLVM.so.23.1",
+    12.5
+   ],
+   [
+    "libnvidia-gpucomp.so.620.85.02",
+    12.0
+   ],
+   [
+    "memfd:wayland-shm (deleted)",
+    7.9
+   ],
+   [
+    "libQt6Gui.so.6",
+    7.4
+   ],
+   [
+    "libnvidia-eglcore.so.620.85.02",
+    7.2
+   ],
+   [
+    "_rust.abi3.so",
+    6.6
+   ],
+   [
+    "libgallium-26.3.3-arch1.1.so",
+    5.7
+   ],
+   [
+    "libQt6Widgets.so.6",
+    3.4
+   ],
+   [
+    ".org.chromium.Chromium.FHw9zb (deleted)",
+    3.4
+   ],
+   [
+    "libnvidia-glvkspirv.so.620.85.02",
+    3.4
+   ],
+   [
+    "QtWidgets.abi3.so",
+    3.2
+   ],
+   [
+    "QtCore.abi3.so",
+    3.2
+   ],
+   [
+    "libQt6Quick.so.6",
+    3.1
+   ]
+  ]
+ },
+ "closed1 renderer": {
+  "pss_MB": 304.9,
+  "swap_MB": 0.0,
+  "kinds_MB": {
+   "glibc main heap": 104.7,
+   "Qt and Chromium libraries": 75.6,
+   "other anonymous": 37.4,
+   "V8": 36.1,
+   "glibc arenas (64 MiB shape)": 24.1,
+   "PartitionAlloc": 17.3,
+   "shared memory (memfd, shm)": 4.7,
+   "data files (paks, fonts, snapshots, caches)": 3.9,
+   "thread stacks": 0.7,
+   "other system libraries": 0.4,
+   "GPU driver libraries (Mesa, LLVM)": 0.1,
+   "other kernel/anon-named": 0.0,
+   "Python and extension modules": 0.0
+  },
+  "top_files_MB": [
+   [
+    "libQt6WebEngineCore.so.6",
+    74.8
+   ],
+   [
+    ".org.chromium.Chromium.FHw9zb (deleted)",
+    3.4
+   ],
+   [
+    "icudtl.dat",
+    2.9
+   ],
+   [
+    ".org.chromium.Chromium.smLcG3 (deleted)",
+    1.0
+   ],
+   [
+    "v8_context_snapshot.bin",
+    0.6
+   ],
+   [
+    "libQt6Quick.so.6",
+    0.1
+   ],
+   [
+    "libQt6Gui.so.6",
+    0.1
+   ],
+   [
+    "libQt6Qml.so.6",
+    0.1
+   ],
+   [
+    "en-US.pak",
+    0.1
+   ],
+   [
+    "qtwebengine_resources.pak",
+    0.1
+   ],
+   [
+    "libm.so.6",
+    0.1
+   ],
+   [
+    ".org.chromium.Chromium.umQG5W (deleted)",
+    0.1
+   ],
+   [
+    "libQt6Core.so.6",
+    0.1
+   ],
+   [
+    "libicuuc.so.73",
+    0.1
+   ]
+  ]
+ },
+ "closed2 main": {
+  "pss_MB": 418.7,
+  "swap_MB": 0.0,
+  "kinds_MB": {
+   "other anonymous": 148.3,
+   "Qt and Chromium libraries": 93.9,
+   "glibc arenas (64 MiB shape)": 68.9,
+   "GPU driver libraries (Mesa, LLVM)": 42.6,
+   "glibc main heap": 30.9,
+   "Python and extension modules": 12.8,
+   "shared memory (memfd, shm)": 11.8,
+   "other system libraries": 5.8,
+   "data files (paks, fonts, snapshots, caches)": 2.0,
+   "GPU device mappings": 1.0,
+   "thread stacks": 0.5,
+   "other kernel/anon-named": 0.0
+  },
+  "top_files_MB": [
+   [
+    "libQt6WebEngineCore.so.6",
+    59.7
+   ],
+   [
+    "libLLVM.so.23.1",
+    12.5
+   ],
+   [
+    "libnvidia-gpucomp.so.620.85.02",
+    12.0
+   ],
+   [
+    "memfd:wayland-shm (deleted)",
+    7.9
+   ],
+   [
+    "libQt6Gui.so.6",
+    7.4
+   ],
+   [
+    "libnvidia-eglcore.so.620.85.02",
+    7.2
+   ],
+   [
+    "_rust.abi3.so",
+    6.6
+   ],
+   [
+    "libgallium-26.3.3-arch1.1.so",
+    5.7
+   ],
+   [
+    "libQt6Widgets.so.6",
+    3.4
+   ],
+   [
+    ".org.chromium.Chromium.FHw9zb (deleted)",
+    3.4
+   ],
+   [
+    "libnvidia-glvkspirv.so.620.85.02",
+    3.4
+   ],
+   [
+    "QtWidgets.abi3.so",
+    3.2
+   ],
+   [
+    "QtCore.abi3.so",
+    3.2
+   ],
+   [
+    "libQt6Quick.so.6",
+    3.1
+   ]
+  ]
+ },
+ "closed2 renderer": {
+  "pss_MB": 330.7,
+  "swap_MB": 0.0,
+  "kinds_MB": {
+   "glibc main heap": 118.7,
+   "Qt and Chromium libraries": 75.6,
+   "other anonymous": 45.5,
+   "V8": 39.2,
+   "glibc arenas (64 MiB shape)": 24.1,
+   "PartitionAlloc": 17.8,
+   "shared memory (memfd, shm)": 4.7,
+   "data files (paks, fonts, snapshots, caches)": 3.9,
+   "thread stacks": 0.7,
+   "other system libraries": 0.4,
+   "GPU driver libraries (Mesa, LLVM)": 0.1,
+   "other kernel/anon-named": 0.0,
+   "Python and extension modules": 0.0
+  },
+  "top_files_MB": [
+   [
+    "libQt6WebEngineCore.so.6",
+    74.8
+   ],
+   [
+    ".org.chromium.Chromium.FHw9zb (deleted)",
+    3.4
+   ],
+   [
+    "icudtl.dat",
+    2.9
+   ],
+   [
+    ".org.chromium.Chromium.smLcG3 (deleted)",
+    1.0
+   ],
+   [
+    "v8_context_snapshot.bin",
+    0.6
+   ],
+   [
+    "libQt6Quick.so.6",
+    0.1
+   ],
+   [
+    "libQt6Gui.so.6",
+    0.1
+   ],
+   [
+    "libQt6Qml.so.6",
+    0.1
+   ],
+   [
+    "en-US.pak",
+    0.1
+   ],
+   [
+    "qtwebengine_resources.pak",
+    0.1
+   ],
+   [
+    "libm.so.6",
+    0.1
+   ],
+   [
+    ".org.chromium.Chromium.2HMPTM (deleted)",
+    0.1
+   ],
+   [
+    ".org.chromium.Chromium.umQG5W (deleted)",
+    0.1
+   ],
+   [
+    "libQt6Core.so.6",
+    0.1
+   ]
+  ]
+ },
+ "idle main": {
+  "pss_MB": 379.0,
+  "swap_MB": 0.0,
+  "kinds_MB": {
+   "other anonymous": 136.9,
+   "Qt and Chromium libraries": 93.3,
+   "glibc arenas (64 MiB shape)": 48.5,
+   "GPU driver libraries (Mesa, LLVM)": 42.1,
+   "glibc main heap": 27.6,
+   "Python and extension modules": 12.6,
+   "shared memory (memfd, shm)": 8.2,
+   "other system libraries": 5.8,
+   "data files (paks, fonts, snapshots, caches)": 2.5,
+   "GPU device mappings": 1.0,
+   "thread stacks": 0.5,
+   "other kernel/anon-named": 0.0
+  },
+  "top_files_MB": [
+   [
+    "libQt6WebEngineCore.so.6",
+    59.3
+   ],
+   [
+    "libLLVM.so.23.1",
+    12.5
+   ],
+   [
+    "libnvidia-gpucomp.so.620.85.02",
+    12.0
+   ],
+   [
+    "memfd:wayland-shm (deleted)",
+    7.9
+   ],
+   [
+    "libQt6Gui.so.6",
+    7.4
+   ],
+   [
+    "libnvidia-eglcore.so.620.85.02",
+    7.2
+   ],
+   [
+    "_rust.abi3.so",
+    6.6
+   ],
+   [
+    "libgallium-26.3.3-arch1.1.so",
+    5.1
+   ],
+   [
+    "libQt6Widgets.so.6",
+    3.4
+   ],
+   [
+    "libnvidia-glvkspirv.so.620.85.02",
+    3.4
+   ],
+   [
+    "QtWidgets.abi3.so",
+    3.2
+   ],
+   [
+    "libQt6Quick.so.6",
+    3.1
+   ],
+   [
+    "QtCore.abi3.so",
+    3.0
+   ],
+   [
+    "libQt6Core.so.6",
+    2.9
+   ]
+  ]
+ },
+ "idle renderer": {
+  "pss_MB": 133.5,
+  "swap_MB": 0.0,
+  "kinds_MB": {
+   "Qt and Chromium libraries": 72.4,
+   "glibc arenas (64 MiB shape)": 23.3,
+   "other anonymous": 12.1,
+   "PartitionAlloc": 8.9,
+   "V8": 8.8,
+   "glibc main heap": 4.9,
+   "data files (paks, fonts, snapshots, caches)": 1.9,
+   "thread stacks": 0.5,
+   "other system libraries": 0.4,
+   "shared memory (memfd, shm)": 0.1,
+   "GPU driver libraries (Mesa, LLVM)": 0.1,
+   "other kernel/anon-named": 0.0,
+   "Python and extension modules": 0.0
+  },
+  "top_files_MB": [
+   [
+    "libQt6WebEngineCore.so.6",
+    71.7
+   ],
+   [
+    "icudtl.dat",
+    1.2
+   ],
+   [
+    "v8_context_snapshot.bin",
+    0.6
+   ],
+   [
+    "libQt6Quick.so.6",
+    0.1
+   ],
+   [
+    "libQt6Gui.so.6",
+    0.1
+   ],
+   [
+    "libQt6Qml.so.6",
+    0.1
+   ],
+   [
+    "qtwebengine_resources.pak",
+    0.1
+   ],
+   [
+    "libm.so.6",
+    0.1
+   ],
+   [
+    ".org.chromium.Chromium.umQG5W (deleted)",
+    0.1
+   ],
+   [
+    "libQt6Core.so.6",
+    0.1
+   ],
+   [
+    "libicuuc.so.73",
+    0.1
+   ],
+   [
+    "libicui18n.so.73",
+    0.1
+   ],
+   [
+    "en-US.pak",
+    0.1
+   ],
+   [
+    "libQt6Network.so.6",
+    0.0
+   ]
+  ]
+ }
+}

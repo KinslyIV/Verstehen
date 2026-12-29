@@ -60,10 +60,24 @@ decided only if CEF is worth adopting. Until then:
 Unsent text surviving a crash, rare restart races and similar edge cases do not decide anything. They
 get no extra work unless they come for free.
 
+## Coverage: isolated, realistic, real
+
+- **Isolated phases** say what one feature costs.
+- **The study session** overlaps features as a learner does: a PDF open and scrolled while the
+  teacher streams, notes typed and a side chat answered while a PDF job runs, tabs switched, then
+  everything closed. It uses the app's real PDF, notes and job code with scripted replies, so every
+  variant gets identical work.
+- **Live runs**, requested by the user: a few turns with Claude Code `haiku` (lesson, side chat, PDF
+  job, demo) on a test data folder. They measure provider processes and find gaps in the scripted
+  scenarios; they never rank variants, because replies differ.
+- **Observed real use**: a passive recorder on the user's own app that reads only `/proc` numbers. It
+  covers Codex, Antigravity, MCP servers and their real documents.
+
 ## Rules
 
 - **Never** use `~/.local/share/verstehen`; each run gets a fresh temporary data directory.
-- Offline scripted model only. No real-model calls, no credentials.
+- Scripted model for every comparison. Real models only in the live runs below; never read or copy
+  credentials.
 - Compare memory by PSS summed over one simultaneous sample of the process tree. Never sum RSS.
 - Keep raw results as JSON in `experiments/desktop/results/<machine>/<date>-<label>/`.
 - Numbers from Pixal (headless, software rendering) check that the harness works. Decisions use
