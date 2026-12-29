@@ -43,8 +43,11 @@ By the user's decision the CEF trial first runs with Chromium's sandbox off, and
 decided only if CEF is worth adopting. Until then:
 
 - CEF opens only checked-in fixtures and scripted replies, never real lessons or generated demos.
-- `cef` is compared with `qt-nosandbox` (Qt with `QTWEBENGINE_DISABLE_SANDBOX=1`), so the sandbox is
-  not counted as a difference between engines. `qt` against `qt-nosandbox` shows what it costs.
+- Compare `cef` with `qt-nosandbox` and `split-qt-nosandbox` (Qt with
+  `QTWEBENGINE_DISABLE_SANDBOX=1`). The unsandboxed controls launch Python directly, as CEF does.
+  Use the same launch wrapper for the two Qt modes when measuring sandbox cost.
+- The [CEF shell trial](cef/README.md#split-backend-shell-trial) includes a Wayland-session
+  laptop check and describes the workloads shared by both engines.
 - Adopting CEF requires a working sandbox first.
 
 ## Rules

@@ -1,5 +1,73 @@
 # CEF Python desktop feasibility
 
+## Split-backend shell trial
+
+The CEF trial uses the same built SPA and split backend as the Qt experiment. The CEF venv
+contains the pinned browser wheel and Pydantic for the split channel. The server runs in
+`backend/.venv`. The two unsandboxed Qt variants launch that venv's Python directly so all
+three trial commands start at the Python shell. The older `qt` and `split-qt` variant files
+still include a resident `uv run` wrapper. Include equivalent wrappers on both sides when
+measuring sandbox cost.
+
+From the checkout root, set up the app and CEF venv once:
+
+```sh
+uv sync --project backend --locked
+npm ci --prefix app
+npm run build --prefix app
+experiments/desktop/cef/setup.sh
+```
+
+On an x86-64 Arch laptop with a logged-in Wayland session, run
+`experiments/desktop/cef/laptop-check.sh`. The wheel uses system X11, NSS, AT-SPI, CUPS,
+Pango and graphics libraries. Pass a results directory as the first argument to override
+the default under `experiments/desktop/results/laptop/`. The check tests native
+Wayland with `DISPLAY` unset, probes namespace sandbox startup on `about:blank` with the pinned
+private hook and setuid sandbox disabled, then captures the real trial window via CDP. The
+shell uses XWayland in that session. The report includes Chromium's GPU feature status,
+WebGL2 availability, device pixel ratio and the CSS viewport.
+
+The shell requires a temporary `VERSTEHEN_DATA_DIR` and a fake-model script from the checkout
+or the same temporary workspace as the data directory. It saves its profile under
+`<data dir>/cef`. For a manual fixture launch:
+
+```sh
+VERSTEHEN_DATA_DIR="$(mktemp -d)" \
+  VERSTEHEN_FAKE_MODEL_SCRIPT=app/verify/scripts/question-probe-answer.json \
+  experiments/desktop/cef/.venv/bin/python experiments/desktop/cef/shell.py
+```
+
+CDP is off by default. Set `QTWEBENGINE_REMOTE_DEBUGGING` to a port to enable it on loopback.
+The trial uses a 1280×800 native X11 window. CEF's X11 size and Qt's logical size can diverge
+on a scaled display, so compare the recorded viewport and device pixel ratio before using
+laptop results. File, folder and note pickers and demo verification return
+`not available in the CEF trial`. Previously prepared demo cards render from their normal
+iframe. The current benchmark calls the demo builder's verifier, so that phase needs a
+shared prepared-card workload to compare the two shells. Keep demo build times out of this
+comparison. Native downloads and the Qt startup and recovery overlays are absent from this
+trial.
+
+### Browser flags
+
+All three trials use `--no-sandbox`, `--js-flags=--expose-gc`,
+`--renderer-process-limit=1`, `--disable-back-forward-cache`,
+`--disable-background-networking`, `--disable-component-update`,
+`--disable-extensions` and `--disable-sync`. The explicit CEF-only switches are
+`--ozone-platform=x11` and `--disk-cache-size=8388608`. Qt chooses the display backend
+through Qt and caps the HTTP cache through its profile API. Both use the same CDP
+environment variable and glibc arena and trim defaults in the variant files or Qt shell.
+Qt disables its native PDF viewer, browser plugins and DNS prefetch via its page API.
+CEF disables downloads in its settings and leaves the app's PDF.js viewer available.
+
+Chromium 147 (CEF) and Chromium 140 (QtWebEngine) add their own switches and use different
+process layouts. The Pixal results include the observed per-process command lines. On
+Xvfb CEF disabled GPU compositing and started a network-service utility process. Qt
+enabled its in-process network and tracing services. These engine defaults affect PSS.
+See the [Pixal trial results](../results/pixal/2026-12-29-cef-shell/) for smoke evidence,
+rough PSS and the observed child flag differences.
+
+## Feasibility gate
+
 **The replacement gate fails at this pin.** A standalone X11 window and a
 sandboxed renderer worked on Pixal. Enabling the sandbox needed a private Python hook and
 Pixal's existing setuid helper. The bindings lack the opaque demo scheme and isolated demo
