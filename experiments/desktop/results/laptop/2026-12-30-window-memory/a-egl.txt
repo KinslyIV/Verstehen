@@ -1,0 +1,86 @@
+PSS+SwapPss, MB. Raw pairs as base -> egl; median difference.
+
+[total]
+stage       | pair 1        | pair 2        | pair 3        | median Δ
+idle        |  478.9  454.7 |  479.0  455.1 |  479.7  457.6 |   -23.9
+lesson      |  582.6  557.5 |  581.5  559.3 |  583.3  561.8 |   -22.2
+side_chat   |  607.8  583.4 |  607.4  585.4 |  607.6  587.9 |   -22.0
+streamed    |  543.7  602.4 |  625.0  521.1 |  541.3  517.4 |   -23.9
+quiet_6s    |  534.1  512.1 |  535.9  511.8 |  531.8  514.7 |   -22.0
+pdf_open    |  535.1  512.7 |  536.5  512.3 |  532.3  515.1 |   -22.4
+closed_10s  |  535.2  512.7 |  536.6  512.4 |  531.8  515.2 |   -22.5
+
+[window]
+stage       | pair 1        | pair 2        | pair 3        | median Δ
+idle        |  228.1  203.4 |  228.2  204.2 |  229.2  203.7 |   -24.7
+lesson      |  230.0  205.1 |  230.2  206.0 |  230.8  205.7 |   -24.9
+side_chat   |  232.8  206.9 |  232.6  208.4 |  232.5  208.2 |   -24.3
+streamed    |  234.4  208.4 |  234.6  210.0 |  233.5  210.1 |   -24.6
+quiet_6s    |  234.0  208.4 |  234.6  209.9 |  233.5  210.1 |   -24.7
+pdf_open    |  234.2  208.1 |  234.4  209.7 |  233.2  209.8 |   -24.7
+closed_10s  |  234.3  208.2 |  234.4  209.7 |  232.9  209.9 |   -24.7
+
+[server]
+stage       | pair 1        | pair 2        | pair 3        | median Δ
+idle        |  104.4  104.6 |  104.5  104.5 |  104.3  104.4 |    +0.1
+lesson      |  104.9  105.0 |  105.1  104.9 |  104.8  104.9 |    +0.1
+side_chat   |  105.1  105.2 |  105.3  105.2 |  104.9  105.1 |    +0.1
+streamed    |  109.1  109.2 |  109.1  109.0 |  109.0  109.2 |    +0.1
+quiet_6s    |  109.1  109.2 |  109.1  109.0 |  109.0  109.2 |    +0.1
+pdf_open    |  109.1  109.2 |  109.1  109.0 |  109.0  109.2 |    +0.1
+closed_10s  |  109.1  109.2 |  109.1  109.0 |  109.0  109.2 |    +0.1
+
+[renderer]
+stage       | pair 1        | pair 2        | pair 3        | median Δ
+idle        |  107.0  107.1 |  107.1  107.0 |  106.8  107.2 |    +0.1
+lesson      |  208.2  207.8 |  206.9  209.0 |  208.3  208.9 |    +0.6
+side_chat   |  230.5  231.7 |  230.4  232.4 |  231.7  232.3 |    +1.2
+streamed    |  160.7  245.3 |  242.1  162.8 |  161.4  155.9 |    -5.5
+quiet_6s    |  151.5  155.0 |  153.0  153.5 |  151.9  153.1 |    +1.2
+pdf_open    |  152.3  155.8 |  153.8  154.3 |  152.7  153.8 |    +1.1
+closed_10s  |  152.3  155.8 |  153.8  154.3 |  152.6  153.8 |    +1.2
+
+[zygote]
+stage       | pair 1        | pair 2        | pair 3        | median Δ
+idle        |   39.5   39.6 |   39.2   39.4 |   39.4   42.3 |    +0.2
+lesson      |   39.5   39.6 |   39.2   39.4 |   39.4   42.3 |    +0.2
+side_chat   |   39.5   39.6 |   39.2   39.4 |   38.5   42.3 |    +0.2
+streamed    |   39.5   39.6 |   39.2   39.4 |   37.3   42.3 |    +0.2
+quiet_6s    |   39.5   39.6 |   39.2   39.4 |   37.3   42.3 |    +0.2
+pdf_open    |   39.5   39.6 |   39.2   39.4 |   37.3   42.3 |    +0.2
+closed_10s  |   39.5   39.6 |   39.2   39.4 |   37.2   42.3 |    +0.2
+
+[other]
+stage       | pair 1        | pair 2        | pair 3        | median Δ
+idle        |    0.0    0.0 |    0.0    0.0 |    0.0    0.0 |    +0.0
+lesson      |    0.0    0.0 |    0.0    0.0 |    0.0    0.0 |    +0.0
+side_chat   |    0.0    0.0 |    0.0    0.0 |    0.0    0.0 |    +0.0
+streamed    |    0.0    0.0 |    0.0    0.0 |    0.0    0.0 |    +0.0
+quiet_6s    |    0.0    0.0 |    0.0    0.0 |    0.0    0.0 |    +0.0
+pdf_open    |    0.0    0.0 |    0.0    0.0 |    0.0    0.0 |    +0.0
+closed_10s  |    0.0    0.0 |    0.0    0.0 |    0.0    0.0 |    +0.0
+
+[gpu]
+stage       | pair 1        | pair 2        | pair 3        | median Δ
+idle        |  160.5  160.5 |  150.0  150.0 |  158.5  160.5 |    +0.0
+lesson      |  213.7  215.1 |  213.7  213.7 |  212.4  209.7 |    +0.0
+side_chat   |  239.1  246.9 |  234.2  239.1 |  239.4  238.7 |    +4.9
+streamed    |  244.1  246.9 |  246.9  240.2 |  252.5  243.3 |    -6.7
+quiet_6s    |  187.9  221.2 |  224.3  219.1 |  232.4  218.1 |    -5.2
+pdf_open    |  183.4  199.6 |  185.4  198.1 |  191.7  199.0 |   +12.7
+closed_10s  |  183.4  199.6 |  185.4  198.1 |  191.7  199.0 |   +12.7
+
+[timings, ms]
+startup_ms     |   3264   3238 |   2980   3114 |   2930   3173 |  +134.0
+lesson_open_ms |    474    414 |    477    479 |    430    437 |    +2.0
+stream_ms      |    516    311 |    306    584 |    565    285 |  -205.0
+scroll_ms      |   2983   2983 |   3000   3000 |   2983   2983 |    +0.0
+scroll_p95_ms  |   16.8   16.7 |   16.8   16.7 |   16.7   16.8 |    -0.1
+
+[memory of the T3 slice around each run]
+base       run 1: current 3840->3896 MB, avg10 0.0->0.0, stalled 26 ms; webgl ANGLE (AMD, AMD Radeon Graphics (radeonsi renoir ACO DRM 3.64 7.3.11-arch1-2), OpenGL ES 3.2) | pixel 64,128,191,255
+base       run 2: current 3722->3616 MB, avg10 0.72->0.01, stalled 22 ms; webgl ANGLE (AMD, AMD Radeon Graphics (radeonsi renoir ACO DRM 3.64 7.3.11-arch1-2), OpenGL ES 3.2) | pixel 64,128,191,255
+base       run 3: current 3607->3490 MB, avg10 0.01->0.0, stalled 20 ms; webgl ANGLE (AMD, AMD Radeon Graphics (radeonsi renoir ACO DRM 3.64 7.3.11-arch1-2), OpenGL ES 3.2) | pixel 64,128,191,255
+egl        run 1: current 3888->3815 MB, avg10 0.0->0.0, stalled 18 ms; webgl ANGLE (AMD, AMD Radeon Graphics (radeonsi renoir ACO DRM 3.64 7.3.11-arch1-2), OpenGL ES 3.2) | pixel 64,128,191,255
+egl        run 2: current 3807->3729 MB, avg10 0.0->0.0, stalled 26 ms; webgl ANGLE (AMD, AMD Radeon Graphics (radeonsi renoir ACO DRM 3.64 7.3.11-arch1-2), OpenGL ES 3.2) | pixel 64,128,191,255
+egl        run 3: current 3483->3483 MB, avg10 0.0->0.0, stalled 20 ms; webgl ANGLE (AMD, AMD Radeon Graphics (radeonsi renoir ACO DRM 3.64 7.3.11-arch1-2), OpenGL ES 3.2) | pixel 64,128,191,255

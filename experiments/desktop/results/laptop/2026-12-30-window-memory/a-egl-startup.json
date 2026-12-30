@@ -1,0 +1,326 @@
+{
+ "base": [
+  {
+   "side": "base",
+   "before": {
+    "current_mb": 3462,
+    "some_avg10": 0.0,
+    "some_total_us": 5754937273
+   },
+   "stages": {},
+   "timings": {
+    "startup_ms": 3005
+   },
+   "code": "bench: verstehen from ~/bench-artifacts/baseline/backend/src/verstehen/__init__.py",
+   "desktop_log": [],
+   "after": {
+    "current_mb": 3505,
+    "some_avg10": 0.14,
+    "some_total_us": 5754944302
+   }
+  },
+  {
+   "side": "base",
+   "before": {
+    "current_mb": 3501,
+    "some_avg10": 0.12,
+    "some_total_us": 5755024235
+   },
+   "stages": {},
+   "timings": {
+    "startup_ms": 2824
+   },
+   "code": "bench: verstehen from ~/bench-artifacts/baseline/backend/src/verstehen/__init__.py",
+   "desktop_log": [],
+   "after": {
+    "current_mb": 3506,
+    "some_avg10": 0.1,
+    "some_total_us": 5755035098
+   }
+  },
+  {
+   "side": "base",
+   "before": {
+    "current_mb": 3503,
+    "some_avg10": 0.08,
+    "some_total_us": 5755055586
+   },
+   "stages": {},
+   "timings": {
+    "startup_ms": 2892
+   },
+   "code": "bench: verstehen from ~/bench-artifacts/baseline/backend/src/verstehen/__init__.py",
+   "desktop_log": [],
+   "after": {
+    "current_mb": 3507,
+    "some_avg10": 0.2,
+    "some_total_us": 5755065930
+   }
+  },
+  {
+   "side": "base",
+   "before": {
+    "current_mb": 3485,
+    "some_avg10": 0.45,
+    "some_total_us": 5755164026
+   },
+   "stages": {},
+   "timings": {
+    "startup_ms": 2829
+   },
+   "code": "bench: verstehen from ~/bench-artifacts/baseline/backend/src/verstehen/__init__.py",
+   "desktop_log": [],
+   "after": {
+    "current_mb": 3479,
+    "some_avg10": 0.45,
+    "some_total_us": 5755179625
+   }
+  },
+  {
+   "side": "base",
+   "before": {
+    "current_mb": 3474,
+    "some_avg10": 0.37,
+    "some_total_us": 5755235802
+   },
+   "stages": {},
+   "timings": {
+    "startup_ms": 2812
+   },
+   "code": "bench: verstehen from ~/bench-artifacts/baseline/backend/src/verstehen/__init__.py",
+   "desktop_log": [],
+   "after": {
+    "current_mb": 3478,
+    "some_avg10": 0.69,
+    "some_total_us": 5755246710
+   }
+  },
+  {
+   "side": "base",
+   "before": {
+    "current_mb": 3455,
+    "some_avg10": 0.49,
+    "some_total_us": 5755372791
+   },
+   "stages": {},
+   "timings": {
+    "startup_ms": 2885
+   },
+   "code": "bench: verstehen from ~/bench-artifacts/baseline/backend/src/verstehen/__init__.py",
+   "desktop_log": [],
+   "after": {
+    "current_mb": 3455,
+    "some_avg10": 0.48,
+    "some_total_us": 5755383082
+   }
+  },
+  {
+   "side": "base",
+   "before": {
+    "current_mb": 3450,
+    "some_avg10": 0.39,
+    "some_total_us": 5755406014
+   },
+   "stages": {},
+   "timings": {
+    "startup_ms": 2858
+   },
+   "code": "bench: verstehen from ~/bench-artifacts/baseline/backend/src/verstehen/__init__.py",
+   "desktop_log": [],
+   "after": {
+    "current_mb": 3450,
+    "some_avg10": 0.32,
+    "some_total_us": 5755412642
+   }
+  },
+  {
+   "side": "base",
+   "before": {
+    "current_mb": 3434,
+    "some_avg10": 0.54,
+    "some_total_us": 5755546685
+   },
+   "stages": {},
+   "timings": {
+    "startup_ms": 2881
+   },
+   "code": "bench: verstehen from ~/bench-artifacts/baseline/backend/src/verstehen/__init__.py",
+   "desktop_log": [],
+   "after": {
+    "current_mb": 3429,
+    "some_avg10": 0.51,
+    "some_total_us": 5755553039
+   }
+  }
+ ],
+ "egl": [
+  {
+   "side": "egl",
+   "before": {
+    "current_mb": 3500,
+    "some_avg10": 0.12,
+    "some_total_us": 5754974053
+   },
+   "stages": {},
+   "timings": {
+    "startup_ms": 2986
+   },
+   "code": "bench: verstehen from ~/.t3/worktrees/Verstehen/t3-012fac8b-391a93dca0d8cb23/backend/src/verstehen/__init__.py",
+   "desktop_log": [
+    "INFO verstehen.desktop.egl Loaded Mesa's EGL driver only"
+   ],
+   "after": {
+    "current_mb": 3506,
+    "some_avg10": 0.22,
+    "some_total_us": 5754982127
+   }
+  },
+  {
+   "side": "egl",
+   "before": {
+    "current_mb": 3501,
+    "some_avg10": 0.22,
+    "some_total_us": 5754996385
+   },
+   "stages": {},
+   "timings": {
+    "startup_ms": 2981
+   },
+   "code": "bench: verstehen from ~/.t3/worktrees/Verstehen/t3-012fac8b-391a93dca0d8cb23/backend/src/verstehen/__init__.py",
+   "desktop_log": [
+    "INFO verstehen.desktop.egl Loaded Mesa's EGL driver only"
+   ],
+   "after": {
+    "current_mb": 3506,
+    "some_avg10": 0.15,
+    "some_total_us": 5755003299
+   }
+  },
+  {
+   "side": "egl",
+   "before": {
+    "current_mb": 3501,
+    "some_avg10": 0.2,
+    "some_total_us": 5755089976
+   },
+   "stages": {},
+   "timings": {
+    "startup_ms": 2983
+   },
+   "code": "bench: verstehen from ~/.t3/worktrees/Verstehen/t3-012fac8b-391a93dca0d8cb23/backend/src/verstehen/__init__.py",
+   "desktop_log": [
+    "INFO verstehen.desktop.egl Loaded Mesa's EGL driver only"
+   ],
+   "after": {
+    "current_mb": 3495,
+    "some_avg10": 0.28,
+    "some_total_us": 5755099043
+   }
+  },
+  {
+   "side": "egl",
+   "before": {
+    "current_mb": 3491,
+    "some_avg10": 0.23,
+    "some_total_us": 5755137764
+   },
+   "stages": {},
+   "timings": {
+    "startup_ms": 2989
+   },
+   "code": "bench: verstehen from ~/.t3/worktrees/Verstehen/t3-012fac8b-391a93dca0d8cb23/backend/src/verstehen/__init__.py",
+   "desktop_log": [
+    "INFO verstehen.desktop.egl Loaded Mesa's EGL driver only"
+   ],
+   "after": {
+    "current_mb": 3490,
+    "some_avg10": 0.45,
+    "some_total_us": 5755144526
+   }
+  },
+  {
+   "side": "egl",
+   "before": {
+    "current_mb": 3473,
+    "some_avg10": 0.69,
+    "some_total_us": 5755260932
+   },
+   "stages": {},
+   "timings": {
+    "startup_ms": 3020
+   },
+   "code": "bench: verstehen from ~/.t3/worktrees/Verstehen/t3-012fac8b-391a93dca0d8cb23/backend/src/verstehen/__init__.py",
+   "desktop_log": [
+    "INFO verstehen.desktop.egl Loaded Mesa's EGL driver only"
+   ],
+   "after": {
+    "current_mb": 3468,
+    "some_avg10": 0.46,
+    "some_total_us": 5755268128
+   }
+  },
+  {
+   "side": "egl",
+   "before": {
+    "current_mb": 3464,
+    "some_avg10": 0.74,
+    "some_total_us": 5755323537
+   },
+   "stages": {},
+   "timings": {
+    "startup_ms": 3139
+   },
+   "code": "bench: verstehen from ~/.t3/worktrees/Verstehen/t3-012fac8b-391a93dca0d8cb23/backend/src/verstehen/__init__.py",
+   "desktop_log": [
+    "INFO verstehen.desktop.egl Loaded Mesa's EGL driver only"
+   ],
+   "after": {
+    "current_mb": 3460,
+    "some_avg10": 0.49,
+    "some_total_us": 5755336197
+   }
+  },
+  {
+   "side": "egl",
+   "before": {
+    "current_mb": 3445,
+    "some_avg10": 0.26,
+    "some_total_us": 5755438314
+   },
+   "stages": {},
+   "timings": {
+    "startup_ms": 2985
+   },
+   "code": "bench: verstehen from ~/.t3/worktrees/Verstehen/t3-012fac8b-391a93dca0d8cb23/backend/src/verstehen/__init__.py",
+   "desktop_log": [
+    "INFO verstehen.desktop.egl Loaded Mesa's EGL driver only"
+   ],
+   "after": {
+    "current_mb": 3449,
+    "some_avg10": 0.32,
+    "some_total_us": 5755450769
+   }
+  },
+  {
+   "side": "egl",
+   "before": {
+    "current_mb": 3445,
+    "some_avg10": 0.81,
+    "some_total_us": 5755517693
+   },
+   "stages": {},
+   "timings": {
+    "startup_ms": 2972
+   },
+   "code": "bench: verstehen from ~/.t3/worktrees/Verstehen/t3-012fac8b-391a93dca0d8cb23/backend/src/verstehen/__init__.py",
+   "desktop_log": [
+    "INFO verstehen.desktop.egl Loaded Mesa's EGL driver only"
+   ],
+   "after": {
+    "current_mb": 3456,
+    "some_avg10": 0.66,
+    "some_total_us": 5755525377
+   }
+  }
+ ]
+}

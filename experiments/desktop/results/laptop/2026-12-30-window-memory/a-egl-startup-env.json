@@ -1,0 +1,234 @@
+{
+ "base": [
+  {
+   "side": "base",
+   "before": {
+    "current_mb": 3404,
+    "some_avg10": 0.26,
+    "some_total_us": 5755590715
+   },
+   "stages": {},
+   "timings": {
+    "startup_ms": 2816
+   },
+   "code": "bench: verstehen from ~/bench-artifacts/baseline/backend/src/verstehen/__init__.py",
+   "desktop_log": [],
+   "after": {
+    "current_mb": 3423,
+    "some_avg10": 0.21,
+    "some_total_us": 5755602961
+   }
+  },
+  {
+   "side": "base",
+   "before": {
+    "current_mb": 3415,
+    "some_avg10": 0.34,
+    "some_total_us": 5755732620
+   },
+   "stages": {},
+   "timings": {
+    "startup_ms": 2852
+   },
+   "code": "bench: verstehen from ~/bench-artifacts/baseline/backend/src/verstehen/__init__.py",
+   "desktop_log": [],
+   "after": {
+    "current_mb": 3430,
+    "some_avg10": 0.53,
+    "some_total_us": 5755742656
+   }
+  },
+  {
+   "side": "base",
+   "before": {
+    "current_mb": 3414,
+    "some_avg10": 0.53,
+    "some_total_us": 5755771314
+   },
+   "stages": {},
+   "timings": {
+    "startup_ms": 2854
+   },
+   "code": "bench: verstehen from ~/bench-artifacts/baseline/backend/src/verstehen/__init__.py",
+   "desktop_log": [],
+   "after": {
+    "current_mb": 3418,
+    "some_avg10": 0.5,
+    "some_total_us": 5755779009
+   }
+  },
+  {
+   "side": "base",
+   "before": {
+    "current_mb": 3414,
+    "some_avg10": 0.33,
+    "some_total_us": 5755866438
+   },
+   "stages": {},
+   "timings": {
+    "startup_ms": 2799
+   },
+   "code": "bench: verstehen from ~/bench-artifacts/baseline/backend/src/verstehen/__init__.py",
+   "desktop_log": [],
+   "after": {
+    "current_mb": 3418,
+    "some_avg10": 0.27,
+    "some_total_us": 5755874309
+   }
+  },
+  {
+   "side": "base",
+   "before": {
+    "current_mb": 3414,
+    "some_avg10": 0.22,
+    "some_total_us": 5755889501
+   },
+   "stages": {},
+   "timings": {
+    "startup_ms": 2781
+   },
+   "code": "bench: verstehen from ~/bench-artifacts/baseline/backend/src/verstehen/__init__.py",
+   "desktop_log": [],
+   "after": {
+    "current_mb": 3419,
+    "some_avg10": 0.29,
+    "some_total_us": 5755902669
+   }
+  },
+  {
+   "side": "base",
+   "before": {
+    "current_mb": 3414,
+    "some_avg10": 0.48,
+    "some_total_us": 5756000556
+   },
+   "stages": {},
+   "timings": {
+    "startup_ms": 2885
+   },
+   "code": "bench: verstehen from ~/bench-artifacts/baseline/backend/src/verstehen/__init__.py",
+   "desktop_log": [],
+   "after": {
+    "current_mb": 3416,
+    "some_avg10": 0.47,
+    "some_total_us": 5756010844
+   }
+  }
+ ],
+ "egl_env": [
+  {
+   "side": "egl_env",
+   "before": {
+    "current_mb": 3419,
+    "some_avg10": 0.17,
+    "some_total_us": 5755652375
+   },
+   "stages": {},
+   "timings": {
+    "startup_ms": 2940
+   },
+   "code": "bench: verstehen from ~/bench-artifacts/baseline/backend/src/verstehen/__init__.py",
+   "desktop_log": [],
+   "after": {
+    "current_mb": 3418,
+    "some_avg10": 0.41,
+    "some_total_us": 5755664088
+   }
+  },
+  {
+   "side": "egl_env",
+   "before": {
+    "current_mb": 3415,
+    "some_avg10": 0.41,
+    "some_total_us": 5755683195
+   },
+   "stages": {},
+   "timings": {
+    "startup_ms": 2911
+   },
+   "code": "bench: verstehen from ~/bench-artifacts/baseline/backend/src/verstehen/__init__.py",
+   "desktop_log": [],
+   "after": {
+    "current_mb": 3417,
+    "some_avg10": 0.42,
+    "some_total_us": 5755695342
+   }
+  },
+  {
+   "side": "egl_env",
+   "before": {
+    "current_mb": 3414,
+    "some_avg10": 0.41,
+    "some_total_us": 5755802191
+   },
+   "stages": {},
+   "timings": {
+    "startup_ms": 2987
+   },
+   "code": "bench: verstehen from ~/bench-artifacts/baseline/backend/src/verstehen/__init__.py",
+   "desktop_log": [],
+   "after": {
+    "current_mb": 3420,
+    "some_avg10": 0.27,
+    "some_total_us": 5755814966
+   }
+  },
+  {
+   "side": "egl_env",
+   "before": {
+    "current_mb": 3414,
+    "some_avg10": 0.27,
+    "some_total_us": 5755827972
+   },
+   "stages": {},
+   "timings": {
+    "startup_ms": 2875
+   },
+   "code": "bench: verstehen from ~/bench-artifacts/baseline/backend/src/verstehen/__init__.py",
+   "desktop_log": [],
+   "after": {
+    "current_mb": 3419,
+    "some_avg10": 0.18,
+    "some_total_us": 5755837116
+   }
+  },
+  {
+   "side": "egl_env",
+   "before": {
+    "current_mb": 3415,
+    "some_avg10": 0.29,
+    "some_total_us": 5755919936
+   },
+   "stages": {},
+   "timings": {
+    "startup_ms": 2997
+   },
+   "code": "bench: verstehen from ~/bench-artifacts/baseline/backend/src/verstehen/__init__.py",
+   "desktop_log": [],
+   "after": {
+    "current_mb": 3419,
+    "some_avg10": 0.34,
+    "some_total_us": 5755926639
+   }
+  },
+  {
+   "side": "egl_env",
+   "before": {
+    "current_mb": 3415,
+    "some_avg10": 0.28,
+    "some_total_us": 5755966594
+   },
+   "stages": {},
+   "timings": {
+    "startup_ms": 2937
+   },
+   "code": "bench: verstehen from ~/bench-artifacts/baseline/backend/src/verstehen/__init__.py",
+   "desktop_log": [],
+   "after": {
+    "current_mb": 3418,
+    "some_avg10": 0.48,
+    "some_total_us": 5755977389
+   }
+  }
+ ]
+}
