@@ -1,4 +1,4 @@
-"""Closes the offscreen desktop shell over a dead, hung, or slow page; prints what happened."""
+"""Drives the offscreen desktop shell over a dead, hung or slow page, or a dead server."""
 
 import json
 import os
@@ -6,11 +6,13 @@ import signal
 import sys
 import time
 from collections.abc import Callable
+from pathlib import Path
 
 from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QApplication
 
 from verstehen.desktop import shell as desktop_shell
+from verstehen.desktop.server_process import START_TIMEOUT_SECONDS
 from verstehen.desktop.shell import DesktopShell, quit_on_signals
 
 SILENCE_SECONDS = 1.0
@@ -25,9 +27,16 @@ class Window:
         quit_on_signals(self.app)
         self.loads = 0
         self.shell.page.loadFinished.connect(self._loaded)
+        self.starts = 0
+        self.shell.server_started.connect(self._started)
         self.shell.show()
         self.shell.start_server()
+        # The server's own start budget first, so the page load keeps its own limit.
+        self.until(lambda: self.starts == 1, START_TIMEOUT_SECONDS)
         self.until(lambda: self.loads == 1)
+
+    def _started(self) -> None:
+        self.starts += 1
 
     def _loaded(self, ok: bool) -> None:
         self.loads += ok
@@ -103,6 +112,63 @@ def reload_then_sigterm(window: Window) -> dict[str, object]:
     return result
 
 
+def server_dies(window: Window) -> dict[str, object]:
+    shell, page = window.shell, window.shell.page
+    window.evaluate("history.pushState({}, '', '/session/one'); 0")
+    window.evaluate("localStorage.setItem('draft', 'kept'); 0")
+    before = f"{page.origin}/session/one"
+    window.until(lambda: page.url().toString() == before)
+    first = shell.server.pid
+    assert first is not None
+
+    def says(act: Callable[[], object]) -> str:
+        """What the next page of the window's own says after `act`, which may start a server."""
+        loads = window.loads
+        act()
+        window.until(
+            lambda: window.loads > loads and page.url().scheme() == "data",
+            START_TIMEOUT_SECONDS,
+        )
+        return str(window.evaluate("document.body.innerText"))
+
+    def reload() -> None:
+        window.evaluate("document.querySelector('a').click(); 0")
+
+    result: dict[str, object] = {"said": says(lambda: os.kill(first, signal.SIGKILL))}
+    for _ in range(100):
+        window.app.processEvents()
+        time.sleep(0.01)
+    result["restarted_by_itself"] = shell.server.running
+
+    spa = os.environ["VERSTEHEN_SPA_DIR"]
+    os.environ["VERSTEHEN_SPA_DIR"] = f"{spa}-missing"
+    result["said_after_failure"] = says(reload)
+
+    os.environ["VERSTEHEN_SPA_DIR"] = spa
+    loads = window.loads
+    reload()
+    window.until(lambda: not page.server_stopped)
+    for _ in range(3):
+        window.app.processEvents()
+    overlay = shell.view.starting_overlay
+    result["starting_screen"] = overlay is not None and overlay.isVisible()
+    window.until(lambda: window.starts == 2, START_TIMEOUT_SECONDS)
+    window.until(lambda: page.url().toString() == before and window.loads > loads)
+    window.until(lambda: window.evaluate("window.health ?? 0"))
+    second = shell.server.pid
+    result |= {
+        "starting_screen_removed": shell.view.starting_overlay is None,
+        "new_process": second not in (None, first),
+        "same_url": page.url().toString() == before,
+        "draft": window.evaluate("localStorage.getItem('draft')"),
+        "health": window.evaluate("window.health ?? null"),
+    }
+    window.close()
+    assert second is not None
+    result["server_left_after_close"] = Path(f"/proc/{second}").exists()
+    return result
+
+
 def main() -> int:
     window = Window()
     scenario = {
@@ -110,6 +176,7 @@ def main() -> int:
         "dies-while-saving": dies_while_saving,
         "timed-close": timed_close,
         "reload-then-sigterm": reload_then_sigterm,
+        "server-dies": server_dies,
     }[sys.argv[1]]
     result = scenario(window)
     window.shell.close()

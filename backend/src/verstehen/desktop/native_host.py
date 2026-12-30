@@ -1,0 +1,85 @@
+"""What the server process asks of the window: its native dialogs and demo checks."""
+
+import asyncio
+import logging
+import threading
+from collections.abc import Callable
+from concurrent.futures import Future
+from typing import TYPE_CHECKING
+
+from pydantic import BaseModel
+from pydantic_core import to_jsonable_python
+
+from verstehen.desktop.messages import (
+    Call,
+    Cancelled,
+    CreateNote,
+    DemoRun,
+    Failure,
+    OpenNote,
+    PickFiles,
+    PickFolder,
+    Request,
+    Response,
+    ShowFolder,
+)
+
+if TYPE_CHECKING:
+    from verstehen.jobs.workers.headless import DemoRunner
+    from verstehen.terminal.folder_picker import FilePicker, FolderPicker, NotePicker
+
+logger = logging.getLogger(__name__)
+
+
+class NativeHost:
+    """Answers requests on an event loop thread that lives as long as the window."""
+
+    def __init__(
+        self,
+        demo_runner: DemoRunner,
+        folder_picker: FolderPicker,
+        file_picker: FilePicker,
+        note_picker: NotePicker,
+    ) -> None:
+        self._demo_runner = demo_runner
+        self._folder_picker = folder_picker
+        self._file_picker = file_picker
+        self._note_picker = note_picker
+        self._loop = asyncio.new_event_loop()
+        threading.Thread(target=self._loop.run_forever, daemon=True).start()
+
+    def submit(
+        self, request: Request, reply: Callable[[BaseModel], None]
+    ) -> Future[None]:
+        """Answer `request` through `reply`; cancelling the future cancels the work."""
+        return asyncio.run_coroutine_threadsafe(
+            self._answer(request, reply), self._loop
+        )
+
+    async def _answer(
+        self, request: Request, reply: Callable[[BaseModel], None]
+    ) -> None:
+        try:
+            result = await self._run(request.call)
+            reply(Response(id=request.id, result=to_jsonable_python(result)))
+        except asyncio.CancelledError:
+            reply(Cancelled(id=request.id))
+            raise
+        except Exception as error:
+            logger.exception("The window could not answer %s", request.call.method)
+            reply(Failure(id=request.id, reason=str(error) or type(error).__name__))
+
+    async def _run(self, call: Call) -> object:
+        match call:
+            case DemoRun():
+                return await self._demo_runner(call.html, call.probe)
+            case PickFolder():
+                return await self._folder_picker()
+            case PickFiles():
+                return await self._file_picker()
+            case OpenNote():
+                return await self._note_picker.open()
+            case CreateNote():
+                return await self._note_picker.create()
+            case ShowFolder():
+                return await self._note_picker.show_folder(call.path)

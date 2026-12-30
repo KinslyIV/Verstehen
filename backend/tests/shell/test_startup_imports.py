@@ -214,6 +214,7 @@ def test_the_desktop_window_loads_heavy_modules_on_first_use(
     assert json.loads(result.stdout.splitlines()[-1]) == {
         "qt_loaded": True,
         "heavy_at_startup": [],
+        "server_in_window": [],
         "rendered_png": True,
         "resvg_loaded_on_use": True,
     }
@@ -261,6 +262,21 @@ print([name for name in ("pydantic", "aiosqlite", "PySide6") if name in sys.modu
         check=True,
     )
     assert result.stdout.strip() == "[]"
+
+
+def test_the_server_process_starts_without_qt(tmp_path: Path):
+    packaging = Path(__file__).parents[2] / "packaging"
+    code = f"""
+import sys
+sys.path.insert(0, {str(packaging)!r})
+import entrypoint
+import verstehen.desktop.server
+import verstehen.app
+
+loaded = [name for name in sys.modules if name.startswith(("PySide6", "shiboken"))]
+assert not loaded, loaded
+"""
+    _run_python(code, tmp_path)
 
 
 def test_the_desktop_app_loads_and_serves_without_playwright(tmp_path: Path):

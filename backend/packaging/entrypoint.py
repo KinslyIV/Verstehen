@@ -2,6 +2,7 @@ import os
 import sys
 from pathlib import Path
 
+from verstehen.desktop import SERVER_CHILD_FLAG
 from verstehen.pdf import CHILD_FLAG
 
 SERVER_REFUSED = (
@@ -16,6 +17,10 @@ def run() -> None:
 
         run_pdf_child(*sys.argv[2:])
         return
+    if sys.argv[1:2] == [SERVER_CHILD_FLAG]:
+        from verstehen.desktop.server import main as run_server_child
+
+        sys.exit(run_server_child(sys.argv[2:]))
 
     from verstehen.arguments import parse_arguments
     from verstehen.terminal.pty_child import PTY_CHILD_FLAG, exec_on_pty

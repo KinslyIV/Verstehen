@@ -90,10 +90,11 @@ def summarize(result: dict) -> dict:
     )
 
 
-@pytest.fixture(scope="module")
-def desktop_results(server: str) -> dict[str, dict]:
+def probe_desktop(
+    server: str, fixtures: list[dict], *arguments: str
+) -> dict[str, dict]:
     done = subprocess.run(
-        [sys.executable, str(PROBE)],
+        [sys.executable, str(PROBE), *arguments],
         input=json.dumps(
             [
                 {
@@ -101,7 +102,7 @@ def desktop_results(server: str) -> dict[str, dict]:
                     "html": demo_html(f, server),
                     "probe": f["probe"],
                 }
-                for f in FIXTURES
+                for f in fixtures
             ]
         ),
         env=DESKTOP_ENVIRONMENT,
@@ -112,6 +113,11 @@ def desktop_results(server: str) -> dict[str, dict]:
     )
     assert done.returncode == 0, done.stderr
     return json.loads(done.stdout.splitlines()[-1])
+
+
+@pytest.fixture(scope="module")
+def desktop_results(server: str) -> dict[str, dict]:
+    return probe_desktop(server, FIXTURES)
 
 
 @pytest.mark.slow
@@ -133,6 +139,15 @@ def test_desktop_runner_gives_the_fixture_result(
     fixture: dict, desktop_results: dict[str, dict], server: str
 ):
     assert summarize(desktop_results[fixture["name"]]) == expected(
+        fixture, DESKTOP_REASON, server
+    )
+
+
+@pytest.mark.slow
+def test_a_check_asked_for_over_the_server_channel_gives_the_same_result(server: str):
+    fixture = next(f for f in FIXTURES if f["probe"])
+    results = probe_desktop(server, [fixture], "--channel")
+    assert summarize(results[fixture["name"]]) == expected(
         fixture, DESKTOP_REASON, server
     )
 
