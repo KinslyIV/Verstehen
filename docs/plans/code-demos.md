@@ -1,7 +1,6 @@
 # Demos from Code agents
 
-Draft. Sections marked **decided** were chosen by the user on 2026-12-30. **Proposed** items need
-approval, and no implementation starts before that. LearnHarness has no Code sessions and no plugin
+Approved by the user on 2026-12-30. LearnHarness has no Code sessions and no plugin
 side panel, so all of this is Verstehen-only.
 
 ## Overview
@@ -30,7 +29,7 @@ agent -> marimo tool (from plugin) -> check -> saved copy -> Marimo tab
 5. A new demo opens the panel only if it is closed. Otherwise its tab gets a dot. Keyboard focus
    never moves.
 
-## Proposed
+## Behavior
 
 1. **HTML goes through the tool,** as one self-contained document, not a project file. The agent fixes
    it with one before/after edit instead of sending it all again. This also settles that CSS and JS
@@ -59,6 +58,17 @@ agent -> marimo tool (from plugin) -> check -> saved copy -> Marimo tab
 10. **Plugin panel API:** a name, an icon, the session kinds, and a mount function. `code` becomes an
     agent target for plugin tools and instructions. Those tools join both Code MCP endpoints
     (embedded panes and external agents) and follow the plugin being enabled or disabled.
+
+## Browser link access
+
+- The link is the credential: a random token of at least 256 bits per demo, in the URL path, stored
+  with the demo and compared in constant time. An unknown token is a plain 404.
+- It opens that one demo, read-only. It never sets or returns the window cookie, the backend client
+  token or a pane token, and it grants no other route. The app's own routes keep their cookie.
+- The existing loopback host check applies. The route exists only where Code sessions do.
+- The demo runs in a frame with `sandbox="allow-scripts"` and no `allow-same-origin`. The wrapper
+  sends `Referrer-Policy: no-referrer`, so a CDN never sees the link, and `Cache-Control: no-store`.
+- The token stays out of the logs. Deleting the session ends the link.
 
 ## Delivery
 
