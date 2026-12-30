@@ -11,12 +11,12 @@ DEMOS = json.load(sys.stdin)
 
 
 def through_the_channel(runner: DesktopDemoRunner):
-    """The runner the server process sees: the same checks, asked for over the channel."""
+    """The runner the backend sees: the same checks, asked for over the channel."""
     # Imported after Qt, as in the window: Shiboken's import hook breaks a half-loaded pydantic.
-    from verstehen.desktop.channel import Channel
-    from verstehen.desktop.messages import TO_WINDOW, Request
     from verstehen.desktop.native_host import NativeHost
-    from verstehen.desktop.window_link import WindowLink
+    from verstehen.local.channel import Channel
+    from verstehen.local.messages import FROM_BACKEND, TO_BACKEND, Request
+    from verstehen.local.window_link import WindowLink, Windows
 
     host = NativeHost(runner, None, None, None)  # type: ignore[arg-type]
     window, server = socket.socketpair()
@@ -25,8 +25,18 @@ def through_the_channel(runner: DesktopDemoRunner):
         if isinstance(message, Request):
             host.submit(message, channel.send)
 
-    channel = Channel(window, TO_WINDOW, received, lambda: None)
-    return WindowLink(server).demo_runner
+    channel = Channel(window, FROM_BACKEND, received, lambda: None)
+
+    def answered(message) -> None:
+        link.received(message)
+
+    backend = Channel(server, TO_BACKEND, answered, lambda: None)
+    link = WindowLink("window", backend.send)
+    windows = Windows()
+    windows.attach(link)
+    channel.start()
+    backend.start()
+    return windows.demo_runner
 
 
 async def check_all(runner: DesktopDemoRunner) -> dict[str, dict]:

@@ -27,6 +27,7 @@ class GraphSnapshot(GraphView):
     sessions: dict[str, str]
     file_sources: dict[str, str]
     node_sessions: dict[str, list[str]]
+    code_source_ids: list[str] = Field(default_factory=list)
     clusters: list[Cluster]
     positions: dict[str, Position]
     revision: int
@@ -153,6 +154,7 @@ def graph_snapshot(ledger: GraphLedger, sessions: list[Session]) -> GraphSnapsho
         sessions=titles,
         file_sources=files,
         node_sessions=node_sessions,
+        code_source_ids=[id for id in titles if chats[id].kind == "code"],
         clusters=list(clusters.values()),
         positions=ledger.positions,
         revision=ledger.revision,

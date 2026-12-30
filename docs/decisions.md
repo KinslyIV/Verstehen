@@ -14,6 +14,25 @@ constraint. A new decision replaces the one it contradicts. History lives in git
 Orchestrator decisions made during implementation wait here, each with what was decided, the
 alternative, and the consequence, until the user reviews them at the end of the milestone.
 
+**Local agents ([plan](plans/external-agents.md)).** Native integrations use a narrower MCP
+tool list so an inactive native chat cannot submit itself through the generic import tool.
+For generic clients a reused conversation id with a different project or conflicting message
+fails the import instead of silently merging histories. A new native conversation can activate
+before its transcript exists. Capture starts once the file is available, so a client that never
+persists a transcript cannot supply historical prose. Codex uses its native `$verstehen` skill
+syntax and requires the learner to trust the hooks. Other clients use `/verstehen`.
+
+- Use `VERSTEHEN_IDLE_MINUTES` for the configurable timeout. This avoids another Settings
+  control and takes effect on the next backend start. Closing the last window ends embedded
+  terminals, including pending launches. Other work continues. Window-only actions such as
+  demo checks need the desktop open.
+- Reconnect to a shared backend and prefer the existing local port to preserve browser storage.
+  A new build keeps the old backend while another window or unfinished work still needs it.
+  The first attaching window supplies its environment for later provider and terminal launches.
+- Open the matched source message with one neighboring message on each side. This keeps
+  unrelated conversation text out of the graph dialog. Generic clients must use unique
+  conversation ids. Their prose and identifiers remain local, with opaque references in the graph.
+
 **Cross-device jobs.** SSH setup authorizes mapping management on the existing laptop pairing
 instead of replacing its token. A laptop connected with a pairing code can still sync and list
 mappings. The phone lists mappings under its existing Connection section. Temporary uploads use
@@ -801,6 +820,24 @@ stale grade.
   writes.
 
 ### Code sessions
+
+- **[Local external agents](plans/external-agents.md), approved.** Claude Code, Codex, pi and
+  Oh My Pi share the on-demand desktop backend. Keep embedded terminals. Shut down after
+  15 idle minutes (configurable) once work finishes and the desktop closes. Manage installation
+  and repair through Settings and CLI, automatically updating enabled integrations while
+  preserving personal configuration and reporting conflicts.
+- Enabled clients always have read-only knowledge tools. Activate by command or natural language,
+  acknowledge the full import, persist activation on resume and add current Code instructions
+  alongside existing ones, refreshing changes on the next turn. Off pauses capture. Reactivating
+  backfills even the paused interval. Generic clients may explicitly submit prose for extraction,
+  identified as agent-submitted. No direct graph edits.
+- Group by common Git repository across worktrees or by working folder outside Git. Reuse or
+  create a local Code session. Keep learner and agent prose locally independent of original
+  transcripts, omitting reasoning and tool activity. Show coverage and link concepts to source
+  conversations without a separate browser.
+- The graph's concept card opens Code conversation excerpts in the trusted desktop window.
+  Look up the stored session and message IDs in the same prose history used for extraction.
+  Show a neighboring message on each side when available. Missing or ambiguous IDs stay unavailable.
 
 - **Fourth session kind (`kind = "code"`, **Code**):** Verstehen-only (no LearnHarness
   counterpart). A project folder with embedded terminals running a shell or a coding agent; Claude

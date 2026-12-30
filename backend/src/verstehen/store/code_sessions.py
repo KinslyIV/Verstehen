@@ -65,6 +65,40 @@ class CodeSessionsStore:
             ) as cursor:
                 return [row[0] for row in await cursor.fetchall()]
 
+    async def project_id(
+        self, connection: Connection, kind: str, path: str
+    ) -> int | None:
+        async with connection.execute(
+            "SELECT id FROM code_projects WHERE kind = ? AND path = ?",
+            (kind, path),
+        ) as cursor:
+            row = await cursor.fetchone()
+        return row[0] if row is not None else None
+
+    async def local_folders(
+        self, connection: Connection, agent: str, conversation_id: str
+    ) -> list[tuple[str, str]]:
+        async with connection.execute(
+            "SELECT c.session_id, c.folder FROM code_sessions c "
+            "JOIN sessions s ON s.id = c.session_id WHERE s.kind = 'code' "
+            "ORDER BY EXISTS (SELECT 1 FROM code_agent_conversation_history h "
+            "WHERE h.session_id = c.session_id AND h.agent = ? AND h.conversation_id = ?) DESC, "
+            "s.created_at DESC, s.id",
+            (agent, conversation_id),
+        ) as cursor:
+            return [(row[0], row[1]) for row in await cursor.fetchall()]
+
+    async def bind_project(
+        self, connection: Connection, kind: str, path: str, session_id: str
+    ) -> int:
+        async with connection.execute(
+            "INSERT INTO code_projects (kind, path, session_id) VALUES (?, ?, ?) RETURNING id",
+            (kind, path, session_id),
+        ) as cursor:
+            row = await cursor.fetchone()
+        assert row is not None
+        return row[0]
+
 
 class AgentConversation(BaseModel):
     session_id: str

@@ -565,6 +565,10 @@ class SideChatService:
         if (run := self.runs.get((session_id, thread_id))) and run.task:
             await asyncio.shield(run.task)
 
+    @property
+    def busy(self) -> bool:
+        return bool(self.runs)
+
     async def close(self) -> None:
         self.closing = True
         tasks = []

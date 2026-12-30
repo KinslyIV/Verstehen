@@ -17,6 +17,7 @@ from verstehen.api.access import (
     CODE_UNAVAILABLE,
     authenticate_server_request,
     code_request_refusal,
+    external_client_allowed,
     files_request_refusal,
     is_agent_path,
     is_code_path,
@@ -31,10 +32,18 @@ from verstehen.api.code import router as code_router
 from verstehen.api.code_agent import router as code_agent_router
 from verstehen.api.codex import router as codex_router
 from verstehen.api.demo_browser import router as demo_browser_router
+from verstehen.api.external_agents import ExternalAgents
+from verstehen.api.external_agents import router as external_agents_router
+from verstehen.api.external_mcp import (
+    EXTERNAL_MCP_PATH,
+    ExternalMcpEndpoint,
+    external_mcp_app,
+)
 from verstehen.api.file_mappings import router as file_mappings_router
 from verstehen.api.graph import router as graph_router
 from verstehen.api.health import router
 from verstehen.api.images import router as images_router
+from verstehen.api.integrations import router as integrations_router
 from verstehen.api.jobs import router as jobs_router
 from verstehen.api.lh_transfer import router as lh_transfer_router
 from verstehen.api.mcp import LazyMcpApp, StatelessMcpEndpoint
@@ -92,6 +101,7 @@ from verstehen.providers.service import ProviderService
 from verstehen.session.antigravity import AntigravityService
 from verstehen.session.antigravity_mcp import ANTIGRAVITY_MCP_PATH, antigravity_mcp_app
 from verstehen.session.events import Notification, Notifications
+from verstehen.session.external_conversations import ExternalConversationService
 from verstehen.session.files import SessionFilesService
 from verstehen.session.folder_files import FolderFilesService
 from verstehen.session.graph_proposals import GraphProposalService
@@ -148,7 +158,7 @@ from verstehen.teaching.chat import (
     ChatSearchKeysStatus,
     chat_tools,
 )
-from verstehen.teaching.chat.knowledge_tools import knowledge_mcp_app
+from verstehen.teaching.chat.knowledge_tools import knowledge_mcp_server
 from verstehen.teaching.prompts import compose_instructions
 from verstehen.teaching.session_evidence.tools import SessionEvidenceService
 from verstehen.terminal.code_agent import CODE_MCP_PATH, CodeAgentLauncher
@@ -412,11 +422,15 @@ def create_app(
                 data_dir=settings.data_dir,
                 prompt_edit_lock=prompt_edit_lock,
             )
+
+            async def code_instructions() -> str:
+                return await compose_instructions(
+                    settings_store, settings.data_dir, "code", prompt_edit_lock
+                )
+
             state.terminal_service = terminal_service = TerminalService(
                 code_agents=CodeAgentLauncher(
-                    lambda: compose_instructions(
-                        settings_store, settings.data_dir, "code", prompt_edit_lock
-                    ),
+                    code_instructions,
                     code_agent_conversations_store,
                 )
             )
@@ -735,23 +749,55 @@ def create_app(
             delivery_service.start_watching(job_runner.reconcile)
             settled_watcher = asyncio.create_task(watch_settled_turns())
             shutdown.push_async_callback(cancel_task, settled_watcher)
+            knowledge_server = partial(
+                knowledge_mcp_server,
+                read_sessions=sessions_store.list,
+                read_session_by_id=sessions_store.get,
+                read_entries=entries_store.list,
+                read_ledger=graph_store.read,
+                derive_graph=nodes_and_chains,
+            )
             state.code_mcp = code_mcp = LazyMcpApp(
-                partial(
-                    knowledge_mcp_app,
-                    path=CODE_MCP_PATH,
-                    read_sessions=sessions_store.list,
-                    read_session_by_id=sessions_store.get,
-                    read_entries=entries_store.list,
-                    read_ledger=graph_store.read,
-                    derive_graph=nodes_and_chains,
+                lambda: knowledge_server().streamable_http_app(
+                    streamable_http_path=CODE_MCP_PATH, stateless_http=True
                 )
             )
+            if settings.desktop:
+                from verstehen.terminal.integrations import IntegrationManager
+
+                await asyncio.to_thread(
+                    IntegrationManager(settings.data_dir).update_enabled
+                )
+            if code_available:
+                state.external_agents = external_agents = ExternalAgents(
+                    ExternalConversationService(database),
+                    code_instructions,
+                    notifications,
+                    extraction_service,
+                )
+                state.external_mcp = external_mcp = LazyMcpApp(
+                    lambda: external_mcp_app(
+                        knowledge_server(), code_instructions, external_agents.submit
+                    )
+                )
+                shutdown.push_async_callback(external_mcp.close)
             state.antigravity_mcp = antigravity_mcp = LazyMcpApp(antigravity_mcp_app)
             memory_trimmer = asyncio.create_task(trim_memory(database))
             shutdown.push_async_callback(cancel_task, memory_trimmer)
             shutdown.push_async_callback(code_mcp.close)
             shutdown.push_async_callback(antigravity_mcp.close)
             await plugin_service.discover()
+            # Work that must finish before an idle backend may stop.
+            state.busy = lambda: (
+                runtimes.busy
+                or job_runner.busy
+                or extraction_service.busy
+                or side_chat_service.busy
+                or note_edit_service.busy
+                or syllabus_service.busy
+                or title_service.busy
+                or server_install_service.busy
+            )
             yield
 
     app = FastAPI(lifespan=lifespan)
@@ -803,7 +849,9 @@ def create_app(
         """Reject API requests that fail the launch mode’s access policy."""
         path = request.url.path
         if path == "/api" or path.startswith("/api/"):
-            if path == ANTIGRAVITY_MCP_PATH:
+            if path == ANTIGRAVITY_MCP_PATH or external_client_allowed(
+                request, settings
+            ):
                 return await call_next(request)
             if is_agent_path(path):
                 if not code_available:
@@ -883,7 +931,12 @@ def create_app(
     app.include_router(session_notes_router)
     app.include_router(lh_transfer_router)
     app.include_router(code_router)
+    app.include_router(integrations_router)
     app.include_router(code_agent_router)
+    app.include_router(external_agents_router)
+    app.router.routes.append(
+        Route(EXTERNAL_MCP_PATH, endpoint=ExternalMcpEndpoint(), methods=["POST"])
+    )
     app.router.routes.append(
         Route(CODE_MCP_PATH, endpoint=StatelessMcpEndpoint("code_mcp"))
     )

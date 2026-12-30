@@ -2,7 +2,7 @@ import asyncio
 import hmac
 import os
 import shutil
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Coroutine, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import cast
@@ -63,6 +63,10 @@ def build_terminal_env() -> dict[str, str]:
     return env
 
 
+async def terminate_all(terminals: list[PtyProcess]) -> None:
+    await asyncio.gather(*(terminal.terminate() for terminal in terminals))
+
+
 @dataclass(frozen=True)
 class PaneTerminal:
     """What reconcile left running for one pane: its terminal, or why it has none."""
@@ -92,6 +96,13 @@ class TerminalService:
         self._code_agents = code_agents
         self._terminals: dict[str, PtyProcess] = {}
         self._launches: dict[str, CodeAgentLaunch] = {}
+        # Counts `close_open` calls: a reconcile begun before one must start nothing after it.
+        self._closings = 0
+
+    @property
+    def window_generation(self) -> int:
+        """Changes when the last window closes, invalidating pending layout requests."""
+        return self._closings
 
     def set_api_port(self, port: int) -> None:
         """Tell the Code agents the port the app listens on, once it does."""
@@ -191,6 +202,7 @@ class TerminalService:
         """Make the session's terminals match `panes` (id, kind): close extras, open missing ones.
         A terminal that exited 0 is never restarted: the page closes its pane.
         """
+        begun = self._closings
         wanted = {pane_id for pane_id, _ in panes}
         if self._code_agents is not None:
             await self._code_agents.forget_other_panes(session_id, wanted)
@@ -212,6 +224,10 @@ class TerminalService:
                 try:
                     launch = await self._launch_for(session_id, pane_id, kind, folder)
                     try:
+                        if begun != self._closings:
+                            raise TerminalRefused(
+                                "The window closed before this terminal started."
+                            )
                         existing = self.open(
                             session_id,
                             kind,
@@ -283,8 +299,13 @@ class TerminalService:
         if terminals:
             await asyncio.gather(*(terminal.terminate() for terminal in terminals))
 
+    def close_open(self) -> Coroutine[None, None, None]:
+        """Forget the terminals open now and return their ending; later ones are left alone."""
+        self._closings += 1
+        terminals = list(self._terminals.values())
+        self._terminals.clear()
+        return terminate_all(terminals)
+
     async def close_all(self) -> None:
         while self._terminals:
-            terminals = list(self._terminals.values())
-            self._terminals.clear()
-            await asyncio.gather(*(terminal.terminate() for terminal in terminals))
+            await self.close_open()

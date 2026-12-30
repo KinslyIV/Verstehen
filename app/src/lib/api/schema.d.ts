@@ -485,6 +485,23 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/graph/nodes/{node_id}/code-source': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Get Code Source */
+		get: operations['get_code_source_api_graph_nodes__node_id__code_source_get'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/graph/nodes/{id}': {
 		parameters: {
 			query?: never;
@@ -1827,6 +1844,40 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/code/integrations': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** List External Integrations */
+		get: operations['list_external_integrations_api_code_integrations_get'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/code/integrations/{agent}/{action}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Manage External Integration */
+		post: operations['manage_external_integration_api_code_integrations__agent___action__post'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/code/agent-turn': {
 		parameters: {
 			query?: never;
@@ -2832,6 +2883,13 @@ export interface components {
 			signed_in: boolean;
 			sign_in?: components['schemas']['CodexSignIn'] | null;
 		};
+		/** ConversationSource */
+		ConversationSource: {
+			/** Excerpts */
+			excerpts: components['schemas']['SourceMessage'][][];
+			/** Missing Count */
+			missing_count: number;
+		};
 		/** CostTotals */
 		CostTotals: {
 			/**
@@ -3270,6 +3328,8 @@ export interface components {
 			node_sessions: {
 				[key: string]: string[];
 			};
+			/** Code Source Ids */
+			code_source_ids?: string[];
 			/** Clusters */
 			clusters: components['schemas']['Cluster'][];
 			/** Positions */
@@ -3400,6 +3460,36 @@ export interface components {
 			status: 'pending' | 'running' | 'done' | 'warning' | 'failed';
 			/** Detail */
 			detail?: string | null;
+		};
+		/** IntegrationSettings */
+		IntegrationSettings: {
+			/** Agents */
+			agents: components['schemas']['IntegrationStatus'][];
+			/** Executable */
+			executable: string;
+			/** Data Dir */
+			data_dir: string;
+		};
+		/** IntegrationStatus */
+		IntegrationStatus: {
+			/**
+			 * Agent
+			 * @enum {string}
+			 */
+			agent: 'claude' | 'codex' | 'pi' | 'omp';
+			/**
+			 * State
+			 * @enum {string}
+			 */
+			state: 'disabled' | 'installed' | 'outdated' | 'repair_needed' | 'conflict';
+			/** Enabled */
+			enabled: boolean;
+			/** Available */
+			available: boolean;
+			/** Detail */
+			detail: string;
+			/** Hint */
+			hint: string;
 		};
 		/** InvalidSyncPayloadResponse */
 		InvalidSyncPayloadResponse: {
@@ -5263,6 +5353,15 @@ export interface components {
 			import_path?: string | null;
 			/** Instructions */
 			instructions?: string | null;
+		};
+		/** SourceMessage */
+		SourceMessage: {
+			/** Role */
+			role: string;
+			/** Text */
+			text: string;
+			/** Matched */
+			matched: boolean;
 		};
 		/** SourceOrganization */
 		SourceOrganization: {
@@ -7941,6 +8040,75 @@ export interface operations {
 				};
 				content: {
 					'application/json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	get_code_source_api_graph_nodes__node_id__code_source_get: {
+		parameters: {
+			query: {
+				session_id: string;
+			};
+			header?: never;
+			path: {
+				node_id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Successful Response */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ConversationSource'];
+				};
+			};
+			/** @description Bad Request */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Forbidden */
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Not Found */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Conflict */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Validation Error */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HTTPValidationError'];
 				};
 			};
 		};
@@ -13369,6 +13537,94 @@ export interface operations {
 			};
 			/** @description Conflict */
 			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Validation Error */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HTTPValidationError'];
+				};
+			};
+		};
+	};
+	list_external_integrations_api_code_integrations_get: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Successful Response */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['IntegrationSettings'];
+				};
+			};
+			/** @description Forbidden */
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Not Found */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	manage_external_integration_api_code_integrations__agent___action__post: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				agent: 'claude' | 'codex' | 'pi' | 'omp';
+				action: 'install' | 'disable' | 'repair' | 'update';
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Successful Response */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['IntegrationStatus'];
+				};
+			};
+			/** @description Forbidden */
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Not Found */
+			404: {
 				headers: {
 					[name: string]: unknown;
 				};

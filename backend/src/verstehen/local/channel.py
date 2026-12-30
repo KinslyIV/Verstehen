@@ -1,4 +1,4 @@
-"""One end of the private socket between the window and its server process, free of Qt."""
+"""One end of a private connection between the backend and a window or client, free of Qt."""
 
 import contextlib
 import logging
@@ -14,7 +14,7 @@ logger = logging.getLogger(__name__)
 class Channel[Incoming]:
     """Sends and receives JSON lines, reading on its own thread so a busy loop never misses EOF.
 
-    `on_message` and `on_close` run on that thread; `on_close` runs exactly once."""
+    `on_message` and `on_close` run on that thread; `on_close` runs exactly once after `start`."""
 
     def __init__(
         self,
@@ -29,6 +29,9 @@ class Channel[Incoming]:
         self._on_close = on_close
         self._sending = threading.Lock()
         self.closed = threading.Event()
+
+    def start(self) -> None:
+        """Begin reading, once whoever the callbacks use has this channel."""
         threading.Thread(target=self._read, daemon=True).start()
 
     def send(self, message: BaseModel) -> None:

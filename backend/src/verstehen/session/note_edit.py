@@ -287,6 +287,10 @@ class NoteEditService:
             else NoteEditEvent(type="done", text=text)
         )
 
+    @property
+    def busy(self) -> bool:
+        return bool(self.tasks)
+
     async def close(self) -> None:
         tasks = list(self.tasks)
         for task in tasks:

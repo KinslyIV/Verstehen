@@ -1,12 +1,14 @@
-"""Reads the process tree from /proc and drives a running server, for the desktop process tests."""
+"""Reads the process tree from /proc and drives a running backend, for the process tests."""
 
 import os
+import signal
 import time
 from pathlib import Path
 
 import httpx2
 
 from verstehen.config import TOKEN_COOKIE
+from verstehen.local.endpoint import read_advertisement
 
 REPOSITORY = Path(__file__).resolve().parents[3]
 
@@ -89,3 +91,14 @@ def open_shell_terminal(port: int, token: str, folder: Path) -> None:
         )
         layout.raise_for_status()
         assert layout.json()["panes"][0]["error"] is None, layout.text
+
+
+def stop_backend(data_dir: Path) -> None:
+    """Kill whatever backend `data_dir` still has, so no test leaves one behind."""
+    advertisement = read_advertisement(data_dir)
+    if advertisement is None or not alive(advertisement.pid):
+        return
+    if b"verstehen" in read_proc(advertisement.pid, "cmdline"):
+        os.kill(advertisement.pid, signal.SIGKILL)
+        wait_until_gone([advertisement.pid])
+        Path(advertisement.socket).unlink(missing_ok=True)

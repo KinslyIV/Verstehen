@@ -152,11 +152,13 @@
 			/>
 			{#if card && selected}
 				<NodeCard
+					nodeId={card.id}
 					name={card.name}
 					statement={card.statement}
 					sourceIds={graph.snapshot.node_sessions[card.id] ?? []}
 					titles={controller.titles}
 					fileSources={graph.snapshot.file_sources}
+					codeSourceIds={graph.snapshot.code_source_ids ?? []}
 					anchor={selected.anchor}
 					ondelete={() => (deleting = [{ id: card.id, name: card.name }])}
 				/>

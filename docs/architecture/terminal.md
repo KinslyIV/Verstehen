@@ -108,9 +108,9 @@ and the xterm cache), `live-xterm.svelte.ts` (xterm.js and its socket), `reconne
 - **History and extraction.** The same record also adds the conversation to `code_agent_conversation_history`
   (migration `0015`, never synced), which closing a pane, a missing transcript, or a new id from `/clear` or `/new`
   never changes. After recording, the route publishes `chats-changed` (so the Code page's coverage ring rereads) and
-  calls `ExtractionService.trigger` (outside the lock). Extraction and
-  coverage read every history conversation whose transcript file exists (a missing one is skipped, its coverage rows
-  are kept; an unreadable one is skipped and reported in the coverage's `unreadable_reason`) ([graph](graph.md)).
+  calls `ExtractionService.trigger` (outside the lock). Extraction and coverage read embedded history
+  from the agent's transcript files and include any prose retained by an external activation
+  ([graph](graph.md)).
 - **Resume** happens only for a recorded conversation whose transcript file still exists; otherwise a new
   conversation starts, the row is dropped, and the reconcile or restore answer carries the pane's `notice`
   ("Previous conversation not found, started a new one"), shown above the terminal until dismissed. The app's own port
@@ -123,6 +123,68 @@ and the xterm cache), `live-xterm.svelte.ts` (xterm.js and its socket), `reconne
   that `-c` overrides run it without its shared background server (embedded mode); none blocks a
   pane.
 
+### External tools and hooks
+
+Use Settings → External Agents or `verstehen install <agent>` with `claude`, `codex`, `pi`
+or `omp`. The same argument works with `status`, `update`, `repair` and `disable`. Enabling
+adds user-level configuration. Changes to managed entries that conflict with an update
+are reported in Settings and CLI status. Backend startup updates enabled integrations.
+Restart the agent after installation. Review the Codex hooks with `/hooks`.
+
+Type “Activate Verstehen for this conversation” or use `/verstehen` in Claude Code,
+pi and Oh My Pi. Codex uses `$verstehen`. Add `status` to check activation or `off` to pause
+it. A pause does not delete saved messages. Reactivating imports messages written during
+the pause. Before activation the agent can already read sessions and the knowledge graph.
+The saved transcript remains on the laptop. Extraction can send its prose to the configured
+model and resulting knowledge can sync.
+
+Register `verstehen mcp` as a local stdio server in a generic client. It exposes the same four
+knowledge tools as embedded panes, plus `get_teaching_instructions` and `submit_conversation`.
+The latter takes an absolute project directory, a globally unique stable conversation id
+and the entire available sequence of user and assistant messages with stable ids. A generic
+client controls what it submits. Verstehen cannot reconstruct omitted messages or verify
+that text a client labels as assistant prose is actually prose.
+
+Installed integrations run `verstehen mcp --native`. They only see the knowledge tools.
+The separate hook path activates teaching in one conversation and reports subsequent turns.
+An embedded pane already has its own integration. The global registration hides its tools
+there and its hooks ignore the pane. No local client needs a window cookie or a fixed port.
+The [stdio bridge](../../backend/src/verstehen/agent_client.py) discovers the backend on each
+request and keeps its token out of MCP configuration and stdout.
+
+The [hook handler](../../backend/src/verstehen/api/external_agents.py) uses the composed Code
+instructions and the same prompt edit lock as the embedded launcher. Claude Code and Codex
+receive fresh context on activation, on the first prompt after resume, and after prompt edits.
+The pi and Oh My Pi extensions append the current instructions when preparing a request.
+An agent can retain earlier instructions in conversation history after deactivation. Capture
+itself is controlled by the local service. A first turn with no transcript yet records activation
+and waits for the file before importing prose. Claude Code can write the transcript after
+its Stop hook. A SessionEnd hook takes one more snapshot when Claude Code exits normally.
+
+### External conversation service
+
+[`ExternalConversationService`](../../backend/src/verstehen/session/external_conversations.py)
+uses the local `Database`. Transport code supplies a `ConversationKey(agent, conversation_id)` and
+calls `activate(key, cwd, snapshot)` with the complete conversation when the learner activates
+Verstehen. Native agents supply `NativeTranscript(path)`, where `None` represents a new
+conversation whose file is still pending. Generic clients supply
+`SubmittedTranscript([SubmittedMessage(id, role, text), ...])` with stable message ids and the
+`user` and `assistant` roles.
+
+Call `status(key)` on resume to recover activation state. Use `capture(key, snapshot)` for a new
+snapshot while active and `pause(key)` to stop capture. Reactivation imports the complete available
+history, including the pause. Generic clients call `activate` for each submission. Repeated
+snapshots keep one copy per message id. Generic submissions reject conversation ids already bound
+to another project and message ids reused with different text or a different role. The returned
+state contains the Code session id and marks generic imports as `submitted`. The caller can use
+that session id with the existing extraction trigger after an import.
+
+The first activation looks up the Git common directory to group a repository's worktrees and
+subdirectories. Outside Git, it uses the canonical working folder. A project reuses a matching local
+Code session, preferring the session that already owns the embedded conversation, or creates one
+with an empty terminal layout. The project binding, conversation state and prose stay in the local
+database.
+
 ## Routes and access
 
 All under `/api/code`, `/api/terminal`, `/api/terminals`:
@@ -134,6 +196,7 @@ All under `/api/code`, `/api/terminal`, `/api/terminals`:
 | `POST /api/code/sessions/{id}/restore` | **restore**: under the same lock, reconcile the *currently saved* layout with `restart_exited` (running terminals are kept, exited ones replaced); it never writes the layout. Answers like the reconcile, with `layout: null` and no panes for a session never saved. |
 | `GET /api/code/recent-folders`, `POST /api/code/pick-folder` | recent folders; the native dialog (`null` on cancel, 503 without a picker) |
 | `POST /api/code/mcp`, `POST /api/code/agent-turn` | agent routes: a running agent pane's bearer token (401 otherwise) instead of the cookie; other methods on the MCP route are 405 |
+| `POST /api/code/external/mcp`, `POST /api/code/external/hook` | local stdio and native hook requests using the private backend client token |
 | `GET /api/terminal/agents` | `Shell` plus each installed agent |
 | `GET /api/terminals/{id}/ws` | the WebSocket: optional `cols` and `rows` query parameters resize the PTY before taking the scrollback snapshot (both must be integers from 1 to 1000); binary frames carry output and input; JSON `{type: "resize", cols, rows}` in; `{type: "replay-start", cols, rows, undelivered}` (the size of the first output, and whether never-delivered output follows), the already-delivered scrollback as binary frames with `{type: "replay-size", cols, rows}` before each part written at a new size, `{type: "replay-end"}`, then never-delivered output in the same form, `{type: "replay-settled"}` (only when there was some), and live output and `{type: "exit", code}` out |
 | `GET /api/terminal/fonts`, `GET /api/terminal/font-file?family=&style=` | installed monospace families; one font file |
@@ -155,7 +218,7 @@ All under `/api/code`, `/api/terminal`, `/api/terminals`:
   does a match that is the regular file). `VERSTEHEN_FAKE_FOLDER_PICKER` gives browser-only
   runs a fixed picker.
 - **The Qt folder picker** (`DesktopFolderPicker`) lives on the Qt main thread and opens
-  `QFileDialog.getExistingDirectory` (the portal on Wayland). The server process asks for it over
+  `QFileDialog.getExistingDirectory` (the portal on Wayland). The backend asks for it over
   the [desktop processes'](frontend-shell.md#desktop-processes) socket; in the window a queued
   signal and an asyncio future carry the call; calls are serialized, and `abort_all` cancels waiters when the
   window closes. It is the same bridge as `DesktopDemoRunner` ([jobs](jobs.md)).

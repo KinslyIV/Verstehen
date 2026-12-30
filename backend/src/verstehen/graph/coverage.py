@@ -1,6 +1,7 @@
 import hashlib
 import json
 import math
+from collections.abc import Set
 from dataclasses import dataclass
 
 from pydantic import BaseModel
@@ -85,16 +86,21 @@ def coverage_of(
 
 
 def code_coverage_of(
-    messages: list[TranscriptMessage], entries: list[CoverageEntry], session_id: str
+    messages: list[TranscriptMessage],
+    entries: list[CoverageEntry],
+    session_id: str,
+    inherited: Set[str] = frozenset(),
 ) -> Coverage:
     return coverage_of_slots(
-        [
-            slot_of(message.id, message.role, code_message_view_lines(message))
-            for message in messages
-        ],
+        [code_message_slot(message) for message in messages],
         entries,
         session_id,
+        inherited,
     )
+
+
+def code_message_slot(message: TranscriptMessage) -> CoverageSlot:
+    return slot_of(message.id, message.role, code_message_view_lines(message))
 
 
 def slot_of(message_id: str, role: str, lines: list[str]) -> CoverageSlot:
@@ -108,9 +114,12 @@ def slot_of(message_id: str, role: str, lines: list[str]) -> CoverageSlot:
 
 
 def coverage_of_slots(
-    slots: list[CoverageSlot], entries: list[CoverageEntry], session_id: str
+    slots: list[CoverageSlot],
+    entries: list[CoverageEntry],
+    session_id: str,
+    inherited: Set[str] = frozenset(),
 ) -> Coverage:
-    covered = {e.fp for e in entries if e.session_id == session_id}
+    covered = {e.fp for e in entries if e.session_id == session_id} | inherited
     uncovered = [i for i, s in enumerate(slots) if s.tokens and s.fp not in covered]
     return Coverage(
         slots,
