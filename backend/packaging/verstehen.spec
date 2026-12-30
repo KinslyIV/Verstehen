@@ -77,7 +77,8 @@ def shipped(destination: str) -> bool:
 
 a = Analysis([str(root / "packaging/entrypoint.py")], pathex=[str(root / "src")],
              binaries=binaries, datas=datas, hiddenimports=hiddenimports,
-             excludes=["playwright", "mcp.cli"])
+             excludes=["playwright", "mcp.cli"],
+             runtime_hooks=[str(root / "packaging/child_hook.py")])
 if sys.platform == "linux":
     a.binaries = [entry for entry in a.binaries if shipped(entry[0])]
     a.datas = [entry for entry in a.datas if shipped(entry[0])]

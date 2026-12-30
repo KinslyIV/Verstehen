@@ -9,6 +9,9 @@ from pathlib import Path
 
 import pytest
 
+from verstehen.desktop import SERVER_CHILD_FLAG
+from verstehen.pdf import CHILD_FLAG
+
 HEAVY_MODULES = (
     "acp",
     "anthropic",
@@ -275,6 +278,29 @@ import verstehen.app
 
 loaded = [name for name in sys.modules if name.startswith(("PySide6", "shiboken"))]
 assert not loaded, loaded
+"""
+    _run_python(code, tmp_path)
+
+
+@pytest.mark.parametrize(
+    ("first_argument", "blocked"),
+    [(SERVER_CHILD_FLAG, True), (CHILD_FLAG, True), ("desktop", False)],
+)
+def test_the_packaged_apps_hook_keeps_qt_out_of_its_child_processes(
+    first_argument: str, blocked: bool, tmp_path: Path
+):
+    hook = Path(__file__).parents[2] / "packaging" / "child_hook.py"
+    code = f"""
+import importlib, runpy, sys
+sys.argv = ["verstehen", {first_argument!r}]
+runpy.run_path({str(hook)!r})
+try:
+    importlib.import_module("PySide6.QtCore")  # what PyInstaller's own hook does
+except ImportError:
+    blocked = True
+else:
+    blocked = False
+assert blocked is {blocked}
 """
     _run_python(code, tmp_path)
 

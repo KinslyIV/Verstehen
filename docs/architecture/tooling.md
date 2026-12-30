@@ -26,7 +26,7 @@ the fake model, the verify flows, the console entry, the desktop entry and self-
 | `backend/src/verstehen/providers/fake.py`, `app/verify/scripts/*.json` | the scripted fake model and its reply scripts |
 | `app/verify/<area>/*.flow.ts`, `fixtures.ts`, helpers | fake-model Playwright flows grouped by the 9 architecture areas; `playwright.config.ts` |
 | `app/verify-live/`, `playwright.live.config.ts` | the one real-model flow (Claude Code Haiku) |
-| `backend/packaging/` | `verstehen.spec` (PyInstaller) and `entrypoint.py` (the frozen entry) |
+| `backend/packaging/` | `verstehen.spec` (PyInstaller), `entrypoint.py` (the frozen entry) and `child_hook.py` (keeps Qt out of the frozen child processes) |
 | `packaging/` | `Dockerfile` (the prepared `verstehen-build` Arch image), `build.sh`, `container.sh`, `compile.sh`, `PKGBUILD`, `macos.sh`, `smoke.py`, `icons/` (the package icons and the window icon), the desktop entry, and `android.sh` (the `make android-*` targets) |
 | `.github/workflows/ci.yml`, `macos.yml`, `android.yml`, `release.yml` | Ubuntu CI and Android debug builds on PRs into `main`; macOS disk images on PRs into `dev` and `main` and pushes to `main`; Arch, macOS, and signed Android releases on `vX.Y.Z` tags |
 | `.claude/skills/verify/SKILL.md` (also `.agents/skills/verify`) | the verify skill: how to run flows and what evidence to keep |
@@ -112,7 +112,8 @@ the fake model, the verify flows, the console entry, the desktop entry and self-
   translation except English and German (about 170 MB unpacked). `entrypoint.py` points `VERSTEHEN_SPA_DIR` and `VERSTEHEN_ICONS_DIR` at
   them, opens the desktop when run without arguments, and refuses `--server` (server mode runs
   from the server bundle). The app runs itself again for its child processes, with a flag:
-  the desktop's server, the PDF worker, and a terminal's PTY. The pure-Python server bundle (`/usr/lib/verstehen/server-bundle/`:
+  the desktop's server, the PDF worker, and a terminal's PTY. PyInstaller's own PySide6 hook would
+  import Qt in each, so `child_hook.py` runs first and blocks it in the server and PDF processes. The pure-Python server bundle (`/usr/lib/verstehen/server-bundle/`:
   wheel + `requirements.txt` exported with `--extra server`, for SSH server provisioning) is built
   next, and `compile.sh` fails if that file names PySide6 or shiboken6
   (`backend/tests/sync/test_server_bundle.py` runs the same export). The frozen app must not
