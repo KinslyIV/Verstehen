@@ -672,6 +672,31 @@ test('a_refused_clipboard_write_shows_why_and_keeps_the_rectangle', async () => 
 	expect(rectangle()).not.toBeNull();
 });
 
+test('a_crop_failing_after_the_clipboard_refused_the_write_is_not_an_unhandled_rejection', async () => {
+	const prototype = await pageProxyPrototype();
+	captureClipboard('refuse');
+	const unhandled = vi.fn();
+	const listen = (event: PromiseRejectionEvent) => unhandled(event.reason);
+	window.addEventListener('unhandledrejection', listen);
+	try {
+		await mountSelecting();
+		await drag({ x: 40, y: 70 }, { x: 250, y: 110 });
+		vi.spyOn(prototype, 'render').mockImplementationOnce(() => ({
+			promise: new Promise<void>((_, reject) =>
+				setTimeout(() => reject(new Error('no canvas')), 150)
+			)
+		}));
+		await page.getByTestId('pdf-area-copy').click();
+		await expect
+			.element(page.getByRole('alert'))
+			.toHaveTextContent('The picture could not be copied. Try again.');
+		await new Promise((resolve) => setTimeout(resolve, 500));
+		expect(unhandled).not.toHaveBeenCalled();
+	} finally {
+		window.removeEventListener('unhandledrejection', listen);
+	}
+});
+
 test('a_crop_that_cannot_be_rendered_for_copy_says_so_and_copies_nothing', async () => {
 	const prototype = await pageProxyPrototype();
 	const { written } = captureClipboard();

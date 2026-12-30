@@ -359,13 +359,18 @@ fine pointer; phones, tablets and touch keep the 48 px bar.
 
 While hiding, the bar sits in a zero-height slot (`relative z-30 h-0`) and floats over the content
 with `absolute` and a `translate`, so revealing it never resizes the content (terminals get no
-resize). A 6 px strip at the top edge reveals it after 150 ms; leaving hides it after 250 ms, so
-moving between the two halves does not flicker. Keyboard focus entering the bar reveals it at once.
+resize). The pointer within 3 px of the window's top edge (found from `pointermove` coordinates
+in the capture phase, so the content under it still gets every event, and never while a button is
+held) reveals it after 150 ms; leaving hides it after 250 ms, so moving between the two halves does
+not flicker. Keyboard focus entering the bar reveals it at once.
 It stays open while keyboard or text-field focus is inside, a menu it opened is open
 (`aria-haspopup` with `aria-expanded`), or an alert is shown; a `MutationObserver` re-checks when a
-menu closes. Notices (`topNotices`) stay in the layout, so they remain visible while the bar is
-hidden and sit under it while it is shown. The pin button hides when the main bar is under 24 rem
-wide.
+menu closes. `TopBar` also renders the notices (`topNotices`) under the bar's slot, so they stay in
+the layout and visible while the bar is hidden; the revealed main bar is translated down by the
+notices' height and floats below them. The content area and each right-panel tab are `isolate`d,
+so nothing inside them (the Chains overlay is `z-40`) can stack above the bar. The pin button
+hides when the main bar is under 24 rem wide, and pressing it from the keyboard keeps the bar
+until focus leaves.
 
 ## PDF area selection
 

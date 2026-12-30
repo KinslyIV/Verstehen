@@ -1,6 +1,6 @@
 import { mkdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import type { Page } from '@playwright/test';
+import type { Page, WebSocket } from '@playwright/test';
 import { test, expect } from '../fixtures';
 import { createSession } from '../compaction';
 import { expectPrompt } from '../terminal';
@@ -8,13 +8,14 @@ import { expectPrompt } from '../terminal';
 test.use({
 	script: 'verify/scripts/health.json',
 	fakeFolderPicker: 'temp',
+	goesOffline: true,
 	viewport: { width: 1600, height: 900 }
 });
 
 const bars = (page: Page) => page.getByTestId('top-bar');
 const hiddenBars = (page: Page) => page.locator('[data-testid="top-bar"][data-hidden]');
 /** The area under the main top bar: the last child of the bar's column. */
-const content = (page: Page) => bars(page).first().locator('xpath=../../*[last()]');
+const content = (page: Page) => bars(page).first().locator('xpath=../../../*[last()]');
 const box = async (locator: ReturnType<Page['locator']>) => (await locator.boundingBox())!;
 
 /** Every bar is hidden: both halves hide together. */
@@ -30,16 +31,28 @@ async function revealWithPointer(page: Page) {
 	await expect(hiddenBars(page)).toHaveCount(0);
 }
 
-test('top-bar', async ({ page, request, appendEntries, dataDirectory }, testInfo) => {
+test('top-bar', async ({ page, request, setOffline, appendEntries, dataDirectory }, testInfo) => {
 	test.setTimeout(90_000);
 	const shot = (name: string) =>
 		page.screenshot({ path: testInfo.outputPath(name), animations: 'disabled' });
 	const resizes: string[] = [];
-	page.on('websocket', (socket) =>
+	const terminalSockets: WebSocket[] = [];
+	page.on('websocket', (socket) => {
+		if (!new URL(socket.url()).pathname.startsWith('/api/terminals/')) return;
+		terminalSockets.push(socket);
 		socket.on('framesent', ({ payload }) => {
 			if (typeof payload === 'string' && payload.includes('"resize"')) resizes.push(payload);
-		})
-	);
+		});
+	});
+	/** Waits until no resize frame has been sent for half a second. */
+	const resizesSettled = async () => {
+		let seen = -1;
+		while (seen !== resizes.length) {
+			seen = resizes.length;
+			await page.waitForTimeout(500);
+		}
+		return seen;
+	};
 
 	const lesson = await createSession(request, 'Derivatives');
 	await appendEntries(lesson, [
@@ -79,6 +92,25 @@ test('top-bar', async ({ page, request, appendEntries, dataDirectory }, testInfo
 	await expectAllHidden(page);
 	expect(await box(content(page))).toEqual(before);
 
+	// A notice stays where it is: the revealed bar floats below it and nothing moves.
+	await setOffline(true);
+	const notice = page.getByTestId('reconnecting');
+	await expect(notice).toBeVisible({ timeout: 20_000 });
+	const noticeBox = await box(notice);
+	expect(noticeBox.y).toBe(0);
+	const underNotice = await box(content(page));
+	await revealWithPointer(page);
+	await expect.poll(async () => (await box(bars(page).first())).y).toBe(noticeBox.height);
+	expect(await box(notice)).toEqual(noticeBox);
+	expect(await box(content(page))).toEqual(underNotice);
+	await shot('lesson-notice-revealed.png');
+	await page.mouse.move(800, 500);
+	await expectAllHidden(page);
+	expect(await box(notice)).toEqual(noticeBox);
+	await setOffline(false);
+	await expect(notice).toHaveCount(0, { timeout: 30_000 });
+	expect(await box(content(page))).toEqual(before);
+
 	// Keyboard focus reaches the hidden bar and reveals it.
 	await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
 	for (let step = 0; step < 80; step++) {
@@ -105,8 +137,11 @@ test('top-bar', async ({ page, request, appendEntries, dataDirectory }, testInfo
 	const screen = page.locator('.xterm-screen').first();
 	await expect.poll(async () => (await box(screen)).height).toBeGreaterThan(300);
 	const terminal = await box(screen);
-	await page.waitForTimeout(500);
-	const resizesBefore = resizes.length;
+	expect(terminalSockets).toHaveLength(1);
+	await pane.evaluate((element) => {
+		(window as unknown as { terminalPane: Element }).terminalPane = element;
+	});
+	const resizesBefore = await resizesSettled();
 	await shot('code-hidden.png');
 
 	// Revealing it and hiding it again sends the terminal no resize.
@@ -124,9 +159,10 @@ test('top-bar', async ({ page, request, appendEntries, dataDirectory }, testInfo
 	await pane.click();
 	await expectAllHidden(page);
 	expect(await box(screen)).toEqual(terminal);
+	await resizesSettled();
 	expect(resizes).toHaveLength(resizesBefore);
 
-	// The Settings switch brings the bar back into the layout; the terminal resizes once.
+	// The Settings switch brings the bar back into the layout; the terminal resizes exactly once.
 	await page.getByRole('link', { name: 'Settings', exact: true }).click();
 	const hide = page.getByRole('switch', { name: 'Hide the top bar' });
 	await expect(hide).toBeChecked();
@@ -138,6 +174,17 @@ test('top-bar', async ({ page, request, appendEntries, dataDirectory }, testInfo
 	await expect(bars(page)).toHaveCount(2);
 	for (const bar of await bars(page).all()) expect((await box(bar)).height).toBe(36);
 	await expect.poll(async () => (await box(screen)).height).toBeLessThan(terminal.height);
-	await expect.poll(() => resizes.length).toBeGreaterThan(resizesBefore);
+	await expect.poll(() => resizes.length).toBe(resizesBefore + 1);
+	await resizesSettled();
+	expect(resizes).toHaveLength(resizesBefore + 1);
 	await shot('code-pinned.png');
+
+	// Throughout, it was the same terminal element on the same connection.
+	expect(
+		await pane.evaluate(
+			(element) => element === (window as unknown as { terminalPane: Element }).terminalPane
+		)
+	).toBe(true);
+	expect(terminalSockets).toHaveLength(1);
+	expect(terminalSockets[0].isClosed()).toBe(false);
 });

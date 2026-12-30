@@ -708,7 +708,7 @@
 				minSize={tablet ? 35 : 20}
 			>
 				<div class="flex h-full min-w-0 flex-col">
-					<TopBar class={phone ? 'px-2' : 'px-3'} pin>
+					<TopBar class={phone ? 'px-2' : 'px-3'} pin notices={topNotices}>
 						{#if drawer || !sidebarOpen}
 							<Sidebar.Trigger
 								title="Toggle sidebar (Ctrl+B)"
@@ -834,8 +834,7 @@
 							{/if}
 						{/if}
 					</TopBar>
-					{@render topNotices()}
-					<div class="relative min-h-0 flex-1">
+					<div class="relative isolate min-h-0 flex-1">
 						<div
 							class={cn('h-full', shownPhoneTab && 'invisible isolate', shownMainTab && 'hidden')}
 							inert={shownPhoneTab || shownMainTab ? true : undefined}
@@ -932,7 +931,7 @@
 								{@render panelToggle()}
 							</TopBar>
 							{#each panelTabs as { value } (value)}
-								<Tabs.Content {value} class="flex min-h-0 flex-1 flex-col">
+								<Tabs.Content {value} class="isolate flex min-h-0 flex-1 flex-col">
 									{@render tabBody(value)}
 								</Tabs.Content>
 							{/each}

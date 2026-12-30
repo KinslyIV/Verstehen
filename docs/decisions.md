@@ -23,13 +23,24 @@ alternative, and the consequence, until the user reviews them at the end of the 
 - The pin button is hidden when the main bar is narrower than 24 rem (a wide right panel over a
   Code session), where it overlapped the Code controls. The Settings switch always works.
   Alternative: always show it. Consequence: a very narrow main area cannot be unpinned from the bar.
-- A revealed bar covers a notice (Reconnecting, plugin failure) while it is shown; the notices
-  stay in the layout, so nothing moves. Alternative: push notices down, which resizes the content.
+- A revealed main bar floats below the notices (Reconnecting, plugin failure), never over them,
+  and nothing in the layout moves on reveal or hide. The right panel has no notices, so its bar
+  shows at the very top. Alternative: cover the notice, or push it down, which resizes the content.
+- The top edge is found from pointer coordinates (within 3 px of the window's top, over a bar's
+  width) instead of an element, so no click or drag meant for a terminal, a PDF or the panel
+  separator is swallowed. It never reveals while a button is held. A web page in an iframe (a
+  plugin view) does not report the pointer, so it cannot reveal the bar from inside it.
+- The content area and each right-panel tab are their own stacking contexts below the bar, so a
+  full-width overlay such as the graph's Chains view (`z-40`) cannot cover it. Dialogs and menus
+  that portal to the page stay above. The two `fixed z-50` elements rendered inside the content
+  (the plugin context menu and the text-selection toolbar) now sit under a revealed bar where they
+  overlap it. Alternative: no stacking context and a bar above `z-40` but below `z-50`.
 - Keyboard focus holds the bar open only for focus a keyboard or a text field gave; the focus a
   mouse click leaves on a button does not. An open menu, a field being edited and an alert in the
   bar also hold it. Alternative: any focus holds. Consequence: after clicking the pin the bar hides
   at once instead of staying until focus moves.
-- Turning auto-hide on hides the bars at once, even with the pointer on them.
+- Turning auto-hide on hides the bars at once, even with the pointer on them, unless keyboard
+  focus is in a bar (pressing the pin with Enter or Space), which then stays until focus leaves.
 - Copy hands the clipboard a promise of the PNG inside the click (`ClipboardItem` with a promise),
   so no early write is needed. If the area changes while it renders, the write is refused and
   nothing is copied. Alternative: render first, then write. Consequence: browsers that need the

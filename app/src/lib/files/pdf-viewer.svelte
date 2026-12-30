@@ -521,6 +521,8 @@
 				throw cause;
 			}
 		);
+		// A refused write may never read the picture, so its failure is handled here too.
+		picture.catch(() => {});
 		try {
 			await copyPicture(picture);
 		} catch {

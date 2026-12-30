@@ -1,4 +1,5 @@
 import asyncio
+import importlib
 import json
 import sys
 from contextlib import asynccontextmanager
@@ -84,6 +85,9 @@ async def proposal_context(
     )
     await plugin_service.discover()
     if mcp:
+        # The first MCP toolset imports the client for about 2 s, which a turn must not wait for.
+        for module in ("fastmcp.client.transports", "pydantic_ai.mcp"):
+            await asyncio.to_thread(importlib.import_module, module)
         await plugin_service.set_enabled(PLUGIN_ID, True)
         await plugin_service.settled()
     try:

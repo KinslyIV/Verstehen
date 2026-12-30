@@ -3,6 +3,8 @@ import { layout } from './tiers.svelte.js';
 
 export const REVEAL_DELAY_MS = 150;
 export const HIDE_DELAY_MS = 250;
+/** How close to the window's top edge the pointer reveals the bars, in CSS pixels. */
+export const EDGE_PX = 3;
 const storageKey = 'verstehen-top-bar-auto-hide';
 /** A menu a bar opened, or a field being edited in it, keeps the bar open. */
 const HOLD_SELECTOR = '[aria-haspopup][aria-expanded="true"], input, [role="alert"]';
@@ -22,7 +24,7 @@ export class TopBar {
 	autoHide = $state(read());
 	revealed = $state(false);
 	private bars = new SvelteSet<HTMLElement>();
-	private pointerInside = false;
+	private pointers = new SvelteSet<object>();
 	private timer: ReturnType<typeof setTimeout> | undefined;
 
 	/** The slim bar is for a mouse on the desktop tier; phones, tablets and touch keep the tall one. */
@@ -31,8 +33,9 @@ export class TopBar {
 
 	set(next: boolean): void {
 		this.autoHide = next;
+		this.pointers.clear();
 		this.cancel();
-		this.revealed = false;
+		this.revealed = next && this.held();
 		try {
 			if (next) localStorage.setItem(storageKey, 'on');
 			else localStorage.removeItem(storageKey);
@@ -58,16 +61,14 @@ export class TopBar {
 		};
 	}
 
-	/** The pointer reached the top edge or a bar. */
-	pointerEnter(): void {
-		this.pointerInside = true;
-		if (this.revealed) this.cancel();
+	/** `key` stands for one place the pointer can hold the bars open (a top edge, a bar and its notices). */
+	pointerOver(key: object, over: boolean): void {
+		if (over === this.pointers.has(key)) return;
+		if (over) this.pointers.add(key);
+		else this.pointers.delete(key);
+		if (this.pointers.size === 0) this.settle();
+		else if (this.revealed) this.cancel();
 		else this.schedule(() => (this.revealed = true), REVEAL_DELAY_MS);
-	}
-
-	pointerLeave(): void {
-		this.pointerInside = false;
-		this.settle();
 	}
 
 	focusIn(): void {
@@ -77,7 +78,7 @@ export class TopBar {
 
 	/** Hides after a short grace period unless the pointer, focus, or a menu holds the bars open. */
 	settle(): void {
-		if (this.pointerInside || this.held()) {
+		if (this.pointers.size > 0 || this.held()) {
 			if (this.revealed) this.cancel();
 			return;
 		}
