@@ -161,6 +161,11 @@ merges.
 - **One closed note editor stays in memory (2026-12-30).** Milkdown keeps the last editor it
   made, about 700 DOM nodes. It does not add up: a second and third pass keep the same number.
 
+- **Two more tests that fail only under load (2026-12-30).** In `make check AREA='shell session'`
+  on Pixal at load about 5, `test_a_proposal_is_decided_only_once` hit `test_turns.py`'s 3 s turn
+  deadline once, and `a_disposed_files_controller_does_not_keep_the_page_that_closed_it` (a
+  garbage-collection poll) timed out once in the next run. The third run passed; both passed
+  alone, the first 3 of 3 times. Not investigated.
 - **Flaky pinned-session test (2026-12-30).**
   `pinning_keeps_the_original_row_and_allows_renaming_from_the_shortcut` ran out of time once in an
   `AREA=shell` run on Pixal at load 5.4 (16 s, then the **Rename** click got 137 ms). It passed

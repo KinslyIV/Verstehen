@@ -10,6 +10,8 @@ import { scheduleCleanup } from '#lib/layout/idle-cleanup.js';
 import type { Notification } from '#lib/api/client.js';
 import { returnPath } from '#lib/layout/return-path.svelte.js';
 import { settingsOverlay } from '#lib/layout/settings-overlay.svelte.js';
+import { topBar } from '#lib/layout/top-bar.svelte.js';
+import { plugins } from '#lib/plugins/plugins.svelte.js';
 import { questionBatch } from '#lib/questions/question-fixtures.js';
 import appHtml from '../app.html?raw';
 
@@ -165,6 +167,7 @@ beforeEach(() => {
 		.mockReset()
 		.mockImplementation(async (id: string, title: string) => ({ id, title }));
 	settingsOverlay.close();
+	topBar.set(false);
 	sessionStorage.clear();
 	returnPath.reset();
 	sessionRequests.mockClear();
@@ -716,4 +719,87 @@ test('tablet_drawer_keeps_toggle_sidebar_available_regardless_of_desktop_cookie'
 			.toBeNull();
 		await screen.unmount();
 	}
+});
+
+/** The area under the top bar: the bar's column ends with it. */
+const contentArea = () =>
+	document.querySelector('[data-testid="top-bar"]')!.parentElement!.parentElement!
+		.lastElementChild!;
+const barBox = () => page.getByTestId('top-bar').first().element().getBoundingClientRect();
+
+test('the_top_bar_is_36px_on_desktop_and_48px_on_a_phone', async () => {
+	await render(Lesson, { page: SessionThreadPage });
+	await expect.poll(() => barBox().height).toBe(36);
+	await page.viewport(360, 780);
+	await expect.poll(() => barBox().height).toBe(48);
+});
+
+test('a_hidden_top_bar_gives_the_content_its_height_and_revealing_it_resizes_nothing', async () => {
+	topBar.set(true);
+	await render(Lesson, { page: SessionThreadPage });
+	const header = page.getByTestId('top-bar').first();
+	const column = contentArea().parentElement!;
+	await expect.poll(() => barBox().bottom).toBeLessThanOrEqual(0);
+	expect(contentArea().getBoundingClientRect().top).toBe(0);
+	const before = contentArea().getBoundingClientRect().toJSON();
+
+	await userEvent.hover(page.getByTestId('top-bar-edge').first());
+	await expect.element(header).not.toHaveAttribute('data-hidden');
+	await expect.poll(() => barBox().top).toBe(0);
+	expect(contentArea().getBoundingClientRect().toJSON()).toEqual(before);
+	expect(column.getBoundingClientRect().height).toBe(before.height);
+
+	await userEvent.unhover(header);
+	await expect.element(header).toHaveAttribute('data-hidden');
+});
+
+test('hidden_top_bar_controls_stay_reachable_by_keyboard', async () => {
+	topBar.set(true);
+	await render(Lesson, { page: SessionThreadPage });
+	const header = page.getByTestId('top-bar').first();
+	await expect.element(header).toHaveAttribute('data-hidden');
+	await userEvent.tab();
+	for (let step = 0; step < 12 && !header.element().contains(document.activeElement); step++)
+		await userEvent.tab();
+	expect(header.element().contains(document.activeElement)).toBe(true);
+	await expect.element(header).not.toHaveAttribute('data-hidden');
+	expect(contentArea().getBoundingClientRect().top).toBe(0);
+});
+
+test('the_pin_button_and_the_settings_switch_change_the_same_choice', async () => {
+	const { default: Settings } = await import('#lib/components/settings.svelte');
+	await render(Lesson, { page: SessionThreadPage });
+	const pin = page.getByRole('button', { name: 'Pin top bar' });
+	await expect.element(pin).toHaveAttribute('aria-pressed', 'true');
+	await pin.click();
+	expect(topBar.autoHide).toBe(true);
+	expect(localStorage.getItem('verstehen-top-bar-auto-hide')).toBe('on');
+	await expect.element(page.getByTestId('top-bar').first()).toHaveAttribute('data-hidden');
+
+	const screen = await render(Settings);
+	const hide = screen.getByRole('switch', { name: 'Hide the top bar' });
+	await expect.element(hide).toBeChecked();
+	await hide.click();
+	expect(topBar.autoHide).toBe(false);
+	expect(localStorage.getItem('verstehen-top-bar-auto-hide')).toBeNull();
+});
+
+test('top_bar_auto_hide_is_offered_only_on_the_desktop_tier', async () => {
+	const { default: Settings } = await import('#lib/components/settings.svelte');
+	await page.viewport(900, 800);
+	const screen = await render(Settings);
+	await expect.element(screen.getByRole('switch', { name: 'Adapt question layout' })).toBeVisible();
+	await expect
+		.element(screen.getByRole('switch', { name: 'Hide the top bar' }))
+		.not.toBeInTheDocument();
+});
+
+test('notices_stay_in_the_layout_while_the_top_bar_is_hidden', async () => {
+	topBar.set(true);
+	plugins.actionFailure = { plugin: 'Hello', action: 'Greet', message: 'broke' };
+	await render(Lesson, { page: SessionThreadPage });
+	const notice = page.getByTestId('plugin-action-failure');
+	await expect.element(notice).toBeVisible();
+	expect(notice.element().getBoundingClientRect().top).toBe(0);
+	plugins.actionFailure = null;
 });

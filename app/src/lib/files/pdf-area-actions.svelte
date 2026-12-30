@@ -4,7 +4,7 @@
 </script>
 
 <script lang="ts">
-	import { MessageCircleQuestion, MessageSquarePlus } from '@lucide/svelte';
+	import { Check, Copy, MessageCircleQuestion, MessageSquarePlus } from '@lucide/svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import SendToPadButton from '#lib/plugins/send-to-pad-button.svelte';
 	import type { DrawingPadItem } from '#lib/plugins/types.js';
@@ -16,6 +16,7 @@
 		viewport,
 		ask,
 		sideChat,
+		copy,
 		padItem
 	}: {
 		area: PageArea;
@@ -24,10 +25,12 @@
 		viewport: HTMLElement;
 		ask?: AreaChoice;
 		sideChat?: AreaChoice;
+		copy?: AreaChoice;
 		padItem: () => Promise<DrawingPadItem>;
 	} = $props();
 
 	const GAP = 6;
+	const COPIED_MS = 2000;
 	let bar = $state<HTMLDivElement>();
 	let width = $state(0);
 	let height = $state(0);
@@ -35,6 +38,7 @@
 	let busy = $state(false);
 	let error = $state<string>();
 	let textSelected = $state(false);
+	let copied = $state(false);
 	const reasons = $derived([
 		...new Set([ask?.reason, sideChat?.reason].filter((reason) => reason !== undefined))
 	]);
@@ -79,6 +83,17 @@
 			busy = false;
 		}
 	}
+
+	async function copyPicture(choice: AreaChoice) {
+		await choose(choice);
+		copied = error === undefined;
+	}
+
+	$effect(() => {
+		if (!copied) return;
+		const timer = setTimeout(() => (copied = false), COPIED_MS);
+		return () => clearTimeout(timer);
+	});
 </script>
 
 <svelte:document
@@ -126,6 +141,19 @@
 					onclick={() => void choose(sideChat)}
 				>
 					<MessageCircleQuestion aria-hidden="true" />Side chat
+				</Button>
+			{/if}
+			{#if copy}
+				<Button
+					size="xs"
+					variant="outline"
+					class="bg-popover shadow-md"
+					disabled={busy}
+					title="Copy this area as a picture"
+					data-testid="pdf-area-copy"
+					onclick={() => void copyPicture(copy)}
+				>
+					{#if copied}<Check aria-hidden="true" />Copied{:else}<Copy aria-hidden="true" />Copy{/if}
 				</Button>
 			{/if}
 			<SendToPadButton

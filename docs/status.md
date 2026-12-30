@@ -12,7 +12,7 @@ notebooks stay local while paired records and images use normal sync.
 See [storage](architecture/store.md#learnharness-import-and-export).
 
 > One page: where the project is, the next step, and open questions. History lives in git and the
-> PRs. Last update: 2026-12-30 (local external agents, the desktop's server in its own process,
+> PRs. Last update: 2026-12-30 (top bar, PDF Copy, local external agents, the desktop's server in its own process,
 > syllabus coverage refresh after a done block, saved answer drafts, Codex idle stop, Marimo Visualizer).
 
 ## Where we are
@@ -63,9 +63,15 @@ See [storage](architecture/store.md#learnharness-import-and-export).
 - Desktop plugin views can embed local web apps on `127.0.0.2` without receiving the desktop
   cookie. See [plugin authoring](plugin-authoring.md#embedding-a-local-web-app).
 - **[PDF area selection](plans/pdf-area-selection.md)** is built: **Select area** on a PDF page sends
-  the picture to Ask, Side chat, or the Drawing Pad. Its choices wait for review in
+  the picture to Ask, Side chat, or the Drawing Pad, or copies it. Its choices wait for review in
   [decisions](decisions.md#waiting-for-your-review). Pen and touch drawing are not yet checked by
   hand.
+- **[The slimmer top bar, auto-hide and PDF Copy](plans/top-bar-and-pdf-copy.md)** are built: the
+  desktop bar is 36 px, can hide until the pointer reaches the top edge (off by default; pin button
+  or Settings → Appearance, [top bar](architecture/frontend-shell.md#top-bar)), and **Copy** in the
+  PDF area bar puts the picture on the clipboard, which also makes **Select area** available in
+  Code sessions and syllabus pages. Not yet checked by hand: pasting a copied area into another
+  program from the installed app (QtWebEngine), and the pin's look in a very narrow Code bar.
 - On phones, quiz feedback stacks below the answer, and short question and practice docks
   scroll to show the submit arrow while typing. Practice recap actions leave room for the
   scroll button. Graph selection controls wrap, and the Chains view gives labels more space.

@@ -27,7 +27,7 @@
 	import PdfAreaActions from './pdf-area-actions.svelte';
 	import PdfAreaSurface from './pdf-area-surface.svelte';
 	import PdfOutline from './pdf-outline.svelte';
-	import { renderPageArea, type PageArea } from './pdf-area.js';
+	import { canCopyPicture, copyPicture, renderPageArea, type PageArea } from './pdf-area.js';
 	import { fileName } from './preview.js';
 	import { loadPdfJs, openPdfDocument, type OutlineItem } from './pdf-loader.js';
 	import {
@@ -86,6 +86,7 @@
 	const UNLOAD_DISTANCE = 3;
 	const SEARCH_DELAY_MS = 250;
 	const AREA_FAILED = 'That area could not be captured. Try again.';
+	const COPY_FAILED = 'The picture could not be copied. Try again.';
 
 	type RenderedPage = {
 		scale: number;
@@ -129,7 +130,10 @@
 	const activeMatch = $derived(
 		searchOpen && result?.total && matchNumber ? matchLocation(result, matchNumber) : null
 	);
-	const canSelectArea = $derived(!!onaskarea || !!onsidechatarea || drawingPad.available);
+	const copyable = canCopyPicture();
+	const canSelectArea = $derived(
+		!!onaskarea || !!onsidechatarea || drawingPad.available || copyable
+	);
 	const selecting = $derived(selectMode && canSelectArea);
 
 	$effect(() => {
@@ -502,6 +506,28 @@
 		setSelecting(false);
 	}
 
+	/** The clipboard write starts inside the click; it takes the picture when the crop is rendered. */
+	async function copyArea() {
+		const target = area;
+		if (!target) return;
+		let cropFailed = false;
+		const picture = cropArea(target).then(
+			({ blob }) => {
+				if (area !== target) throw new Error('That area is no longer selected.');
+				return blob;
+			},
+			(cause) => {
+				cropFailed = true;
+				throw cause;
+			}
+		);
+		try {
+			await copyPicture(picture);
+		} catch {
+			if (area === target) return cropFailed ? AREA_FAILED : COPY_FAILED;
+		}
+	}
+
 	async function areaPadItem(): Promise<DrawingPadItem> {
 		const target = area!;
 		const crop = await cropArea(target).catch((cause) => {
@@ -818,6 +844,7 @@
 							reason: sideChatAreaReason,
 							run: () => useArea(onsidechatarea)
 						}}
+						copy={copyable ? { run: copyArea } : undefined}
 						padItem={areaPadItem}
 					/>
 				{/key}

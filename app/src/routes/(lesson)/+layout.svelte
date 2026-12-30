@@ -49,6 +49,7 @@
 	import { SIDEBAR_COOKIE_NAME } from '#lib/components/ui/sidebar/constants.js';
 	import SidebarBehavior from '#lib/components/sidebar-behavior.svelte';
 	import ReconnectingLine from '#lib/components/reconnecting-line.svelte';
+	import TopBar from '#lib/components/top-bar.svelte';
 	import PluginActions, { type ActionSurface } from '#lib/plugins/plugin-actions.svelte';
 	import { plugins } from '#lib/plugins/plugins.svelte.js';
 	import type { AttachDestination, AttachImagesResult } from '#lib/plugins/types.js';
@@ -707,12 +708,7 @@
 				minSize={tablet ? 35 : 20}
 			>
 				<div class="flex h-full min-w-0 flex-col">
-					<header
-						class={cn(
-							'@container flex h-[calc(3rem+var(--safe-top))] shrink-0 items-center gap-1 border-b pt-(--safe-top)',
-							phone ? 'px-2' : 'px-3'
-						)}
-					>
+					<TopBar class={phone ? 'px-2' : 'px-3'} pin>
 						{#if drawer || !sidebarOpen}
 							<Sidebar.Trigger
 								title="Toggle sidebar (Ctrl+B)"
@@ -837,7 +833,7 @@
 								{@render panelToggle()}
 							{/if}
 						{/if}
-					</header>
+					</TopBar>
 					{@render topNotices()}
 					<div class="relative min-h-0 flex-1">
 						<div
@@ -888,9 +884,7 @@
 							onValueChange={(value) => (activeTab = value)}
 							class="flex h-full flex-col"
 						>
-							<div
-								class="flex h-[calc(3rem+var(--safe-top))] shrink-0 items-center gap-1 border-b px-1.5 pt-(--safe-top)"
-							>
+							<TopBar class="px-1.5">
 								<Tabs.List
 									aria-label="Right panel"
 									class="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto"
@@ -936,7 +930,7 @@
 									</Button>
 								{/if}
 								{@render panelToggle()}
-							</div>
+							</TopBar>
 							{#each panelTabs as { value } (value)}
 								<Tabs.Content {value} class="flex min-h-0 flex-1 flex-col">
 									{@render tabBody(value)}
