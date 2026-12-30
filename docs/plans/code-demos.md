@@ -40,14 +40,18 @@ agent -> marimo tool (from plugin) -> check -> saved copy -> Marimo tab
    session. It works without activating Verstehen for the conversation.
 3. **Failed check:** the agent gets the error and nothing replaces the last working copy.
 4. **No window open:** the demo is saved as unchecked and the tool returns a private local URL for
-   the browser. That page is served with a sandbox policy so it cannot act as the app. The check
-   runs when a window next opens. The URL works while the backend runs.
+   the browser. A small wrapper page holds the demo in a sandboxed frame, so it cannot act as the
+   app, and keeps one request open. The idle shutdown already waits for open requests, so the
+   backend stays up while the page is open and for 15 minutes after. The check runs when a window
+   next opens. The URL is stable: it works again once an agent call or the app starts the backend,
+   if the backend gets its usual port back.
    **List:** newest first; an updated demo keeps its entry. No remove action. Deleting the session
    deletes its demos.
 5. **Storage:** demos stay on this device and never sync or reach extraction.
 6. **Project server:** one per project, started on first use with `uv run --with marimo==<pinned>`,
-   with the project on the import path. It never syncs or changes the project's venv. It stops after
-   15 idle minutes, and with the plugin, trust, or the app.
+   with the project on the import path. It never syncs or changes the project's venv. An open notebook
+   keeps it and the backend running. It stops 15 minutes after the last one closes, and with the
+   plugin, trust, or the backend.
 7. **No venv or no `uv`:** use the plugin's venv, with its approved packages, and say so in the tab.
 8. **Notebook check:** the layout rules become warnings in Code sessions, and the run limit rises from
    12 to 60 seconds because imports such as torch are slow.
