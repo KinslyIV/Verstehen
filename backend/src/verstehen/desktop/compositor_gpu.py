@@ -3,13 +3,15 @@
 import socket
 import struct
 import sys
+import time
 from collections.abc import Iterator
 from pathlib import Path
 
 DMABUF = "zwp_linux_dmabuf_v1"
 # Object ids a client hands out in order; 1 is the display itself.
 DISPLAY, REGISTRY, SYNCED, DMABUF_OBJECT, FEEDBACK = 1, 2, 3, 4, 5
-TIMEOUT_SECONDS = 1.0
+# For the whole question: the window waits for the answer.
+TIMEOUT_SECONDS = 0.5
 
 
 def compositor_device(socket_path: Path) -> int | None:
@@ -60,6 +62,7 @@ def _request(connection: socket.socket, target: int, opcode: int, body: bytes) -
 
 def _events(connection: socket.socket) -> Iterator[tuple[int, int, bytes]]:
     """Each message's object, opcode and body; the kernel closes any file sent along."""
+    deadline = time.monotonic() + TIMEOUT_SECONDS
     buffer = b""
     while True:
         while len(buffer) >= 8:
@@ -71,6 +74,10 @@ def _events(connection: socket.socket) -> Iterator[tuple[int, int, bytes]]:
                 break
             yield target, word & 0xFFFF, buffer[8:size]
             buffer = buffer[size:]
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError
+        connection.settimeout(remaining)
         received = connection.recv(4096)
         if not received:
             return

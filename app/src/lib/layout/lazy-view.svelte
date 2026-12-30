@@ -27,10 +27,12 @@
 				)
 	);
 
+	let unsaved = $state(false);
+
 	/** Qt WebEngine remembers a failed import, so only a page reload asks for the chunk again. */
 	async function reload() {
-		await settleOpenNotes();
-		location.reload();
+		unsaved = !(await settleOpenNotes());
+		if (!unsaved) location.reload();
 	}
 </script>
 
@@ -41,7 +43,12 @@
 		{@render children(found!)}
 	{:catch}
 		<div role="alert" class="flex items-center gap-2 p-4 text-sm">
-			<p class="min-w-0 flex-1 text-destructive">This view couldn't be loaded.</p>
+			<p class="min-w-0 flex-1 text-destructive">
+				This view couldn't be loaded.
+				{#if unsaved}
+					A note couldn't be saved. Copy or save it in Notes, then reload.
+				{/if}
+			</p>
 			<Button size="sm" variant="outline" onclick={() => void reload()}>Reload</Button>
 		</div>
 	{/await}

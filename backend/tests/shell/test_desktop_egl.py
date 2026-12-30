@@ -2,6 +2,7 @@ import os
 import socket
 import struct
 import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -140,7 +141,8 @@ def serve_compositor(path: Path, version: int) -> threading.Thread:
     def serve() -> None:
         connection, _ = server.accept()
         with connection, server:
-            connection.recv(4096)
+            # The registry and sync requests, 12 bytes each, may arrive apart.
+            connection.recv(24, socket.MSG_WAITALL)
             name = DMABUF.encode() + b"\0"
             offer = struct.pack("=II", 7, len(name)) + name + bytes(-len(name) % 4)
             offer = message(2, 0, offer + struct.pack("=I", version))
@@ -148,6 +150,8 @@ def serve_compositor(path: Path, version: int) -> threading.Thread:
             if connection.recv(4096):
                 device = struct.pack("=I", 8) + AMD.to_bytes(8, "little")
                 connection.sendall(message(5, 2, device))
+                while connection.recv(4096):
+                    pass
 
     thread = threading.Thread(target=serve, daemon=True)
     thread.start()
@@ -166,3 +170,28 @@ def test_the_compositor_names_its_gpu_only_from_dmabuf_version_4(
 
 def test_no_compositor_means_no_answer(tmp_path: Path):
     assert compositor_device(tmp_path / "nothing") is None
+
+
+def test_a_slow_compositor_delays_the_window_by_one_deadline(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr("verstehen.desktop.compositor_gpu.TIMEOUT_SECONDS", 0.2)
+    path = tmp_path / "w"
+    server = socket.socket(socket.AF_UNIX)
+    server.bind(str(path))
+    server.listen()
+
+    def trickle() -> None:
+        connection, _ = server.accept()
+        with connection, server:
+            try:
+                for _ in range(20):
+                    connection.sendall(message(9, 9, b""))
+                    time.sleep(0.05)
+            except OSError:
+                return
+
+    threading.Thread(target=trickle, daemon=True).start()
+    started = time.monotonic()
+    assert compositor_device(path) is None
+    assert time.monotonic() - started < 0.6

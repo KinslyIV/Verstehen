@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { memoized } from '../markdown/lru';
 import { parseMarkdown } from '../markdown/pipeline';
 import { StreamBuffer } from '../markdown/stream-buffer.svelte';
-import { registerCacheCleanup, scheduleCleanup } from './idle-cleanup';
+import { holdCleanup, registerCacheCleanup, scheduleCleanup } from './idle-cleanup';
 
 beforeEach(() => {
 	vi.useFakeTimers();
@@ -77,6 +77,25 @@ test('a_reply_still_streaming_postpones_cleanup', () => {
 	expect(cleanup).not.toHaveBeenCalled();
 	vi.advanceTimersByTime(1);
 	expect(cleanup).toHaveBeenCalledOnce();
+});
+
+test('a_reply_without_text_yet_holds_cleanup_for_up_to_a_minute', () => {
+	const cleanup = vi.fn();
+	registerCacheCleanup(cleanup);
+	scheduleCleanup();
+	const release = holdCleanup();
+	vi.advanceTimersByTime(30_000);
+	release();
+	vi.advanceTimersByTime(4_999);
+	expect(cleanup).not.toHaveBeenCalled();
+	vi.advanceTimersByTime(1);
+	expect(cleanup).toHaveBeenCalledOnce();
+
+	scheduleCleanup();
+	const second = holdCleanup();
+	vi.advanceTimersByTime(60_000);
+	expect(cleanup).toHaveBeenCalledTimes(2);
+	second();
 });
 
 test('cleanup_runs_within_a_minute_under_constant_input', () => {

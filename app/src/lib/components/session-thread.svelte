@@ -99,7 +99,7 @@
 	import SetupDialog from './setup-dialog.svelte';
 	import Reasoning from './reasoning.svelte';
 	import RenameSession from './rename-session.svelte';
-	import { scheduleCleanup } from '#lib/layout/idle-cleanup.js';
+	import { holdCleanup, scheduleCleanup } from '#lib/layout/idle-cleanup.js';
 	/** `problem` is the id of a teacher message that posed a problem: the thread opens scrolled to it. */
 	let { id, problem }: { id: string; problem?: string } = $props();
 	const savedReferences = (details: unknown) =>
@@ -303,6 +303,11 @@
 	$effect(() => {
 		void shownFrom;
 		if (!controller.busy && !fill.filling) scheduleCleanup();
+	});
+
+	/** A cleanup asked for earlier must not land in a reply, also before its first text. */
+	$effect(() => {
+		if (controller.busy || controller.side.answering) return holdCleanup();
 	});
 
 	/** Once every row has content, rows are measured in idle time so the scrollbar knows real heights. */

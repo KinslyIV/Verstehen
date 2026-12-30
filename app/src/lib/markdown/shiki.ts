@@ -1,4 +1,8 @@
-import { createBundledHighlighter, createSingletonShorthands } from 'shiki/core';
+import {
+	createBundledHighlighter,
+	createSingletonShorthands,
+	guessEmbeddedLanguages
+} from 'shiki/core';
 import { createJavaScriptRegexEngine } from 'shiki/engine/javascript';
 import { bundledLanguages } from 'shiki/langs';
 import { bundledThemes } from 'shiki/themes';
@@ -9,7 +13,8 @@ const { codeToTokens } = createSingletonShorthands(
 		langs: bundledLanguages,
 		themes: bundledThemes,
 		engine: () => createJavaScriptRegexEngine({ forgiving: true })
-	})
+	}),
+	{ guessEmbeddedLanguages }
 );
 
 /** Colors for both themes; a language Shiki does not bundle stays plain text. */

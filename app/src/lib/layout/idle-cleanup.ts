@@ -10,6 +10,7 @@ let timer: ReturnType<typeof setTimeout> | undefined;
 let pendingSince: number | undefined;
 let lastActivity: number;
 let evictionPending = false;
+let holds = 0;
 
 type ExposedGc = (options: typeof LAST_RESORT) => void;
 
@@ -35,8 +36,18 @@ export function noteActivity(): void {
 	lastActivity = performance.now();
 }
 
+/** Counts as activity until released: a turn whose reply has not started streaming yet. */
+export function holdCleanup(): () => void {
+	holds++;
+	return () => {
+		holds--;
+		noteActivity();
+	};
+}
+
 /** The collection blocks the page, so it waits for a pause in the activity. */
 function cleanUp(): void {
+	if (holds > 0) noteActivity();
 	const due = Math.min(lastActivity + QUIET_MS, pendingSince! + MAX_WAIT_MS);
 	const wait = due - performance.now();
 	if (wait > 0) {
