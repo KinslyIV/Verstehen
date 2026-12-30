@@ -42,6 +42,7 @@ from PySide6.QtWidgets import QApplication, QFileDialog, QLabel, QWidget
 
 from verstehen.config import TOKEN_COOKIE, resolve_data_dir
 from verstehen.desktop.demo_runner import DesktopDemoRunner, register_demo_scheme
+from verstehen.desktop.egl import use_mesa_egl_when_safe
 from verstehen.desktop.folder_picker import (
     DesktopFilePicker,
     DesktopFolderPicker,
@@ -530,6 +531,7 @@ def run_desktop() -> int:
     os.environ["PYDANTIC_AI_NO_BANNER"] = "1"
     log_window_to_file()
     configure_heap_limits()
+    use_mesa_egl_when_safe()
     expose_page_gc()
     register_demo_scheme()
     app = QApplication(sys.argv)
