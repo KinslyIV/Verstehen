@@ -228,6 +228,14 @@ cards in a preview dialog and displays source selection only when restart needs 
   and their content renders 6 entries per painted frame. The row count never changes, so the
   scroller's prepend and append logic stays out of it, and an off-screen row keeps its
   placeholder size while its content renders, so the scroll position does not move.
+- **Older messages** (experiment): `session-thread.svelte` shows the entries from `shownStart`
+  (`lib/session/transcript-window.ts`) on: the newest `OPEN_ROWS`, back to the start of that
+  exchange (a typed message, an answered question or a practice action), and further for a pending
+  question, active or linked problem, or undecided proposal. The start only moves earlier, so
+  appending never removes a row and nothing mounts or unmounts on scroll. **Load previous
+  messages** adds `LOAD_ROWS` rows, draws them at their real size (`drawRows`) and corrects the
+  scroll position so what is on screen stays put. A minimap tick or plan step older than the start
+  loads back to it first. The request, plan, summaries, coverage and minimap keep the whole history.
 - **Settings → Tools on the desktop:** the Demo browser section is hidden when `/api/health` says
   `desktop: true`, because the desktop checks demos in its own engine ([jobs](jobs.md)).
 - **Settings → Models:** the slot pickers, then a refresh button with a status line (updated, which

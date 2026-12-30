@@ -1023,3 +1023,220 @@ test('a_saved_tutor_quote_shows_as_a_card_on_the_message_and_the_answer', async 
 	expect(text.some((value) => value?.includes('A quoted answer note'))).toBe(true);
 	expect(text.every((value) => value?.includes('Tutor quote'))).toBe(true);
 });
+
+type Entries = api.SessionDetail['entries'];
+
+/** Learner message and reply pairs, numbered from 1. */
+function exchanges(count: number): Entries {
+	return Array.from({ length: count }, (_, i): Entries => [
+		{ kind: 'user', entry_id: `u${i + 1}`, text: `Question number ${i + 1}.` },
+		{
+			kind: 'assistant',
+			entry_id: `a${i + 1}`,
+			stop_reason: 'stop',
+			parts: [{ type: 'text', text: `Reply number ${i + 1}.` }]
+		}
+	]).flat();
+}
+
+/** A lesson 600 px tall, so long transcripts scroll. */
+async function renderScrolling(entries: Entries, problem?: string) {
+	vi.mocked(api.getSession).mockResolvedValue(teachSession(entries));
+	const screen = await render(SessionThread, { id: 'one', problem });
+	screen.container.style.cssText = 'display:flex;flex-direction:column;height:600px';
+	return screen;
+}
+
+async function paintedFrames(count: number) {
+	for (let i = 0; i < count; i++) await new Promise(requestAnimationFrame);
+}
+
+const loadPrevious = (screen: Awaited<ReturnType<typeof renderScrolling>>) =>
+	screen.getByRole('button', { name: 'Load previous messages' });
+
+test('a_long_lesson_opens_with_the_newest_exchanges_behind_a_load_button', async () => {
+	const screen = await renderScrolling(exchanges(60));
+	await expect.element(screen.getByText('Reply number 60.')).toBeInTheDocument();
+	await expect.element(screen.getByText('Question number 41.')).toBeInTheDocument();
+	await expect.element(screen.getByText('Reply number 40.')).not.toBeInTheDocument();
+	await expect.element(loadPrevious(screen)).toBeInTheDocument();
+});
+
+test('a_lesson_of_forty_rows_shows_everything_without_a_load_button', async () => {
+	const screen = await renderScrolling(exchanges(20));
+	await expect.element(screen.getByText('Question number 1.')).toBeInTheDocument();
+	await expect.element(loadPrevious(screen)).not.toBeInTheDocument();
+});
+
+test('loading_previous_messages_keeps_what_is_on_screen_in_place', async () => {
+	const screen = await renderScrolling(exchanges(60));
+	await expect.element(screen.getByText('Question number 41.')).toBeInTheDocument();
+	const viewport = screen.getByLabelText('Conversation').element();
+	await paintedFrames(10);
+	viewport.scrollTop = 0;
+	await paintedFrames(4);
+	const first = screen.getByText('Question number 41.').element();
+	const top = first.getBoundingClientRect().top;
+
+	await loadPrevious(screen).click();
+	await expect.element(screen.getByText('Previous messages loaded')).toBeInTheDocument();
+	await expect.element(screen.getByText('Question number 21.')).toBeInTheDocument();
+	await expect.element(screen.getByText('Reply number 20.')).not.toBeInTheDocument();
+	await paintedFrames(4);
+	expect(Math.abs(first.getBoundingClientRect().top - top)).toBeLessThan(1);
+});
+
+test('loading_the_oldest_messages_removes_the_button_and_keeps_the_keyboard_in_the_lesson', async () => {
+	const screen = await renderScrolling(exchanges(30));
+	await expect.element(loadPrevious(screen)).toBeInTheDocument();
+	loadPrevious(screen).element().focus();
+	await userEvent.keyboard('{Enter}');
+	await expect.element(screen.getByText('Question number 1.')).toBeInTheDocument();
+	await expect.element(loadPrevious(screen)).not.toBeInTheDocument();
+	await expect.element(screen.getByLabelText('Conversation')).toHaveFocus();
+});
+
+test('a_minimap_tick_for_an_unloaded_message_loads_it_and_scrolls_there', async () => {
+	const screen = await renderScrolling(exchanges(60));
+	await expect.element(screen.getByText('Question number 41.')).toBeInTheDocument();
+	await expect.element(screen.getByText('Question number 5.')).not.toBeInTheDocument();
+	await screen.getByRole('button', { name: 'You: Question number 5.' }).click({ force: true });
+	await expect
+		.element(screen.getByText('Question number 5.', { exact: true }).first())
+		.toBeInTheDocument();
+	const viewport = screen.getByLabelText('Conversation').element();
+	await expect
+		.poll(
+			() => {
+				const target = viewport.querySelector('[data-message-id="u5"]')!.getBoundingClientRect();
+				return Math.abs(target.top - viewport.getBoundingClientRect().top);
+			},
+			{ timeout: 5000 }
+		)
+		.toBeLessThan(40);
+});
+
+test('a_plan_step_in_an_unloaded_message_loads_it_and_scrolls_there', async () => {
+	vi.mocked(api.getSession).mockResolvedValue(teachSession(exchanges(60)));
+	let jump: ((step: { entryId: string }) => void) | undefined;
+	const screen = await render(SessionThreadHost, { id: 'one', onjump: (found) => (jump = found) });
+	screen.container.style.cssText = 'display:flex;flex-direction:column;height:600px';
+	await expect.element(screen.getByText('Question number 41.')).toBeInTheDocument();
+	await paintedFrames(10);
+	jump!({ entryId: 'a5' });
+	await expect.element(screen.getByText('Reply number 5.')).toBeInTheDocument();
+	await expect.element(screen.getByText('Reply number 5.')).toBeInViewport();
+});
+
+test('a_linked_problem_older_than_the_cut_is_loaded_and_scrolled_to', async () => {
+	const posed: Entries = [
+		{ kind: 'user', entry_id: 'ask', text: 'Give me a problem.' },
+		{
+			kind: 'assistant',
+			entry_id: 'posed',
+			stop_reason: 'stop',
+			parts: [
+				{
+					type: 'tool_call',
+					tool_call_id: 'p',
+					tool_name: 'problem',
+					arguments: { statement: 'Find the old slope.' }
+				}
+			]
+		},
+		{
+			kind: 'tool_result',
+			entry_id: 'posed-result',
+			tool_call_id: 'p',
+			tool_name: 'problem',
+			text: 'Posed',
+			is_error: false
+		},
+		{
+			kind: 'marker',
+			entry_id: 'dropped',
+			marker_type: 'problem-dismissed',
+			content: '',
+			display: true
+		}
+	];
+	const screen = await renderScrolling([...posed, ...exchanges(40)], 'posed');
+	await expect.element(screen.getByTestId('problem-card')).toBeInViewport();
+});
+
+test('an_undecided_proposal_older_than_the_cut_stays_shown', async () => {
+	const proposed: Entries = [
+		{ kind: 'user', entry_id: 'ask', text: 'Change a setting.' },
+		{
+			kind: 'assistant',
+			entry_id: 'proposal',
+			stop_reason: 'stop',
+			parts: [
+				{
+					type: 'tool_call',
+					tool_call_id: 'p',
+					tool_name: 'propose_settings_change',
+					arguments: {}
+				}
+			]
+		},
+		{
+			kind: 'tool_result',
+			entry_id: 'proposal-result',
+			tool_call_id: 'p',
+			tool_name: 'propose_settings_change',
+			text: 'Proposed',
+			is_error: false,
+			details: {}
+		}
+	];
+	const screen = await renderScrolling([...proposed, ...exchanges(40)]);
+	await expect.element(screen.getByTestId('settings-proposal-card')).toBeInTheDocument();
+});
+
+test('a_pending_question_older_than_the_cut_is_shown_with_its_message', async () => {
+	const later: Entries = Array.from({ length: 50 }, (_, i) => ({
+		kind: 'user',
+		entry_id: `later${i}`,
+		text: `Later note ${i}.`
+	}));
+	const screen = await renderScrolling([
+		{ kind: 'user', entry_id: 'start', text: 'Quiz me.' },
+		tutorReply(),
+		questionBatch('q1'),
+		...later
+	]);
+	await expect.element(screen.getByTestId('question-dock')).toBeInTheDocument();
+	await expect.element(screen.getByText('Quiz me.')).toBeInTheDocument();
+});
+
+test('a_streamed_reply_after_the_cut_appends_without_removing_rows', async () => {
+	let emit: ((event: api.TurnEvent) => void) | undefined;
+	const entries = exchanges(60);
+	vi.mocked(api.getSession).mockResolvedValue({
+		...teachSession(entries),
+		turn_in_flight: true
+	});
+	vi.mocked(api.streamTurn).mockImplementation((_id, receive, _signal, opened) => {
+		emit = receive;
+		opened?.();
+		return new Promise<boolean>(() => {});
+	});
+	const screen = await render(SessionThread, { id: 'one' });
+	await expect.poll(() => emit).toBeDefined();
+	await expect.element(screen.getByText('Question number 41.')).toBeInTheDocument();
+	for (let i = 0; i < 45; i++) {
+		emit!({
+			type: 'message_end',
+			message: {
+				kind: 'assistant',
+				entry_id: `live${i}`,
+				stop_reason: 'stop',
+				parts: [{ type: 'text', text: `Streamed part ${i}.` }]
+			}
+		});
+	}
+	await expect.element(screen.getByText('Streamed part 44.')).toBeInTheDocument();
+	await expect.element(screen.getByText('Question number 41.')).toBeInTheDocument();
+	await expect.element(screen.getByText('Reply number 40.')).not.toBeInTheDocument();
+});

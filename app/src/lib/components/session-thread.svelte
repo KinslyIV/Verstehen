@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { onMount, tick, untrack } from 'svelte';
-	import { ArrowRight, LoaderCircle } from '@lucide/svelte';
+	import { ArrowRight, ChevronUp, LoaderCircle } from '@lucide/svelte';
 	import * as Scroller from '#lib/components/ui/message-scroller/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import AssistantMessage from '#lib/markdown/assistant-message.svelte';
@@ -11,6 +11,12 @@
 	import OpenOnLaptop from '#lib/code/open-on-laptop.svelte';
 	import { isTerminalFocused } from '#lib/code/focus.js';
 	import DeferredRow from '#lib/session/deferred-row.svelte';
+	import {
+		LOAD_ROWS,
+		actionIndexes,
+		shownStart,
+		windowStart
+	} from '#lib/session/transcript-window.js';
 	import {
 		OPENING_FAILURE,
 		awaitsOpening,
@@ -152,9 +158,29 @@
 	const jobsByCall = $derived(new Map(controller.jobs.jobs.map((job) => [job.tool_call_id, job])));
 	const FIRST_ROWS = 12;
 	const BATCH_ROWS = 6;
+	const ROW = '[data-slot=message-scroller-item]';
 	let revealed = $state(FIRST_ROWS);
+	let loadedId = $state<string>();
+	/** Last derived start, kept so that deciding or appending never takes shown rows away. */
+	let keptId: string | undefined;
+	let loadingPrevious = $state(false);
+	let loadedNotice = $state('');
+	const actionEntryIds = $derived(
+		new Set([
+			problem,
+			controller.activeProblem?.entryId,
+			...controller.questionCalls.map((call) => call.messageId)
+		])
+	);
+	/** Older entries are left out until asked for; the index of the first one shown. */
+	const shownFrom = $derived.by(() => {
+		const actions = actionIndexes(controller.entries, actionEntryIds, outcomes);
+		const start = shownStart(controller.entries, cards, actions, [loadedId, keptId]);
+		keptId = controller.entries[start]?.entry_id;
+		return start;
+	});
 	/** Effects follow this: every streamed update replaces `entries`, mostly at the same length. */
-	const rowCount = $derived(controller.entries.length);
+	const rowCount = $derived(controller.entries.length - shownFrom);
 	const deferredRows = $derived(Math.max(0, rowCount - revealed));
 	let viewport = $state<HTMLDivElement | null>(null);
 	let lesson = $state<HTMLElement | null>(null);
@@ -357,10 +383,42 @@
 		focusedProblem = problem;
 	});
 
-	/** Renders every row, then scrolls a teaching step into view and flashes it. */
+	/** Shows the transcript from entry `start` on, without moving what is on screen. */
+	async function showFrom(start: number) {
+		const entryId = controller.entries[start]?.entry_id;
+		const anchor = viewport?.querySelector<HTMLElement>(ROW);
+		if (!entryId || !viewport || !anchor) return;
+		const top = anchor.getBoundingClientRect().top;
+		revealed = Infinity;
+		loadingPrevious = true;
+		loadedNotice = '';
+		loadedId = entryId;
+		await tick();
+		const rows = [...viewport.querySelectorAll<HTMLElement>(ROW)];
+		const drawing = Scroller.drawRows(rows.slice(0, rows.indexOf(anchor)));
+		viewport.scrollTop += anchor.getBoundingClientRect().top - top;
+		await drawing.done;
+		loadingPrevious = false;
+		loadedNotice = 'Previous messages loaded';
+	}
+
+	async function loadPrevious() {
+		await showFrom(windowStart(controller.entries, cards, shownFrom, LOAD_ROWS));
+		if (shownFrom === 0) viewport?.focus({ preventScroll: true });
+	}
+
+	/** Loads older messages until entry `id` is shown. */
+	async function showEntry(id: string) {
+		const index = controller.entries.findIndex((entry) => entry.entry_id === id);
+		if (index >= 0 && index < shownFrom)
+			await showFrom(windowStart(controller.entries, cards, index + 1, 1));
+	}
+
+	/** Renders every shown row, then scrolls a teaching step into view and flashes it. */
 	async function jumpToStep(step: TeachingStep) {
 		revealed = Infinity;
 		await tick();
+		await showEntry(step.entryId);
 		const target = viewport && teachingStepElement(viewport, step);
 		if (!target) return;
 		target.scrollIntoView({ block: 'start' });
@@ -499,13 +557,25 @@
 					aria-label="Conversation"
 				>
 					<Scroller.Content
+						aria-live={loadingPrevious ? 'off' : undefined}
 						class="mx-auto w-full max-w-(--verstehen-transcript-max) gap-6 px-6 pt-6 pb-[calc(var(--dock-reserve)+1.5rem)] max-md:px-4"
 					>
-						{#each controller.entries as entry, index (entry.entry_id)}
+						{#if shownFrom > 0}<Button
+								variant="ghost"
+								size="sm"
+								data-testid="load-previous"
+								class="self-center text-muted-foreground"
+								onclick={() => void loadPrevious()}
+							>
+								<ChevronUp aria-hidden="true" />
+								Load previous messages
+							</Button>{/if}
+						{#each controller.entries.slice(shownFrom) as entry, offset (entry.entry_id)}
+							{@const index = shownFrom + offset}
 							{@const card = cards.get(entry.entry_id!)}
 							{@const block = planSnapshot(entry)}
 							{@const graphContext = graphContextOf(entry)}
-							<DeferredRow deferred={index < deferredRows} eager={index >= rowCount - FIRST_ROWS}>
+							<DeferredRow deferred={offset < deferredRows} eager={offset >= rowCount - FIRST_ROWS}>
 								{#if dividers.cutBefore && entry.entry_id === dividers.cutBefore.entryId}<Scroller.Item>
 										<div
 											role="separator"
@@ -750,7 +820,7 @@
 							</p>{/if}
 					</Scroller.Content>
 				</Scroller.Viewport>
-				<TurnMinimap {ticks} />
+				<TurnMinimap {ticks} reveal={showEntry} />
 				<Scroller.Button
 					aria-label="Scroll to bottom"
 					variant="outline"
@@ -763,6 +833,7 @@
 				/>
 			</Scroller.Root>
 		</Scroller.Provider>
+		<p aria-live="polite" class="sr-only">{loadedNotice}</p>
 		{#snippet responseItems(
 			entryId: string,
 			items: ResponseItem[],
