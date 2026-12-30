@@ -21,7 +21,7 @@ of the investigation. A rejected experiment keeps its branch; only its results f
 | `exp/session-window` | Does keeping only nearby messages in the page cut a long lesson's memory while scrolling stays smooth? | done, not shipped: 120 MB less with a long lesson open, but late frames in a fast scroll go from 0.4% to 31%, because a screen of rows takes ~50 ms to build. [Results](results/laptop/2026-12-29-session-window/README.md) |
 | `exp/desktop-retention` | Does the page retain memory it should free? | baseline heap snapshots |
 
-| `exp/load-previous` | Does opening a long lesson with its newest messages and a **Load previous messages** button save memory without rougher scrolling? | being built, then measured on the laptop |
+| `exp/load-previous` | Does opening a long lesson with its newest messages and a **Load previous messages** button save memory without rougher scrolling? | yes, proposed for `dev` from `exp/load-previous`: with 150 exchanges, fully loaded in 1.6-1.9 s instead of 9.4-9.7 s, ~140 MB less open and ~220 MB less after a reply. A far jump costs ~0.2 s. [Results](results/laptop/2026-12-30-load-previous/README.md) |
 
 ## Conclusions (29 December 2026)
 
@@ -29,7 +29,7 @@ Measured on the laptop with #199 and #200 included. Rounds that disagreed are in
 
 | Option | Decision | Why |
 |---|---|---|
-| Server in its own process | The user chose it; being built as `feat/split-desktop` | Clearer structure, the window survives a server crash, faster startup (0.5 s in the cleaner of two late rounds, 1.2 s in the earlier three). Memory and smoothness are about equal. Costs ~950 lines plus tests and a second process to manage |
+| Server in its own process | The user chose it; PR #202 (`feat/split-desktop`) | Clearer structure, the window survives a server crash, faster startup (0.5 s in the cleaner of two late rounds, 1.2 s in the earlier three). Memory and smoothness are about equal. Costs ~950 lines plus tests and a second process to manage |
 | CEF Python instead of Qt | No | No clear gain over the split on Qt, and it needs X11 and a working sandbox first. [Three-way](results/laptop/2026-12-29-three-way-2/README.md) |
 | Skip the NVIDIA EGL libraries | No | Closed + 60 s only 22-34 MB lower in 3 of 3 pairs; the bar was 50. [Repeat](results/laptop/2026-12-29-mesa-merged/README.md) |
 | Mount only the rows near the view | No | Rougher fast scrolling; replaced by `exp/load-previous` |
