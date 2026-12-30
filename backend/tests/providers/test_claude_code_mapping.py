@@ -297,6 +297,23 @@ def test_foreign_thinking_is_replayed_as_text_and_a_retry_as_an_error(
     assert "Bad path." in contents[-1][0]["content"][0]["text"]
 
 
+def test_a_file_the_model_cannot_read_becomes_a_note(sdk: Sdk, model: ClaudeCodeModel):
+    audio = BinaryContent(b"sound", media_type="audio/wav")
+    markdown = BinaryContent(b"# notes", media_type="text/markdown")
+    history: list[ModelMessage] = [
+        ModelRequest.user_text_prompt("Hi"),
+        ModelResponse(parts=[ToolCallPart("listen", {}, "toolu_1")]),
+        ModelRequest(parts=[ToolReturnPart("listen", [audio, markdown], "toolu_1")]),
+    ]
+    run(model, history)
+
+    (result,) = sdk.frames[-1]["message"]["content"][:1]
+    assert result["type"] == "tool_result"
+    assert [block["type"] for block in result["content"]] == ["text", "text"]
+    assert "audio" in result["content"][0]["text"]
+    assert "markdown" in result["content"][1]["text"]
+
+
 class Draft(BaseModel):
     title: str
 
