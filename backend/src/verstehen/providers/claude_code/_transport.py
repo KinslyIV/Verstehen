@@ -33,6 +33,7 @@ from claude_agent_sdk import (
 from pydantic import JsonValue, TypeAdapter
 from pydantic_ai.exceptions import (
     ContentFilterError,
+    ModelAPIError,
     ModelRateLimitError,
     ModelTimeoutError,
     UnexpectedModelBehavior,
@@ -386,10 +387,10 @@ class SDKStream:
                 return await incoming.get()
         except TimeoutError as exc:
             if request_read is not None and request_read <= self.transport.idle_timeout:
-                raise ModelTimeoutError(
-                    self.model, "Claude SDK exceeded the request read timeout."
-                ) from exc
-            raise
+                reason = "Claude SDK exceeded the request read timeout."
+            else:
+                reason = f"Claude Code sent nothing for {timeout:g} seconds."
+            raise self._stream_error() or ModelTimeoutError(self.model, reason) from exc
 
     def _quota_error(
         self, *, body: object | None = None
@@ -413,6 +414,21 @@ class SDKStream:
             )
         return None
 
+    def _stream_error(self) -> ModelAPIError | None:
+        """The provider's own words, when its error event cut the reply short."""
+        if self.native_error is None or self.complete:
+            return None
+        error = self.native_error.get("error")
+        error = error if isinstance(error, dict) else {}
+        kind = str(error.get("type") or "unknown_error")
+        return ModelAPIError(
+            self.model,
+            f"Claude reported an error: {error.get('message') or kind}",
+            body=self.native_error,
+            provider_error_type=kind,
+            in_stream=self.started,
+        )
+
     def _raise_refusal(self) -> None:
         if self.refused:
             raise ContentFilterError(_format_refusal_message(self.refusal_details))
@@ -422,6 +438,8 @@ class SDKStream:
             quota = self._quota_error(body=error.data)
             if isinstance(quota, ClaudeCodeQuotaError):
                 raise quota from error
+        if failure := self._stream_error():
+            raise failure from error
         raise error
 
     async def _run(self) -> None:
@@ -438,6 +456,8 @@ class SDKStream:
                 if isinstance(message, Exception):
                     if isinstance(message, ProcessError):
                         self._raise_refusal()
+                    if failure := self._stream_error():
+                        raise failure from message
                     raise message
                 await self._message(message)
         finally:
@@ -459,7 +479,7 @@ class SDKStream:
             )
         self._raise_refusal()
         if not self.complete or self.result is None:
-            raise UnexpectedModelBehavior(
+            raise self._stream_error() or UnexpectedModelBehavior(
                 "SDK did not complete one native model response."
             )
 
@@ -520,10 +540,21 @@ class SDKStream:
         else:
             await self._queue.put(event)
 
+    async def _run_within_deadline(self) -> None:
+        total = self.transport.total_timeout
+        deadline = asyncio.timeout(total)
+        try:
+            async with deadline:
+                await self._run()
+        except TimeoutError as exc:
+            if not deadline.expired():
+                raise
+            reason = f"Claude Code did not finish within {total:g} seconds."
+            raise self._stream_error() or ModelTimeoutError(self.model, reason) from exc
+
     async def _produce(self) -> None:
         try:
-            async with asyncio.timeout(self.transport.total_timeout):
-                await self._run()
+            await self._run_within_deadline()
             # SDK cleanup finishes before a tool proposal can reach Pydantic AI.
             for event in self.pending:
                 if event.get("type") == "message_delta":

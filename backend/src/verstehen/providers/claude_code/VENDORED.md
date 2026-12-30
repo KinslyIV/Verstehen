@@ -40,6 +40,9 @@ Local patches to upstream files:
     a fake HTTP exchange. A lesson no longer loads the `anthropic` SDK (about 45 MB and 1 s).
 12. `_request.py`: only replayed `tool_use` blocks are renamed. Verstehen writes no
     `tool_reference`, `tool_addition`, or `tool_removal` blocks and never forces one named tool.
+13. `_transport.py`: when an `error` event cuts a reply short, the failure shows the provider's
+    message, not "SDK did not complete one native model response". The idle and total deadlines
+    raise `ModelTimeoutError` with a message instead of an empty `TimeoutError`.
 
 `_messages.py`, `_response.py`, and `_schema.py` are app-owned: history to the wire format,
 stream events to a `ModelResponse`, and tool schemas. They cover what Verstehen sends. A file by

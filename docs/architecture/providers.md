@@ -98,8 +98,10 @@ manual refresh), `components/settings-accounts.svelte`, `components/codex-accoun
   to `Claude Opus` / `Claude Sonnet` / `Claude Haiku` / `Claude Fable`). The system prompt is only our instructions, and our code always passes the
   full lockdown options (including `permission_mode="default"` so a user's `defaultMode` cannot break sessions). Context limits come only from the CLI's runtime report. Version
   detection accepts four-part and `claude`-prefixed versions. A refusal ends the stream with its
-  `stop_details` category and explanation, ahead of any later result or process error. The Claude
-  Code login is personal use only; Verstehen is never distributed with it.
+  `stop_details` category and explanation, ahead of any later result or process error. An `error`
+  event that cuts a reply short fails it with the provider's message, and a passed idle or total
+  deadline says which. The Claude Code login is personal use only; Verstehen is never distributed
+  with it.
 - **ChatGPT** uses Pydantic AI's `openai-chatgpt` provider: browser OAuth on the loopback port
   1455, one pending sign-in at a time, five-minute expiry. Models come from the account's
   `/v1/models`. The adapter accepts visible `models` entries and the public API's `data` list,

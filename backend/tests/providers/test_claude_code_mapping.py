@@ -7,11 +7,12 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from claude_agent_sdk import ResultMessage, StreamEvent
+from claude_agent_sdk import ProcessError, ResultError, ResultMessage, StreamEvent
 from pydantic import BaseModel
 from pydantic_ai import Agent, BinaryContent, Tool
 from pydantic_ai.exceptions import (
-    UnexpectedModelBehavior,
+    ModelAPIError,
+    ModelTimeoutError,
     UserError,
 )
 from pydantic_ai.messages import (
@@ -541,9 +542,103 @@ def test_an_error_event_fails_the_request_and_is_reported(
     sdk: Sdk, model: ClaudeCodeModel
 ):
     sdk.error = {"type": "error", "error": {"type": "api_error", "message": "No."}}
-    with pytest.raises(UnexpectedModelBehavior) as caught:
+    with pytest.raises(ModelAPIError) as caught:
         run(model, hello())
+    assert str(caught.value) == "Claude reported an error: No."
     assert json.dumps(sdk.error) in caught.value.__notes__[-1]
+
+
+OVERLOADED: dict[str, Any] = {
+    "type": "error",
+    "error": {"type": "overloaded_error", "message": "Overloaded"},
+    "request_id": "req_private",
+}
+STARTED: dict[str, Any] = {
+    "type": "message_start",
+    "message": {"id": "msg_1", "model": "claude-haiku-4-5", "content": []},
+}
+
+
+def script(
+    monkeypatch: pytest.MonkeyPatch,
+    events: list[dict[str, Any]],
+    ending: ResultMessage | Exception | None,
+) -> None:
+    """Stream `events`, then end with `ending`; without one the CLI goes silent."""
+
+    async def query(prompt: Any, options: Any):
+        async for _ in prompt:
+            pass
+        for event in events:
+            yield StreamEvent(uuid="event", session_id="private", event=event)
+        if isinstance(ending, Exception):
+            raise ending
+        if ending is None:
+            await asyncio.sleep(60)
+        else:
+            yield ending
+
+    monkeypatch.setattr(_transport, "_query", query)
+
+
+@pytest.mark.parametrize("before", [[], [STARTED]], ids=["before_start", "mid_message"])
+@pytest.mark.parametrize(
+    "ending",
+    [
+        "result",
+        "failed_result",
+        ResultError("Claude Code returned an error result: success", data={}),
+        ProcessError("Command failed", exit_code=1),
+        None,
+    ],
+    ids=["result", "failed_result", "result_error", "process_error", "silence"],
+)
+def test_an_error_event_that_cuts_the_reply_short_shows_the_providers_message(
+    sdk: Sdk,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    before: list[dict[str, Any]],
+    ending: str | Exception | None,
+):
+    if isinstance(ending, str):
+        result = sdk.result(turns=1)
+        result.is_error = ending == "failed_result"
+        script(monkeypatch, [*before, OVERLOADED], result)
+    else:
+        script(monkeypatch, [*before, OVERLOADED], ending)
+    options = lockdown_options(tmp_path / "claude", str(tmp_path), "low")
+    model = ClaudeCodeModel("haiku", sdk_options=options, idle_timeout=0.2)
+    with pytest.raises(ModelAPIError) as caught:
+        run(model, hello())
+    assert str(caught.value) == "Claude reported an error: Overloaded"
+
+
+@pytest.mark.parametrize("before", [[], [STARTED]], ids=["before_start", "mid_message"])
+@pytest.mark.parametrize(
+    ("idle", "total", "message"),
+    [
+        (0.2, 60, "Claude Code sent nothing for 0.2 seconds."),
+        (60, 0.2, "Claude Code did not finish within 0.2 seconds."),
+    ],
+    ids=["idle", "total"],
+)
+def test_a_timeout_says_which_deadline_passed(
+    sdk: Sdk,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    before: list[dict[str, Any]],
+    idle: float,
+    total: float,
+    message: str,
+):
+    script(monkeypatch, before, None)
+    options = lockdown_options(tmp_path / "claude", str(tmp_path), "low")
+    model = ClaudeCodeModel(
+        "haiku", sdk_options=options, idle_timeout=idle, total_timeout=total
+    )
+    with pytest.raises(ModelTimeoutError) as caught:
+        run(model, hello())
+    assert str(caught.value) == message
 
 
 def test_a_failure_before_the_first_event_is_raised_on_entering_the_stream(
