@@ -13,6 +13,7 @@ test('code_is_colored_for_both_themes_where_webassembly_is_refused', async () =>
 				read(span.style)
 			)
 		).size;
-	await expect.poll(() => colors((style) => style.color)).toBeGreaterThan(1);
+	/** The first highlight loads Shiki and the grammar, which a busy run takes seconds over. */
+	await expect.poll(() => colors((style) => style.color), { timeout: 10_000 }).toBeGreaterThan(1);
 	expect(colors((style) => style.getPropertyValue('--shiki-dark'))).toBeGreaterThan(1);
 });
