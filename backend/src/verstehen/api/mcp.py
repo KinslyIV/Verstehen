@@ -28,7 +28,8 @@ class LazyMcpApp:
         if app is None:
             async with self._lock:
                 if self._app is None:
-                    built = self._factory()
+                    # The first build imports for about a second; keep the loop serving.
+                    built = await asyncio.to_thread(self._factory)
                     ready = asyncio.Event()
                     stop = asyncio.Event()
                     error: list[BaseException] = []
