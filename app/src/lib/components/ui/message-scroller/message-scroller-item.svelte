@@ -18,6 +18,7 @@
 	data-slot="message-scroller-item"
 	data-entry-id={row?.().entryId}
 	data-waiting={row?.().deferred ? '' : undefined}
+	aria-live={row?.().quiet ? 'off' : undefined}
 	{scrollAnchor}
 	class={cn(
 		'min-w-0 shrink-0 [contain-intrinsic-size:auto_10rem]',

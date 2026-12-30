@@ -8,9 +8,16 @@
 		entryId,
 		deferred,
 		eager = false,
+		quiet = false,
 		children
-	}: { entryId?: string; deferred: boolean; eager?: boolean; children: Snippet } = $props();
-	setRowState(() => ({ entryId, deferred, eager }));
+	}: {
+		entryId?: string;
+		deferred: boolean;
+		eager?: boolean;
+		quiet?: boolean;
+		children: Snippet;
+	} = $props();
+	setRowState(() => ({ entryId, deferred, eager, quiet }));
 </script>
 
 {@render children()}

@@ -86,7 +86,7 @@
 	import { responseProse, type ResponseItem } from '#lib/teaching/response-prose.js';
 	import { questionNeedsReveal, revealArrival } from '#lib/questions/question-input.js';
 	import type { PendingQuestion } from '#lib/questions/pending.js';
-	import type { Reference, UserImage } from '#lib/api/client.js';
+	import type { Entry, Reference, UserImage } from '#lib/api/client.js';
 	import Revertible from '#lib/session/revertible.svelte';
 	import RevertDialog from '#lib/session/revert-dialog.svelte';
 	import Composer from './composer.svelte';
@@ -154,8 +154,59 @@
 	const dividers = $derived(compactionDividers(controller.entries));
 	const outcomes = $derived(proposalOutcomes(controller.entries));
 	const jobsByCall = $derived(new Map(controller.jobs.jobs.map((job) => [job.tool_call_id, job])));
+	type Assistant = Extract<Entry, { kind: 'assistant' }>;
+	const thinkingOf = (entry: Assistant) =>
+		entry.parts
+			.filter((part) => part.type === 'thinking')
+			.map((part) => part.thinking)
+			.filter((text) => text.trim().length > 0)
+			.join('\n\n');
+	const proseOf = (entry: Assistant) =>
+		responseProse(
+			entry,
+			results.get(entry.entry_id!),
+			entry.entry_id === controller.streamingEntryId
+		);
+	const malformedOf = (entry: Assistant) =>
+		controller.busy
+			? []
+			: controller.questionCalls.filter(
+					(call) => call.messageId === entry.entry_id && !call.question
+				);
+	const segmentOf = (entry: Assistant) =>
+		controller.record?.side_segments.entry_points[entry.entry_id!];
+
+	/** Which row a marker draws, if any. */
+	function markerRow(entry: Extract<Entry, { kind: 'marker' }>) {
+		if (graphContextOf(entry)) return 'graph';
+		if (entry.marker_type === 'subagent-steer' || entry.marker_type === 'subagent-abort')
+			return failureShownAtDispatch(entry, jobsByCall, dispatches) ? undefined : 'job';
+		if (!entry.display) return;
+		if (entry.marker_type === 'practice-thinking') return 'thinking';
+		if (entry.marker_type === 'practice-next') return 'next';
+		if (entry.marker_type === 'practice-wrap-up') return 'wrap-up';
+		if (entry.marker_type === 'problem-dismissed') return 'dismissed';
+		if (entry.marker_type === 'probe-handoff')
+			return controller.isPractice || controller.isChat ? undefined : 'handoff';
+		if (planSnapshot(entry)) return 'plan';
+	}
+
+	/** Whether the transcript draws a row for `entry`, dividers aside. */
+	function hasRow(entry: Entry): boolean {
+		if (entry.kind === 'user') return true;
+		if (entry.kind === 'assistant')
+			return !!(
+				thinkingOf(entry) ||
+				proseOf(entry).length ||
+				malformedOf(entry).length ||
+				segmentOf(entry)
+			);
+		if (entry.kind === 'marker' && markerRow(entry)) return true;
+		return cards.has(entry.entry_id!);
+	}
+
 	let loadedId = $state<string>();
-	/** Last derived start, kept so that deciding or appending never takes shown rows away. */
+	/** Last shown start, kept so that deciding or appending never takes shown rows away. */
 	let keptId: string | undefined;
 	let loadedNotice = $state('');
 	const actionEntryIds = $derived(
@@ -168,9 +219,10 @@
 	/** Older entries are left out until asked for; the index of the first one shown. */
 	const shownFrom = $derived.by(() => {
 		const actions = actionIndexes(controller.entries, actionEntryIds, outcomes);
-		const start = shownStart(controller.entries, cards, actions, [loadedId, keptId]);
-		keptId = controller.entries[start]?.entry_id;
-		return start;
+		return shownStart(controller.entries, hasRow, actions, [loadedId, keptId]);
+	});
+	$effect.pre(() => {
+		keptId = controller.entries[shownFrom]?.entry_id;
 	});
 	/** Effects follow this: every streamed update replaces `entries`, mostly at the same length. */
 	const rowCount = $derived(controller.entries.length - shownFrom);
@@ -194,7 +246,6 @@
 	let reserve = $state(0);
 	let reservedFor: string | undefined;
 	let folderNotice = $state<string | null>(null);
-	let focusedProblem = $state<string>();
 	const dockOwner = $derived(pending?.key ?? controller.activeProblem?.toolCallId);
 	const manuallyCollapsed = $derived(dockOwner !== undefined && collapsedFor === dockOwner);
 	const dockExpanded = $derived(expanded && !manuallyCollapsed);
@@ -368,11 +419,6 @@
 		}
 	}
 
-	$effect(() => {
-		if (controller.isCode) return;
-		focusedProblem = problem;
-	});
-
 	const problemEntry = $derived(
 		controller.entries.find((entry) => problem && entry.entry_id === problem)?.entry_id
 	);
@@ -397,7 +443,7 @@
 	function loadPrevious() {
 		loadedNotice = '';
 		releaseFollow();
-		const start = windowStart(controller.entries, cards, shownFrom, LOAD_ROWS);
+		const start = windowStart(controller.entries, hasRow, shownFrom, LOAD_ROWS);
 		fill.addAbove(shownFrom, () => show(start));
 		if (shownFrom === 0) viewport?.focus({ preventScroll: true });
 		requestAnimationFrame(() => (loadedNotice = 'Previous messages loaded'));
@@ -408,7 +454,7 @@
 		const index = controller.entries.findIndex((entry) => entry.entry_id === id);
 		if (index < 0 || (index >= shownFrom && !fill.isWaiting(index))) return false;
 		releaseFollow();
-		if (index < shownFrom) show(windowStart(controller.entries, cards, index + 1, 1));
+		if (index < shownFrom) show(windowStart(controller.entries, hasRow, index + 1, 1));
 		fill.around(index, above);
 		return true;
 	}
@@ -556,7 +602,6 @@
 					aria-label="Conversation"
 				>
 					<Scroller.Content
-						aria-live={fill.filling ? 'off' : undefined}
 						class="mx-auto w-full max-w-(--verstehen-transcript-max) gap-6 px-6 pt-6 pb-[calc(var(--dock-reserve)+1.5rem)] max-md:px-4"
 					>
 						{#if shownFrom > 0}<Button
@@ -572,11 +617,11 @@
 						{#each controller.entries.slice(shownFrom) as entry, offset (entry.entry_id)}
 							{@const index = shownFrom + offset}
 							{@const card = cards.get(entry.entry_id!)}
-							{@const block = planSnapshot(entry)}
-							{@const graphContext = graphContextOf(entry)}
+							{@const marker = entry.kind === 'marker' ? markerRow(entry) : undefined}
 							<DeferredRow
 								entryId={entry.entry_id}
 								deferred={fill.isWaiting(index)}
+								quiet={fill.isOlder(index)}
 								eager={offset >= rowCount - FIRST_ROWS}
 							>
 								{#if dividers.cutBefore && entry.entry_id === dividers.cutBefore.entryId}<Scroller.Item>
@@ -613,20 +658,11 @@
 										/>
 									</Scroller.Item>
 								{:else if entry.kind === 'assistant'}
-									{@const thinking = entry.parts
-										.filter((part) => part.type === 'thinking')
-										.map((part) => part.thinking)
-										.filter((text) => text.trim().length > 0)
-										.join('\n\n')}
+									{@const thinking = thinkingOf(entry)}
 									{@const streaming = entry.entry_id === controller.streamingEntryId}
-									{@const prose = responseProse(entry, results.get(entry.entry_id!), streaming)}
-									{@const malformed = controller.busy
-										? []
-										: controller.questionCalls.filter(
-												(call) => call.messageId === entry.entry_id && !call.question
-											)}
-									{@const segmentId =
-										controller.record?.side_segments.entry_points[entry.entry_id!]}
+									{@const prose = proseOf(entry)}
+									{@const malformed = malformedOf(entry)}
+									{@const segmentId = segmentOf(entry)}
 									{@const copyText = copyableAssistantText(prose)}
 									{@const time = formatMessageTime(entry.created_at)}
 									{#if thinking || prose.length || malformed.length}
@@ -638,7 +674,7 @@
 											</Scroller.Item>{/if}
 										<Scroller.Item
 											class="group/row"
-											messageId={tickIds.has(entry.entry_id!) || focusedProblem === entry.entry_id
+											messageId={tickIds.has(entry.entry_id!) || problem === entry.entry_id
 												? entry.entry_id
 												: undefined}
 										>
@@ -703,9 +739,11 @@
 											</div>
 										</Scroller.Item>
 									{/if}
-								{:else if entry.kind === 'marker' && graphContext}
-									<Scroller.Item><GraphContextCard selection={graphContext} /></Scroller.Item>
-								{:else if entry.kind === 'marker' && entry.marker_type === 'practice-thinking' && entry.display}
+								{:else if marker === 'graph'}
+									<Scroller.Item>
+										<GraphContextCard selection={graphContextOf(entry)!} />
+									</Scroller.Item>
+								{:else if entry.kind === 'marker' && marker === 'thinking'}
 									{@const text = asObject(entry.details)?.text}
 									<Scroller.Item>
 										<Revertible action="this work" onrevert={() => (revertId = entry.entry_id)}>
@@ -717,7 +755,7 @@
 											/>
 										</Revertible>
 									</Scroller.Item>
-								{:else if entry.kind === 'marker' && entry.marker_type === 'practice-next' && entry.display}
+								{:else if marker === 'next'}
 									<Scroller.Item>
 										<Revertible action="Next problem" onrevert={() => (revertId = entry.entry_id)}>
 											<p
@@ -728,7 +766,7 @@
 											</p>
 										</Revertible>
 									</Scroller.Item>
-								{:else if entry.kind === 'marker' && entry.marker_type === 'practice-wrap-up' && entry.display}
+								{:else if marker === 'wrap-up'}
 									<Scroller.Item>
 										<Revertible action="Wrap up" onrevert={() => (revertId = entry.entry_id)}>
 											<p
@@ -739,7 +777,7 @@
 											</p>
 										</Revertible>
 									</Scroller.Item>
-								{:else if entry.kind === 'marker' && entry.marker_type === 'problem-dismissed' && entry.display}
+								{:else if marker === 'dismissed'}
 									<Scroller.Item>
 										<Revertible
 											action="discarding this problem"
@@ -753,9 +791,9 @@
 											</p>
 										</Revertible>
 									</Scroller.Item>
-								{:else if entry.kind === 'marker' && entry.marker_type === 'probe-handoff' && entry.display && !controller.isPractice && !controller.isChat}
+								{:else if marker === 'handoff'}
 									<Scroller.Item><PhaseDivider phase="plan" /></Scroller.Item>
-								{:else if block && entry.kind === 'marker' && entry.display}
+								{:else if marker === 'plan'}
 									<Scroller.Item>
 										<button
 											type="button"
@@ -764,10 +802,10 @@
 											class="block w-full rounded-lg p-1 focus-visible:outline-ring"
 											onclick={() => panel?.open()}
 										>
-											<PlanDiagram plan={block} />
+											<PlanDiagram plan={planSnapshot(entry)!} />
 										</button>
 									</Scroller.Item>
-								{:else if entry.kind === 'marker' && (entry.marker_type === 'subagent-steer' || entry.marker_type === 'subagent-abort') && !failureShownAtDispatch(entry, jobsByCall, dispatches)}
+								{:else if entry.kind === 'marker' && marker === 'job'}
 									<Scroller.Item>
 										<MarkerCard
 											{entry}
@@ -861,7 +899,7 @@
 						now={controller.jobs.now}
 					/>
 				{:else if item.kind === 'problem'}
-					<ProblemCard statement={item.statement} {entryId} focused={focusedProblem === entryId} />
+					<ProblemCard statement={item.statement} {entryId} focused={problem === entryId} />
 				{:else if item.kind === 'conclude'}
 					<ConcludeCard
 						args={item.args}

@@ -1391,6 +1391,9 @@ test('a_reply_streamed_during_a_fill_arrives_filled_and_nothing_is_emptied', asy
 	await expect.poll(waiting).toBe(0);
 	press(screen);
 	expect(waiting()).toBeGreaterThan(0);
+	/** Only the older rows are kept from a screen reader, never the log. */
+	expect(screen.getByRole('log').element().getAttribute('aria-live')).toBeNull();
+	expect(rowOf('u21').getAttribute('aria-live')).toBe('off');
 	emit!({
 		type: 'message_end',
 		message: {
@@ -1402,6 +1405,61 @@ test('a_reply_streamed_during_a_fill_arrives_filled_and_nothing_is_emptied', asy
 	});
 	await expect.element(screen.getByText('A streamed reply.')).toBeInTheDocument();
 	expect(rowOf('live').hasAttribute('data-waiting')).toBe(false);
+	expect(rowOf('live').getAttribute('aria-live')).toBeNull();
 	expect(rowOf('a60').textContent).toContain('Reply number 60.');
 	await expect.poll(waiting).toBe(0);
+});
+
+/** Exchanges where the tutor reads a file before replying: two drawn rows, four entries. */
+function exchangesWithToolWork(count: number): Entries {
+	return exchanges(count).flatMap((entry): Entries => {
+		if (entry.kind !== 'assistant') return [entry];
+		const call = `call-${entry.entry_id}`;
+		return [
+			{
+				kind: 'assistant',
+				entry_id: `tool-${entry.entry_id}`,
+				stop_reason: 'stop',
+				parts: [{ type: 'tool_call', tool_call_id: call, tool_name: 'read', arguments: '{}' }]
+			},
+			{
+				kind: 'tool_result',
+				entry_id: `result-${entry.entry_id}`,
+				tool_call_id: call,
+				tool_name: 'read',
+				text: 'file contents',
+				is_error: false
+			},
+			entry
+		];
+	});
+}
+
+test('tool_only_replies_do_not_count_towards_the_newest_rows', async () => {
+	const screen = await renderScrolling(exchangesWithToolWork(15));
+	await expect.element(screen.getByText('Question number 1.')).toBeInTheDocument();
+	await expect.element(loadPrevious(screen)).not.toBeInTheDocument();
+});
+
+test('loading_previous_messages_adds_forty_drawn_rows_past_tool_only_replies', async () => {
+	const screen = await renderScrolling(exchangesWithToolWork(60));
+	await expect.element(screen.getByText('Question number 41.')).toBeInTheDocument();
+	await expect.element(screen.getByText('Reply number 40.')).not.toBeInTheDocument();
+	press(screen);
+	await expect.element(screen.getByText('Question number 21.')).toBeInTheDocument();
+	await expect.element(screen.getByText('Reply number 20.')).not.toBeInTheDocument();
+});
+
+test('a_message_sent_after_reverting_the_first_one_arrives_filled', async () => {
+	const screen = await renderScrolling(exchanges(60));
+	await expect.element(loadPrevious(screen)).toBeInTheDocument();
+	const reload = async (entries: Entries) => {
+		vi.mocked(api.getSession).mockResolvedValue({ ...teachSession(entries), rewinds: 1 });
+		window.dispatchEvent(new CustomEvent('verstehen:sessions-changed', { detail: 'one' }));
+	};
+	await reload([]);
+	await expect.element(screen.getByText('Reply number 60.')).not.toBeInTheDocument();
+	await reload([{ kind: 'user', entry_id: 'again', text: 'Start over.' }]);
+	await expect.element(screen.getByText('Start over.')).toBeInTheDocument();
+	expect(rowOf('again').getAttribute('aria-live')).toBeNull();
 });

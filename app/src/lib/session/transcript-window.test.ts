@@ -17,7 +17,12 @@ const result = (id: string, tool: string): Entry => ({
 	text: '',
 	is_error: false
 });
-const none = new Set<string>();
+/** Draws what was said, and the tool results that are answered question cards. */
+const drawing =
+	(...cards: string[]) =>
+	(entry: Entry) =>
+		entry.kind !== 'tool_result' || cards.includes(entry.entry_id!);
+const none = drawing();
 
 test('the_cut_goes_back_to_the_learner_message_that_started_the_exchange', () => {
 	const entries = [user('u1'), reply('a1'), user('u2'), reply('a2'), reply('a3'), reply('a4')];
@@ -32,7 +37,7 @@ test('an_answered_question_starts_an_exchange_and_other_tool_results_are_not_row
 		reply('a2'),
 		result('search', 'search_graph')
 	];
-	expect(windowStart(entries, new Set(['answer']), entries.length, 1)).toBe(2);
+	expect(windowStart(entries, drawing('answer'), entries.length, 1)).toBe(2);
 });
 
 test('nothing_is_cut_when_only_hidden_entries_would_be_left_out', () => {

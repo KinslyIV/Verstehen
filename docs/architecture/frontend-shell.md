@@ -229,12 +229,15 @@ cards in a preview dialog and displays source selection only when restart needs 
   those nearest the view first, `FILL_BUDGET_MS` worth (at least one) per painted frame, pausing
   while the learner scrolls. Scrolling never mounts or empties a row. Each fill holds the row being
   read in place, with native scroll anchoring off so it is corrected only once. Idle drawing
-  (`measureRows`) and the memory cleanup run after filling.
+  (`measureRows`) and the memory cleanup run after filling. Rows older than those first 12 are
+  `aria-live="off"`, so a screen reader hears new replies and not the history filling in.
 - **Older messages** (experiment): `session-thread.svelte` shows the entries from `shownStart`
   (`lib/session/transcript-window.ts`) on: the newest `OPEN_ROWS`, back to the start of that
   exchange (a typed message, an answered question or a practice action), and further for a pending
   question, active or linked problem, or undecided proposal. The start only moves earlier, so
-  appending never removes a row and nothing mounts or unmounts on scroll. **Load previous
+  appending never removes a row and nothing mounts or unmounts on scroll. Both counts are of
+  drawn rows (`hasRow`, built from what the template branches on), so a tool-only reply is not one.
+  **Load previous
   messages** adds `LOAD_ROWS` rows as placeholders, fills and draws (`drawRows`) about a screenful
   nearest the view, and leaves the rest to the filling above. A minimap tick or plan step older
   than the start loads back to it first; one into a placeholder fills a screenful at the target and

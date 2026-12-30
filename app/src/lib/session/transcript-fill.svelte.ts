@@ -26,22 +26,37 @@ export class TranscriptFill {
 	private correctedTop: number | undefined;
 	private held: { row: HTMLElement; top: number } | undefined;
 
-	/** Entries from here on mount with their content: the newest at opening and all appended since. */
+	/** Entries from here on mount with their content: the newest at opening and all appended since.
+	 * A transcript reverted to nothing opens again. */
 	private readonly bornFrom = $derived.by(() => {
 		const count = this.source.entries().length;
-		if (count === 0) return 0;
+		if (count === 0) {
+			this.openedFrom = undefined;
+			return 0;
+		}
 		this.openedFrom = Math.min(this.openedFrom ?? Math.max(0, count - FIRST_ROWS), count);
 		return this.openedFrom;
 	});
 
 	/** Whether any shown row is still a placeholder. */
-	readonly filling: boolean = $derived.by(() => this.waiting().length > 0);
+	readonly filling: boolean = $derived.by(() => {
+		const from = this.source.from();
+		return this.source
+			.entries()
+			.slice(from, this.bornFrom)
+			.some((_, offset) => this.isWaiting(from + offset));
+	});
 
 	constructor(private readonly source: Source) {}
 
+	/** Whether entry `index` is older than those that mounted with their content. */
+	isOlder(index: number): boolean {
+		return index < this.bornFrom;
+	}
+
 	isWaiting(index: number): boolean {
 		const id = this.source.entries()[index]?.entry_id;
-		return index < this.bornFrom && !!id && !this.filled[id];
+		return this.isOlder(index) && !!id && !this.filled[id];
 	}
 
 	/** Tells the filling that the view moved; its own corrections and reply following don't count. */
@@ -51,12 +66,10 @@ export class TranscriptFill {
 		if (viewport.scrollTop !== this.correctedTop) this.scrolledAt = performance.now();
 	}
 
-	/** Applies `change` to the rows without moving what is being read. Native scroll anchoring is
-	 * off meanwhile, so the correction is never applied twice. */
-	private keepingView(change: () => void): void {
+	/** Applies `change` to the rows without moving `anchor`. Native scroll anchoring is off
+	 * meanwhile, so the correction is never applied twice. */
+	private keepingView(anchor: HTMLElement | undefined, change: () => void): void {
 		const viewport = this.source.viewport();
-		const inView = viewport ? rowsInView(viewport) : [];
-		const anchor = inView.find((row) => !row.hasAttribute('data-waiting')) ?? inView[0];
 		if (!viewport || !anchor) return change();
 		const now = anchor.getBoundingClientRect().top;
 		/** Scroll positions are whole pixels: aiming at the same spot stops rounding adding up. */
@@ -64,13 +77,16 @@ export class TranscriptFill {
 			this.held?.row === anchor && Math.abs(this.held.top - now) < 1 ? this.held.top : now;
 		this.held = { row: anchor, top };
 		viewport.style.overflowAnchor = 'none';
-		change();
-		const moved = anchor.getBoundingClientRect().top - top;
-		if (Math.abs(moved) >= 0.5) {
-			viewport.scrollTop += moved;
-			this.correctedTop = viewport.scrollTop;
+		try {
+			change();
+			const moved = anchor.getBoundingClientRect().top - top;
+			if (Math.abs(moved) >= 0.5) {
+				viewport.scrollTop += moved;
+				this.correctedTop = viewport.scrollTop;
+			}
+		} finally {
+			viewport.style.overflowAnchor = '';
 		}
-		viewport.style.overflowAnchor = '';
 	}
 
 	/** Fills the screenful a jump to entry `index` will show, with `above` pixels before it. */
@@ -93,8 +109,9 @@ export class TranscriptFill {
 	addAbove(end: number, show: () => void): void {
 		const viewport = this.source.viewport();
 		if (!viewport) return;
-		this.keepingView(() => {
-			const seen = this.indexesInView(viewport);
+		const inView = rowsInView(viewport);
+		const seen = this.indexesOf(inView);
+		this.keepingView(readingRow(inView), () => {
 			show();
 			for (const index of seen) this.fillNow(index);
 			let height = 0;
@@ -127,12 +144,14 @@ export class TranscriptFill {
 		const viewport = this.source.viewport();
 		if (!viewport) return;
 		const started = performance.now();
-		const seen = this.indexesInView(viewport);
+		const inView = rowsInView(viewport);
+		const anchor = readingRow(inView);
+		const seen = this.indexesOf(inView);
 		const first = seen[0] ?? this.source.entries().length;
 		const last = seen.at(-1) ?? first;
 		const distance = (index: number) => Math.max(first - index, index - last, 0);
 		for (const index of this.waiting().sort((a, b) => distance(a) - distance(b))) {
-			this.keepingView(() => this.fill(index));
+			this.keepingView(anchor, () => this.fill(index));
 			if (performance.now() - started >= FILL_BUDGET_MS) return;
 		}
 	}
@@ -159,13 +178,18 @@ export class TranscriptFill {
 		return rows.reduce((height, row) => height + row.offsetHeight, 0);
 	}
 
-	/** Indexes of the entries reaching into view, oldest first. */
-	private indexesInView(viewport: HTMLElement): number[] {
-		const ids = rowsInView(viewport).map((row) => row.dataset.entryId);
+	/** Indexes of the entries these rows belong to, oldest first. */
+	private indexesOf(rows: HTMLElement[]): number[] {
+		const ids = rows.map((row) => row.dataset.entryId);
 		return this.source
 			.entries()
 			.flatMap((entry, index) => (entry.entry_id && ids.includes(entry.entry_id) ? [index] : []));
 	}
+}
+
+/** The row to hold still: the first in view with content, else the first in view. */
+function readingRow(inView: HTMLElement[]): HTMLElement | undefined {
+	return inView.find((row) => !row.hasAttribute('data-waiting')) ?? inView[0];
 }
 
 /** The rows reaching into the viewport, top to bottom. */
