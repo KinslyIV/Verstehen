@@ -17,6 +17,13 @@ See [storage](architecture/store.md#learnharness-import-and-export).
 
 ## Where we are
 
+- Claude Code lessons no longer load the `anthropic` SDK
+  ([providers](architecture/providers.md)): `ClaudeCodeModel` is a plain Pydantic AI `Model`.
+- A lesson that was left is freed (a bare `abort()` kept its DOM), memory is collected after a side
+  answer and a panel change, and code blocks are colored in the desktop app.
+  Measurements are on the branch `t3/compare-cefpython-qtwebengine`, `experiments/desktop/`. On
+  the laptop at 4K, with graphics memory counted, a lesson with a side chat uses about 1180 MB
+  instead of 1300, and with a PDF open 1198 instead of 1528.
 - **[Local external agents](plans/external-agents.md)** are built: desktop Settings and the CLI
   manage local integrations for Claude Code, Codex, pi and Oh My Pi (with automatic updates,
   conflict reporting, and repair), generic MCP clients connect via `verstehen mcp`, the desktop
@@ -394,9 +401,8 @@ See [storage](architecture/store.md#learnharness-import-and-export).
 - **Files manual refresh:** the toolbar’s **Refresh files** updates roots, expanded folders, and
   the active document from disk while keeping tabs and reading positions.
 - **All implementation decisions up to PR #92 were reviewed and kept** on 2026-12-07.
-- **Idle cache cleanup:** hidden windows release global Markdown caches after five quiet seconds,
-  before desktop GC; navigation and finished turns retain settled caches for fast session switching
-  and reading.
+- **Idle cache cleanup:** every cleanup releases the Markdown trees after five quiet seconds,
+  before desktop GC; hidden windows also release the highlight, parse and Mermaid caches.
 - **PDF viewer memory:** attached PDFs load by URL with safe byte ranges and
   bounded backend streaming. Pages render within a two-page buffer (unloaded beyond three) at at
   most 2× pixel density; unloading releases canvases and PDF.js page caches, and closing destroys
@@ -410,7 +416,8 @@ See [storage](architecture/store.md#learnharness-import-and-export).
 - **Desktop/backend memory & turn latency:** the desktop HTTP cache is capped at 8 MiB, unused
   browser services are disabled, and demo checks keep isolated profiles without HTTP caches. Linux
   desktop and Chromium children use bounded glibc heap defaults (`MALLOC_ARENA_MAX=4`, applied via
-  `mallopt` before `QApplication` as well as in the environment); backend Python/SQLite/MuPDF/native cleanup
+  `mallopt` before `QApplication` as well as in the environment, with `MALLOC_TRIM_THRESHOLD_` and
+  `MALLOC_MMAP_THRESHOLD_`); backend Python/SQLite/MuPDF/native cleanup
   runs every five minutes and right after `pdf`/`visual` jobs finish. The `mcp-servers` core plugin
   keeps stdio MCP server connections and discovered tool schemas warm across turns with a 15-minute
   idle timeout (reaping idle subprocesses and restarting on command/arg/env changes or plugin

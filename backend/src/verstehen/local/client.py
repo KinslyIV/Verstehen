@@ -144,6 +144,7 @@ def heap_defaults(environment: MutableMapping[str, str]) -> dict[str, str]:
         for tunable, variable, default in (
             ("glibc.malloc.arena_max", "MALLOC_ARENA_MAX", "4"),
             ("glibc.malloc.trim_threshold", "MALLOC_TRIM_THRESHOLD_", "131072"),
+            ("glibc.malloc.mmap_threshold", "MALLOC_MMAP_THRESHOLD_", "16384"),
         )
         if tunable not in named
     }

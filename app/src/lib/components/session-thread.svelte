@@ -1,3 +1,7 @@
+<script lang="ts" module>
+	const loadCodePage = () => import('#lib/code/code-page.svelte');
+</script>
+
 <script lang="ts">
 	import { flushSync, onMount, tick, untrack } from 'svelte';
 	import { ArrowRight, ChevronUp, LoaderCircle } from '@lucide/svelte';
@@ -7,8 +11,8 @@
 	import LearnerMessage from '#lib/markdown/learner-message.svelte';
 	import { SessionController } from '#lib/session/controller.svelte.js';
 	import { clientMode } from '#lib/api/connection.js';
-	import CodePage from '#lib/code/code-page.svelte';
 	import OpenOnLaptop from '#lib/code/open-on-laptop.svelte';
+	import LazyView from '#lib/layout/lazy-view.svelte';
 	import { isTerminalFocused } from '#lib/code/focus.js';
 	import DeferredRow from '#lib/session/deferred-row.svelte';
 	import { FIRST_ROWS, TranscriptFill } from '#lib/session/transcript-fill.svelte.js';
@@ -95,7 +99,7 @@
 	import SetupDialog from './setup-dialog.svelte';
 	import Reasoning from './reasoning.svelte';
 	import RenameSession from './rename-session.svelte';
-	import { scheduleCleanup } from '#lib/layout/idle-cleanup.js';
+	import { holdCleanup, scheduleCleanup } from '#lib/layout/idle-cleanup.js';
 	/** `problem` is the id of a teacher message that posed a problem: the thread opens scrolled to it. */
 	let { id, problem }: { id: string; problem?: string } = $props();
 	const savedReferences = (details: unknown) =>
@@ -299,6 +303,11 @@
 	$effect(() => {
 		void shownFrom;
 		if (!controller.busy && !fill.filling) scheduleCleanup();
+	});
+
+	/** A cleanup asked for earlier must not land in a reply, also before its first text. */
+	$effect(() => {
+		if (controller.busy || controller.side.answering) return holdCleanup();
 	});
 
 	/** Once every row has content, rows are measured in idle time so the scrollbar knows real heights. */
@@ -554,7 +563,11 @@
 {#if controller.isCode && clientMode() === 'remote'}
 	<OpenOnLaptop />
 {:else if controller.isCode}
-	<CodePage {controller} />
+	<LazyView load={loadCodePage}>
+		{#snippet children(CodePage)}
+			<CodePage {controller} />
+		{/snippet}
+	</LazyView>
 {:else}
 	<section
 		bind:this={lesson}

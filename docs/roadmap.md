@@ -158,6 +158,13 @@ are known gaps until a milestone ports them or a decision records the difference
 Open problems found along the way. Each is fixed or decided before the milestone that touches it
 merges.
 
+- **One closed note editor stays in memory (2026-12-30).** Milkdown keeps the last editor it
+  made, about 700 DOM nodes. It does not add up: a second and third pass keep the same number.
+
+- **Flaky pinned-session test (2026-12-30).**
+  `pinning_keeps_the_original_row_and_allows_renaming_from_the_shortcut` ran out of time once in an
+  `AREA=shell` run on Pixal at load 5.4 (16 s, then the **Rename** click got 137 ms). It passed
+  alone. Not investigated.
 - **Code prompt verification (2026-12-30).** On a busy Pixal the empty verification home
   made Ubuntu zsh initialize completions before showing the prompt. The Code flow missed
   its five-second assertion. The temporary verification shell skips global completion
@@ -167,7 +174,6 @@ merges.
   hit `test_turns.py`'s 3 s turn deadline once during a 4-worker `SLOW=1` pytest run on Pixal,
   and passed in isolation (all 9 tests in `test_codex_turns.py` pass). Same pre-existing
   pattern noted under Rewind verification below; timeout unchanged.
-
 - **Flaky fallback-cancel test (2026-12-30).**
   `test_a_question_stays_answerable_when_the_fallback_cancel_fails[--cancel-error]` timed out once
   in a scoped run on Pixal at load 9.5. It passed alone and in the next run. Not investigated.

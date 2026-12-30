@@ -19,7 +19,7 @@ Backend, `backend/src/verstehen/providers/`:
 | `catalog_store.py` | `AccountCatalog` and `ModelCatalogStore`: each account's last-known safe model list in `<data dir>/model-catalog.json` |
 | `service.py` | `ProviderService`: settings, the saved catalog read, the account refresh, the default Main pick |
 | `usage.py` | `UsageModel`: wraps every request, saves a `usage` row per call through `UsageStore` |
-| `claude_code/` | `ClaudeCodeAccountAdapter` and binary discovery (`binary.py`), plus the vendored `ClaudeCodeModel` (`model.py`, `_transport.py`, `_request.py`; see `VENDORED.md`) |
+| `claude_code/` | `ClaudeCodeAccountAdapter` and binary discovery (`binary.py`), plus `ClaudeCodeModel`, a plain Pydantic AI `Model` that never loads the `anthropic` SDK (`model.py`; `_messages.py`, `_response.py`, `_schema.py` for its history, reply and tool schemas) over the vendored transport (`_transport.py`, `_request.py`; see `VENDORED.md`) |
 | `chatgpt/` | `ChatGPTAccountAdapter` (with each account's model list cached for the process's lifetime), the lazily loaded provider/model wrappers (`client.py`: `AccountProvider`, `AccountModel`, `catalog_model`), the browser sign-in (`ChatGPTSignInService`), the credential source |
 | `antigravity/` | `AntigravityAccountAdapter` (account states, the catalog grouped from `agy`'s model list), `binary.py` (`agy` on `PATH` or `~/.local/bin`), `client.py` (`AgyProcess`: one `agy acp` process over ACP stdio, the only place that imports the `acp` package), `model.py` (`AntigravityModel`, requests without tools), `render.py` (history as a labelled transcript) |
 | `codex/` | `CodexAccountAdapter` & `CodexSignInService` (private `<data dir>/codex/` `CODEX_HOME`, single `codex` account, device-code sign-in, all three slots), `binary.py` (`codex` discovery and version states), `catalog.py` (patched `verstehen-models.json` with unpatched context limits), `client.py` (one multiplexed `codex app-server` process, generation-tracked restarts), `model.py` (`CodexModel`, stateful held-call model in Pydantic AI's normal loop), `conversations.py` (explicit session-owned thread pool), `render.py` (structured Responses items & fingerprints), `errors.py` |
@@ -98,8 +98,10 @@ manual refresh), `components/settings-accounts.svelte`, `components/codex-accoun
   to `Claude Opus` / `Claude Sonnet` / `Claude Haiku` / `Claude Fable`). The system prompt is only our instructions, and our code always passes the
   full lockdown options (including `permission_mode="default"` so a user's `defaultMode` cannot break sessions). Context limits come only from the CLI's runtime report. Version
   detection accepts four-part and `claude`-prefixed versions. A refusal ends the stream with its
-  `stop_details` category and explanation, ahead of any later result or process error. The Claude
-  Code login is personal use only; Verstehen is never distributed with it.
+  `stop_details` category and explanation, ahead of any later result or process error. An `error`
+  event that cuts a reply short fails it with the provider's message, and a passed idle or total
+  deadline says which. The Claude Code login is personal use only; Verstehen is never distributed
+  with it.
 - **ChatGPT** uses Pydantic AI's `openai-chatgpt` provider: browser OAuth on the loopback port
   1455, one pending sign-in at a time, five-minute expiry. Models come from the account's
   `/v1/models`. The adapter accepts visible `models` entries and the public API's `data` list,

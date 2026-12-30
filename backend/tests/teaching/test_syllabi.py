@@ -4,7 +4,9 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from unittest.mock import AsyncMock
 
+import httpx2
 import pytest
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 from pydantic_ai.exceptions import ToolFailed
@@ -102,6 +104,15 @@ async def _seed_folder_app(tmp_path: Path):
 
 def _headers() -> dict[str, str]:
     return {"host": "localhost", "x-verstehen-token": "test-token"}
+
+
+def _client(app: FastAPI) -> httpx2.AsyncClient:
+    """Requests on the app's own event loop, which its database connection belongs to."""
+    return httpx2.AsyncClient(
+        transport=httpx2.ASGITransport(app=app),
+        base_url="http://localhost",
+        headers=_headers(),
+    )
 
 
 def test_dag_validation_rejects_duplicates_unknown_deps_self_dep_cycles_and_bad_dates():
@@ -205,24 +216,15 @@ def test_crud_api_derived_concepts_and_folder_session_cleanup(tmp_path: Path):
                     folder_id="f_dwh"
                 )
 
-            client = TestClient(app)
+            client = _client(app)
             assert (
-                client.get(
-                    "/api/folders/missing/syllabus", headers=_headers()
-                ).status_code
-                == 404
-            )
-            assert (
-                client.get("/api/folders/f_dwh/syllabus", headers=_headers()).json()
-                is None
-            )
-            assert client.get("/api/syllabi", headers=_headers()).json() == {
-                "folder_ids": []
-            }
+                await client.get("/api/folders/missing/syllabus")
+            ).status_code == 404
+            assert (await client.get("/api/folders/f_dwh/syllabus")).json() is None
+            assert (await client.get("/api/syllabi")).json() == {"folder_ids": []}
 
-            bad = client.put(
+            bad = await client.put(
                 "/api/folders/f_dwh/syllabus",
-                headers=_headers(),
                 json={
                     "title": "Bad DAG",
                     "blocks": [
@@ -233,9 +235,8 @@ def test_crud_api_derived_concepts_and_folder_session_cleanup(tmp_path: Path):
             )
             assert bad.status_code == 400
 
-            saved = client.put(
+            saved = await client.put(
                 "/api/folders/f_dwh/syllabus",
-                headers=_headers(),
                 json={
                     "title": "DWH Study Map",
                     "exam_date": "2026-07-15",
@@ -243,13 +244,12 @@ def test_crud_api_derived_concepts_and_folder_session_cleanup(tmp_path: Path):
                 },
             )
             assert saved.status_code == 200
-            assert client.get("/api/syllabi", headers=_headers()).json() == {
+            assert (await client.get("/api/syllabi")).json() == {
                 "folder_ids": ["f_dwh"]
             }
 
-            patched = client.patch(
+            patched = await client.patch(
                 "/api/folders/f_dwh/syllabus/blocks/b1",
-                headers=_headers(),
                 json={
                     "status": "in_progress",
                     "link_session_id": s_linked.id,
@@ -269,8 +269,8 @@ def test_crud_api_derived_concepts_and_folder_session_cleanup(tmp_path: Path):
             # Deleting a session prunes its ID from syllabus blocks in the same transaction.
             deleted = await app.state.session_service.delete(s_linked.id)
             assert deleted is None
-            after_session_delete = client.get(
-                "/api/folders/f_dwh/syllabus", headers=_headers()
+            after_session_delete = (
+                await client.get("/api/folders/f_dwh/syllabus")
             ).json()
             assert after_session_delete["blocks"][0]["session_ids"] == []
             assert after_session_delete["blocks"][0]["derived_concept_ids"] == []
@@ -281,9 +281,7 @@ def test_crud_api_derived_concepts_and_folder_session_cleanup(tmp_path: Path):
                     f for f in ledger.organization.folders if f.id != "f_dwh"
                 ]
             assert await SyllabiStore(app.state.database).get("f_dwh") is None
-            assert client.get("/api/syllabi", headers=_headers()).json() == {
-                "folder_ids": []
-            }
+            assert (await client.get("/api/syllabi")).json() == {"folder_ids": []}
 
     asyncio.run(scenario())
 
@@ -551,10 +549,8 @@ def test_coverage_check_with_function_model_and_staleness(tmp_path: Path):
                 return_value=fake_resolved
             )
 
-            client = TestClient(app)
-            resp = client.post(
-                "/api/folders/f_dwh/syllabus/coverage", headers=_headers()
-            )
+            client = _client(app)
+            resp = await client.post("/api/folders/f_dwh/syllabus/coverage")
             assert resp.status_code == 200
             data = resp.json()
             assert data["coverage_stale"] is False
@@ -564,26 +560,20 @@ def test_coverage_check_with_function_model_and_staleness(tmp_path: Path):
             assert "Manual Concept" in seen_prompts[0]
 
             # Linking or unlinking a manual concept also makes coverage stale.
-            client.patch(
+            await client.patch(
                 "/api/folders/f_dwh/syllabus/blocks/b1",
-                headers=_headers(),
                 json={"unlink_concept_id": "c2"},
             )
-            after_unlink = client.get(
-                "/api/folders/f_dwh/syllabus", headers=_headers()
-            ).json()
+            after_unlink = (await client.get("/api/folders/f_dwh/syllabus")).json()
             assert after_unlink["coverage_stale"] is True
 
             # Re-run coverage so it's fresh again, then edit syllabus structure.
-            client.post("/api/folders/f_dwh/syllabus/coverage", headers=_headers())
-            client.patch(
+            await client.post("/api/folders/f_dwh/syllabus/coverage")
+            await client.patch(
                 "/api/folders/f_dwh/syllabus/blocks/b1",
-                headers=_headers(),
                 json={"title": "Block 1: Updated"},
             )
-            refreshed = client.get(
-                "/api/folders/f_dwh/syllabus", headers=_headers()
-            ).json()
+            refreshed = (await client.get("/api/folders/f_dwh/syllabus")).json()
             assert refreshed["coverage_stale"] is True
 
     asyncio.run(scenario())
@@ -921,10 +911,10 @@ def test_teaching_style_round_trip_proposal_fingerprint_and_preserve(tmp_path: P
     async def scenario():
         async with _seed_folder_app(tmp_path) as (app, _graph, _sessions):
             store = SyllabiStore(app.state.database)
-            client = TestClient(app, headers=_headers())
+            client = _client(app)
 
             # Default teaching_style is first_principles.
-            saved = client.put(
+            saved = await client.put(
                 "/api/folders/f_dwh/syllabus",
                 json={
                     "title": "DWH Exam Prep",
@@ -940,7 +930,7 @@ def test_teaching_style_round_trip_proposal_fingerprint_and_preserve(tmp_path: P
             assert legacy.teaching_style == "first_principles"
 
             # Update block preserves teaching_style.
-            patched = client.patch(
+            patched = await client.patch(
                 "/api/folders/f_dwh/syllabus/blocks/b1",
                 json={"status": "in_progress"},
             )

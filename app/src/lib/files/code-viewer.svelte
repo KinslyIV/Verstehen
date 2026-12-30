@@ -1,6 +1,6 @@
 <script lang="ts">
-	import { bundledLanguages, codeToTokens } from 'shiki';
 	import CopyButton from '#lib/markdown/copy-button.svelte';
+	import { codeTokens } from '#lib/markdown/shiki.js';
 	import FileText from './file-text.svelte';
 	import { languageForPath } from './preview.js';
 	import { scrollState } from './scroll-state.js';
@@ -22,11 +22,7 @@
 	} = $props();
 	const language = $derived(languageForPath(path));
 
-	const highlight = (text: string) =>
-		codeToTokens(text.replace(/\n$/, ''), {
-			lang: language in bundledLanguages ? (language as keyof typeof bundledLanguages) : 'text',
-			themes: { light: 'github-light', dark: 'github-dark' }
-		});
+	const highlight = (text: string) => codeTokens(text.replace(/\n$/, ''), language);
 </script>
 
 <FileText {sessionId} {ownerKind} {path} {onclose}>
@@ -47,7 +43,7 @@
 										data-line={i + 1}
 										data-line-number
 										aria-hidden="true"></span>{#each line as token, j (j)}<span
-											style:color={token.color}
+											style:color={token.htmlStyle?.color}
 											style:--shiki-dark={token.htmlStyle?.['--shiki-dark']}>{token.content}</span
 										>{/each}</span
 								>{/each}{/await}</code

@@ -7,16 +7,17 @@ from contextlib import AsyncExitStack
 from dataclasses import dataclass, field, replace
 from hashlib import sha256
 from os.path import expanduser
-from typing import Any, Self
+from typing import TYPE_CHECKING, Any, Self
 
-from fastmcp.client.transports import StdioTransport
 from pydantic_ai import RunContext
 from pydantic_ai.exceptions import ModelRetry, ToolFailed
-from pydantic_ai.mcp import MCPToolset
 from pydantic_ai.toolsets import AbstractToolset, CombinedToolset, WrapperToolset
 from pydantic_ai.toolsets.abstract import ToolsetTool
 
 from .settings import AgentName, Command, Server, ServerSettings, ToolInfo
+
+if TYPE_CHECKING:
+    from pydantic_ai.mcp import MCPToolset
 
 logger = logging.getLogger(__name__)
 CONNECT_TIMEOUT = 10
@@ -31,12 +32,20 @@ def command_key(command: Command) -> tuple[str, tuple[str, ...], tuple[tuple[str
     )
 
 
-def make_toolset(command: Command) -> MCPToolset[None]:
+async def make_toolset(command: Command) -> MCPToolset[None]:
     executable = expanduser(command.command.strip())
     if not (path := shutil.which(executable, path=command.env.get("PATH"))):
         raise ValueError(
             "Executable not found. Check the command or enter its full path."
         )
+    return await asyncio.to_thread(build_toolset, path, command)
+
+
+def build_toolset(path: str, command: Command) -> MCPToolset[None]:
+    """The first call imports the MCP client for about 2 s: run it off the event loop."""
+    from fastmcp.client.transports import StdioTransport
+    from pydantic_ai.mcp import MCPToolset
+
     transport = StdioTransport(
         command=path, args=command.args, env=command.env, keep_alive=False
     )
@@ -44,7 +53,7 @@ def make_toolset(command: Command) -> MCPToolset[None]:
 
 
 async def discover_tools(command: Command) -> list[ToolInfo]:
-    toolset = make_toolset(command)
+    toolset = await make_toolset(command)
     try:
         async with asyncio.timeout(CONNECT_TIMEOUT):
             tools = await toolset.list_tools()
@@ -155,7 +164,7 @@ class ServerPool:
                     await existing.close()
             stack = AsyncExitStack()
             try:
-                toolset = make_toolset(server)
+                toolset = await make_toolset(server)
                 async with asyncio.timeout(CONNECT_TIMEOUT):
                     await stack.enter_async_context(toolset)
             except Exception:

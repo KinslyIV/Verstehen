@@ -7,6 +7,7 @@ import { render as renderWithPele } from 'pele';
 import Assistant from '#lib/markdown/assistant-message.svelte';
 import Learner from '#lib/markdown/learner-message.svelte';
 import { completeFixture, streamingFixture } from '#lib/markdown/fixtures.js';
+import { registerCacheCleanup, scheduleCleanup } from '#lib/layout/idle-cleanup.js';
 import './layout.css';
 
 vi.mock('pele', { spy: true });
@@ -437,4 +438,22 @@ test('streaming_code_prefixes_keep_dollars_and_legacy_delimiters_literal', async
 	await expect
 		.poll(() => document.querySelector('[data-testid="md-code"] code')?.textContent)
 		.toContain('$a<b$ and \\(x\\)');
+});
+
+test('mounted_messages_keep_their_dom_when_quiet_cleanup_clears_the_trees', async () => {
+	await render(Assistant, { content: completeFixture, streaming: false });
+	await expect.poll(() => document.querySelector('[data-testid=md-code] span[style]')).toBeTruthy();
+	await expect.poll(() => document.querySelector('[data-testid=md-mermaid] svg')).toBeTruthy();
+	const cleaned = vi.fn();
+	registerCacheCleanup(cleaned);
+	const observer = new MutationObserver(() => {});
+	observer.observe(document.body, { subtree: true, childList: true, characterData: true });
+	vi.useFakeTimers();
+	scheduleCleanup();
+	vi.advanceTimersByTime(5_000);
+	vi.useRealTimers();
+	await tick();
+	expect(cleaned).toHaveBeenCalledWith(false);
+	expect(observer.takeRecords()).toEqual([]);
+	observer.disconnect();
 });

@@ -1,3 +1,4 @@
+import { ABORTED } from '#lib/abort.js';
 import { serialRead } from '#lib/graph/serial-read.js';
 import {
 	ApiError,
@@ -53,8 +54,8 @@ export class StationsState {
 	}
 
 	dispose(): void {
-		this.lifetime.abort();
-		this.planAbort?.abort();
+		this.lifetime.abort(ABORTED);
+		this.planAbort?.abort(ABORTED);
 	}
 
 	private async readLessons(): Promise<void> {
@@ -73,7 +74,7 @@ export class StationsState {
 	private async readPlan(): Promise<void> {
 		const sessionId = this.selected;
 		const request = ++this.planRequest;
-		this.planAbort?.abort();
+		this.planAbort?.abort(ABORTED);
 		if (sessionId === undefined) return;
 		const abort = (this.planAbort = new AbortController());
 		try {

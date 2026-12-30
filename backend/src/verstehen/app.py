@@ -46,7 +46,7 @@ from verstehen.api.images import router as images_router
 from verstehen.api.integrations import router as integrations_router
 from verstehen.api.jobs import router as jobs_router
 from verstehen.api.lh_transfer import router as lh_transfer_router
-from verstehen.api.mcp import StatelessMcpEndpoint
+from verstehen.api.mcp import LazyMcpApp, StatelessMcpEndpoint
 from verstehen.api.plugins import router as plugins_router
 from verstehen.api.prompts import router as prompts_router
 from verstehen.api.proposals import router as proposals_router
@@ -757,8 +757,10 @@ def create_app(
                 read_ledger=graph_store.read,
                 derive_graph=nodes_and_chains,
             )
-            state.code_mcp = code_mcp = knowledge_server().streamable_http_app(
-                streamable_http_path=CODE_MCP_PATH, stateless_http=True
+            state.code_mcp = code_mcp = LazyMcpApp(
+                lambda: knowledge_server().streamable_http_app(
+                    streamable_http_path=CODE_MCP_PATH, stateless_http=True
+                )
             )
             if settings.desktop:
                 from verstehen.terminal.integrations import IntegrationManager
@@ -773,22 +775,18 @@ def create_app(
                     notifications,
                     extraction_service,
                 )
-                state.external_mcp = external_mcp = external_mcp_app(
-                    knowledge_server(), code_instructions, external_agents.submit
+                state.external_mcp = external_mcp = LazyMcpApp(
+                    lambda: external_mcp_app(
+                        knowledge_server(), code_instructions, external_agents.submit
+                    )
                 )
-                await shutdown.enter_async_context(
-                    external_mcp.router.lifespan_context(external_mcp)
-                )
-            state.antigravity_mcp = antigravity_mcp = antigravity_mcp_app()
+                shutdown.push_async_callback(external_mcp.close)
+            state.antigravity_mcp = antigravity_mcp = LazyMcpApp(antigravity_mcp_app)
             memory_trimmer = asyncio.create_task(trim_memory(database))
             shutdown.push_async_callback(cancel_task, memory_trimmer)
+            shutdown.push_async_callback(code_mcp.close)
+            shutdown.push_async_callback(antigravity_mcp.close)
             await plugin_service.discover()
-            await shutdown.enter_async_context(
-                code_mcp.router.lifespan_context(code_mcp)
-            )
-            await shutdown.enter_async_context(
-                antigravity_mcp.router.lifespan_context(antigravity_mcp)
-            )
             # Work that must finish before an idle backend may stop.
             state.busy = lambda: (
                 runtimes.busy

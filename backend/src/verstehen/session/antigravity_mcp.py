@@ -1,11 +1,13 @@
-from contextvars import ContextVar
-from typing import Any
+from __future__ import annotations
 
-import mcp_types as types
-from mcp.server.lowlevel import Server
-from starlette.applications import Starlette
+from contextvars import ContextVar
+from typing import TYPE_CHECKING, Any
 
 from verstehen.providers.antigravity.client import ALWAYS_LOAD, McpTools
+
+if TYPE_CHECKING:
+    import mcp_types as types
+    from starlette.applications import Starlette
 
 ANTIGRAVITY_MCP_PATH = "/api/antigravity/mcp"
 __all__ = [
@@ -21,6 +23,8 @@ current_tools: ContextVar[McpTools] = ContextVar("antigravity_mcp_tools")
 
 
 async def list_tools(ctx: Any, params: Any) -> types.ListToolsResult:
+    import mcp_types as types
+
     return types.ListToolsResult(tools=current_tools.get().mcp_tools())
 
 
@@ -32,6 +36,8 @@ async def call_tool(
 
 def antigravity_mcp_app() -> Starlette:
     """A stateless streamable-HTTP MCP app serving whichever turn's tools `current_tools` holds."""
+    from mcp.server.lowlevel import Server
+
     server = Server("verstehen", on_list_tools=list_tools, on_call_tool=call_tool)
     return server.streamable_http_app(
         streamable_http_path=ANTIGRAVITY_MCP_PATH,

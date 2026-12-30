@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { ABORTED } from '#lib/abort.js';
 	import { getSessionCoverage, type SessionCoverage } from '#lib/api/client.js';
 	import { formatTokens } from './costs.js';
 	import { coverageState } from './coverage.js';
@@ -38,7 +39,7 @@
 		return () => {
 			disposed = true;
 			poll.stop();
-			controller.abort();
+			controller.abort(ABORTED);
 			window.removeEventListener('verstehen:extractions-changed', onExtractionsChanged);
 		};
 	});

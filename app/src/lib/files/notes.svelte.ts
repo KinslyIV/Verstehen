@@ -1,3 +1,4 @@
+import { ABORTED } from '#lib/abort.js';
 import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 import {
 	ApiError,
@@ -442,7 +443,7 @@ export class SessionNotesController {
 		void this.flush().then(() => {
 			for (const draft of this.drafts.values()) draft.dispose();
 		});
-		this.lifetime.abort();
+		this.lifetime.abort(ABORTED);
 	}
 
 	/** Loads the active note, or re-reads it from disk when it has no pending edits. */

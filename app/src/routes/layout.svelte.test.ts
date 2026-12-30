@@ -6,6 +6,7 @@ import Root from './(lesson)/+page.svelte';
 import Lesson from './lesson-test-harness.svelte';
 import SessionThreadPage from './session-thread-test-page.svelte';
 import './layout.css';
+import { scheduleCleanup } from '#lib/layout/idle-cleanup.js';
 import type { Notification } from '#lib/api/client.js';
 import { returnPath } from '#lib/layout/return-path.svelte.js';
 import { settingsOverlay } from '#lib/layout/settings-overlay.svelte.js';
@@ -40,6 +41,10 @@ const {
 	navigated: new Set<(navigation: unknown) => void>()
 }));
 
+vi.mock('#lib/layout/idle-cleanup.js', async (original) => ({
+	...(await original<typeof import('#lib/layout/idle-cleanup.js')>()),
+	scheduleCleanup: vi.fn()
+}));
 vi.mock('$app/navigation', () => ({
 	beforeNavigate: vi.fn(),
 	goto: async (...args: unknown[]) => {
@@ -244,6 +249,21 @@ test('right_panel_starts_closed', async () => {
 		.element(screen.getByRole('button', { name: 'Toggle right panel' }))
 		.toHaveAttribute('aria-expanded', 'false');
 	await expect.element(screen.getByRole('complementary')).not.toBeInTheDocument();
+});
+
+test('switching_and_closing_a_panel_tab_schedule_a_memory_cleanup', async () => {
+	const screen = await render(Lesson, { page: SessionThreadPage });
+	const toggle = screen.getByRole('button', { name: 'Toggle right panel' });
+	await toggle.click();
+	await expect.element(screen.getByRole('tab', { name: 'Plan' })).toBeVisible();
+	for (const change of [
+		() => screen.getByRole('tab', { name: 'Jobs' }).click(),
+		() => toggle.click()
+	]) {
+		vi.mocked(scheduleCleanup).mockClear();
+		await change();
+		await expect.poll(() => vi.mocked(scheduleCleanup).mock.calls.length).toBeGreaterThan(0);
+	}
 });
 
 /** Paneforge saves the layout 100 ms after the last drag or key; true once the save caught up. */

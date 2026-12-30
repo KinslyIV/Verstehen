@@ -1,3 +1,4 @@
+import { ABORTED } from '#lib/abort.js';
 import {
 	deleteFolder,
 	getSourceDirectory,
@@ -61,7 +62,7 @@ export class SourceDirectoryReader {
 	}
 
 	dispose(): void {
-		this.lifetime.abort();
+		this.lifetime.abort(ABORTED);
 	}
 
 	private async read(): Promise<void> {

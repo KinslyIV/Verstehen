@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { ABORTED } from '#lib/abort.js';
 	import { getContext } from 'svelte';
 	import { renderMermaid, renderMermaidNow } from './mermaid-render';
 	import { streamingContextKey } from './streaming-context';
@@ -75,7 +76,7 @@
 		const timer = setTimeout(render, wait);
 		return () => {
 			clearTimeout(timer);
-			controller.abort();
+			controller.abort(ABORTED);
 		};
 	});
 </script>

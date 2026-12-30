@@ -1,8 +1,7 @@
 import json
 from collections.abc import Awaitable, Callable
-from typing import Annotated, Literal
+from typing import TYPE_CHECKING, Annotated, Literal
 
-from mcp.server.mcpserver import MCPServer
 from pydantic import Field
 from pydantic_ai import Tool
 from pydantic_ai.exceptions import ToolFailed
@@ -17,6 +16,9 @@ from verstehen.teaching.chat.transcript import (
 )
 from verstehen.teaching.practice.healing import resolve_target_id
 from verstehen.teaching.tool_schema import TeachingToolSchema
+
+if TYPE_CHECKING:
+    from mcp.server.mcpserver import MCPServer
 
 LIST_SESSIONS_AND_FOLDERS_DESCRIPTION = (
     "List the folder hierarchy (including each folder's saved instructions when set) and sessions, "
@@ -446,6 +448,8 @@ def knowledge_mcp_server(
     read_ledger: Callable[[], Awaitable[GraphLedger]],
     derive_graph: Callable[[GraphLedger], tuple[list[GraphNode], list[GraphChain]]],
 ) -> MCPServer:
+    from mcp.server.mcpserver import MCPServer
+
     server = MCPServer("verstehen")
     tools = knowledge_tools(
         read_sessions=read_sessions,

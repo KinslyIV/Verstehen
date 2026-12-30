@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { scheduleCleanup } from '#lib/layout/idle-cleanup.js';
 	import SessionList from '#lib/components/session-list.svelte';
 	import SyncBadge from '#lib/components/sync-badge.svelte';
 	import RenameSession from '#lib/components/rename-session.svelte';
@@ -34,8 +35,6 @@
 	} from '#lib/components/new-session-query.js';
 	import * as Resizable from '#lib/components/ui/resizable/index.js';
 	import { Tabs } from 'bits-ui';
-	import FilesPanel from '#lib/files/files-panel.svelte';
-	import NotesPanel from '#lib/files/notes-panel.svelte';
 	import type { SessionNotesController } from '#lib/files/notes.svelte.js';
 	import type { SessionFilesController } from '#lib/files/store.svelte.js';
 	import JobsPanel from '#lib/jobs/jobs-panel.svelte';
@@ -55,7 +54,11 @@
 	import type { AttachDestination, AttachImagesResult } from '#lib/plugins/types.js';
 	import { settingsOverlay } from '#lib/layout/settings-overlay.svelte.js';
 	import { layout } from '#lib/layout/tiers.svelte.js';
+	import LazyView from '#lib/layout/lazy-view.svelte';
 	import { cn } from '#lib/utils.js';
+
+	const loadFilesPanel = () => import('#lib/files/files-panel.svelte');
+	const loadNotesPanel = () => import('#lib/files/notes-panel.svelte');
 
 	let { children }: { children: Snippet } = $props();
 	let sidebarOpen = $state(!document.cookie.split('; ').includes(`${SIDEBAR_COOKIE_NAME}=false`));
@@ -160,6 +163,12 @@
 	const shownPhoneTab = $derived(
 		phone && !noPanel && phoneTab && tabs.some((tab) => tab.value === phoneTab) ? phoneTab : null
 	);
+
+	/** A closed or replaced panel leaves garbage that only a turn's end or a navigation would collect. */
+	$effect(() => {
+		void [panelOpen, shownTab, shownMainTab, shownPhoneTab];
+		scheduleCleanup();
+	});
 	const shownPhoneLabel = $derived(tabs.find((tab) => tab.value === shownPhoneTab)?.label);
 	const pluginViewName = $derived(
 		plugins.runtimes.get(page.params.id ?? '')?.views.find((view) => view.id === page.params.view)
@@ -486,38 +495,48 @@
 		{:else if value === 'files'}
 			{#if activeFiles}
 				{@const notesOwner = activeNotes}
-				{#key activeFiles.key}<FilesPanel
-						files={activeFiles}
-						emptyMessage={onSyllabus
-							? 'Attach a folder or file to read it here beside your syllabus.'
-							: isCodeSession
-								? 'Attach a folder or file to read it here beside your terminals.'
-								: undefined}
-						canAsk={!onSyllabus && !isCodeSession && (watched?.canAddReference ?? false)}
-						askDisabledReason="Max 5 quotes"
-						canSideChat={!onSyllabus &&
-							!isCodeSession &&
-							Boolean(watched?.record?.side_segments.current)}
-						askAcceptsImages={watched?.composerAcceptsImages ?? true}
-						sideChatAcceptsImages={watched?.acceptsImages ?? true}
-						onask={onSyllabus || isCodeSession
-							? undefined
-							: (reference) => watched?.addReference(reference)}
-						onsidechat={onSyllabus || isCodeSession ? undefined : openSideChatWithQuote}
-						onaskarea={onSyllabus || isCodeSession
-							? undefined
-							: (reference, picture) => watched?.askWithImage(picture, reference) ?? noSession}
-						onsidechatarea={onSyllabus || isCodeSession ? undefined : sideChatWithArea}
-						oneditnote={(path) => editInNotes(path, notesOwner)}
-					/>{/key}
+				{@const files = activeFiles}
+				<LazyView load={loadFilesPanel}>
+					{#snippet children(FilesPanel)}
+						{#key files.key}<FilesPanel
+								{files}
+								emptyMessage={onSyllabus
+									? 'Attach a folder or file to read it here beside your syllabus.'
+									: isCodeSession
+										? 'Attach a folder or file to read it here beside your terminals.'
+										: undefined}
+								canAsk={!onSyllabus && !isCodeSession && (watched?.canAddReference ?? false)}
+								askDisabledReason="Max 5 quotes"
+								canSideChat={!onSyllabus &&
+									!isCodeSession &&
+									Boolean(watched?.record?.side_segments.current)}
+								askAcceptsImages={watched?.composerAcceptsImages ?? true}
+								sideChatAcceptsImages={watched?.acceptsImages ?? true}
+								onask={onSyllabus || isCodeSession
+									? undefined
+									: (reference) => watched?.addReference(reference)}
+								onsidechat={onSyllabus || isCodeSession ? undefined : openSideChatWithQuote}
+								onaskarea={onSyllabus || isCodeSession
+									? undefined
+									: (reference, picture) => watched?.askWithImage(picture, reference) ?? noSession}
+								onsidechatarea={onSyllabus || isCodeSession ? undefined : sideChatWithArea}
+								oneditnote={(path) => editInNotes(path, notesOwner)}
+							/>{/key}
+					{/snippet}
+				</LazyView>
 			{/if}
 		{:else if value === 'notes'}
 			{#if activeNotes}
-				{#key activeNotes.key}<NotesPanel
-						notes={activeNotes}
-						files={activeFiles ?? undefined}
-						canIncludeLesson={!onSyllabus && !isCodeSession}
-					/>{/key}
+				{@const notes = activeNotes}
+				<LazyView load={loadNotesPanel}>
+					{#snippet children(NotesPanel)}
+						{#key notes.key}<NotesPanel
+								{notes}
+								files={activeFiles ?? undefined}
+								canIncludeLesson={!onSyllabus && !isCodeSession}
+							/>{/key}
+					{/snippet}
+				</LazyView>
 			{/if}
 		{:else if value === 'side-chat' && watched}
 			<SideChatPanel feed={watched.side} acceptsImages={watched.acceptsImages} />

@@ -1,6 +1,7 @@
 import { beforeEach, expect, test, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import * as api from '#lib/api/client.js';
+import { scheduleCleanup } from '#lib/layout/idle-cleanup.js';
 import { rewindPreview } from '#lib/session/revert-fixtures.js';
 import { SideChatFeed } from './feed.svelte.js';
 import SideChatPanel from './side-chat-panel.svelte';
@@ -16,6 +17,10 @@ vi.mock('#lib/api/client.js', async (original) => ({
 	getImage: vi.fn(),
 	previewRewind: vi.fn(),
 	rewindSession: vi.fn()
+}));
+vi.mock('#lib/layout/idle-cleanup.js', async (original) => ({
+	...(await original<typeof import('#lib/layout/idle-cleanup.js')>()),
+	scheduleCleanup: vi.fn()
 }));
 const sent: api.UserImage = { sha256: 'e'.repeat(64), extension: 'png', width: 20, height: 10 };
 const png = () => new File([new Uint8Array(4)], 'a.png', { type: 'image/png' });
@@ -426,4 +431,18 @@ test('a_side_revert_the_server_never_received_restores_nothing', async () => {
 	vi.mocked(api.getSideChats).mockResolvedValue({ threads: feed.threads, answering: {} });
 	await feed.refresh();
 	expect(feed.draft).toBe('Mine');
+});
+
+test('a_finished_side_answer_schedules_a_memory_cleanup', async () => {
+	const asked = thread('b', [user('Why?')]);
+	vi.mocked(api.askSideChat).mockResolvedValue(asked);
+	vi.mocked(api.streamSideChat).mockImplementation(async (_session, _thread, onEvent) => {
+		onEvent({ type: 'done' });
+		return true;
+	});
+	vi.mocked(scheduleCleanup).mockClear();
+	const screen = await render(SideChatPanel, { feed: feedFor() });
+	await screen.getByRole('textbox', { name: 'Side question' }).fill('Why?');
+	await screen.getByRole('button', { name: 'Send side question' }).click();
+	await expect.poll(() => vi.mocked(scheduleCleanup).mock.calls.length).toBeGreaterThan(0);
 });

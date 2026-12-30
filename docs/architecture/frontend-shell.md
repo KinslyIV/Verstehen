@@ -24,7 +24,7 @@ LearnHarness spec: behavior from LH, look from T3 Code ([overview](../learnharne
 | `src/routes/lesson-test-harness.svelte`, `session-thread-test-page.svelte` | wrappers for component tests |
 | `src/lib/code/`, `lib/components/settings-terminal.svelte` | Code sessions: the page (with its `CoverageRing`), xterm.js panes, tabs and split, the Settings → Terminal section ([terminal](terminal.md)). A remote client lists no Code sessions and, opening one by link, sees *Open on the laptop* instead of the page. |
 | `src/lib/files/` | the `Files` tab: `store.svelte.ts` (`SessionFilesController` on the session controller: attachments, lazy directory cache, tabs capped at 12, debounced viewer-state saves, citation jumps, manual refresh of expanded directories in parent-first order), `files-panel.svelte` (omits selection Ask/Side chat and PDF `Ask p. N` when callbacks aren't passed, as in Code sessions), `file-tree.svelte` (own roots, then **From {folder}** groups of inherited roots without detach; the panel refetches on `folder-files-changed`, `graph-changed`, and `sessions-changed`) and `notes-tree.svelte` (**My notes** from `SessionFilesController.collection`, then attached roots, Markdown only) share `folder-row.svelte`, `file-row.svelte` and the recursive `folder-entries.svelte`; Markdown file rows in Files offer **Edit in Notes**, and folder rows offer **New note** and **New folder** in the row menu (ellipsis or context menu), through one `FolderCreation` per tree (an inline name row calling `/api/files/notes/create` or `/api/files/notes/folders`, then refreshing the folder and opening a new note in Notes); `notes.svelte.ts` (`SessionNotesController` on the session controller and one `NoteDraft` per open note: 0.8 s autosave chained one save at a time, conflict state, flush on switch, close, dispose and `pagehide`; `settleOpenNotes` and `reloadOpenNotes` save and reload every live controller around a collection move; `refreshNotesFolders` only re-reads the folder trees after **Use existing folder**, keeping tabs and drafts), `settings-notes.svelte` (**Settings → Notes**), `notes-panel.svelte` (toolbar, conflict and extract banners, tabs) and `note-editor.svelte` (Milkdown Crepe with `preserveSource`, TopBar and AI off, image uploads and `proxyDomURL` through `/api/files/notes/image`, themed through `--crepe-*` and `--pele-*` variables, live Mermaid code-block previews via `markdown/mermaid-render.ts` (saved valid Mermaid and display-math blocks collapse to preview-only with Crepe's Edit toggle shown on hover, focus and touch, and fold again when focus moves elsewhere in the note; new and corrected previews fold once valid on leaving the block, while invalid and ordinary code stays open) plus `/mermaid` slash menu and `mermaid` language picker entry, `insertMath` at the kept cursor: `$…$` in text, the raw command in code and math blocks), `math-picker.svelte` (the **Symbol** / Ctrl+Shift+M combobox with KaTeX previews through `graph/latex-glyph.svelte`) over `math-symbols.ts` (the offline symbol list and ranked search by name, command or alias) and `custom-math-symbols.svelte.ts` (custom symbols from `Settings.math_symbols`, refreshed on `verstehen:settings-changed`), `tree-row-menu.svelte` (the row actions including Copy path) and `copy-path-button.svelte` (the folder attachment dialog), `folder-files-dialog.svelte`, `markdown-viewer.svelte` (viewer-only relative images through `/api/files/sessions/{id}/content`), `code-viewer.svelte` (Shiki), `image-viewer.svelte`, `pdf-viewer.svelte` with `pdf-loader.ts`, `pdf-search.ts`, `pdf-outline.svelte`, `pdf-area.ts` (area geometry and the crop render) with `pdf-area-surface.svelte` (one page's drawing surface) and `pdf-area-actions.svelte` (its bar; see PDF area selection below), and `file-selection-ask.svelte` (finds the file selection for the shared `lib/components/selection-toolbar.svelte`, whose **Ask** and **Side chat** buttons also serve lesson text). PDF.js is the **legacy build** (QtWebEngine 140 lacks `Map.prototype.getOrInsertComputed`), loaded lazily from the same origin. Each open PDF owns a worker destroyed on close/abort, loads by URL with HTTP ranges and streaming, estimates page dimensions from page 1, and updates them lazily. Rendering keeps a two-page buffer and unloads beyond three pages, caps pixel density at 2×, clears canvas backing stores, and cleans PDF.js pages on unload; the `pdfjsAssets` plugin in `vite.config.ts` serves and emits cmaps, standard fonts, ICC profiles, and the no-wasm decoders at `/pdfjs/`, so it works offline under the unchanged `DESKTOP_CSP`. |
-| `src/lib/markdown/` | LH's unified/remark stack parses and sanitizes Streamdown-style blocks of assistant Markdown. Supports math, Shiki code, and Mermaid diagrams rendered by Pele. Learner text stays plain. |
+| `src/lib/markdown/` | LH's unified/remark stack parses and sanitizes Streamdown-style blocks of assistant Markdown. Supports math, Shiki code, and Mermaid diagrams rendered by Pele. Shiki runs its JavaScript regex engine (`shiki.ts`, also used by the Files code viewer): `DESKTOP_CSP` refuses WebAssembly. Learner text stays plain. |
 | `src/lib/components/ui/` | shadcn-svelte components, generated with its CLI (excluded from the comment check) |
 | `src/lib/components/reasoning.svelte` | the thinking row |
 | `src/lib/api/client.ts` (`openExternal`, `onLinkRefused`) | opening an external link with `window.open`, and the `verstehen:link-refused` window event the desktop shell raises when it declines one |
@@ -151,17 +151,24 @@ cards in a preview dialog and displays source selection only when restart needs 
   rewritten, snapping when the stream ends or reduced motion is set); `BlockSplitter` re-lexes only
   from the last non-blank block; finished blocks keep their cached HAST (`LruCache`) and DOM while
   the tail changes. Settled text reuses memoized math, tool-content, and block parses (`memoized`).
+- **Lazy views:** the Files and Notes panels and the Code page are imported on first use through
+  `layout/lazy-view.svelte`, which shows nothing while loading and renders a loaded view at once on
+  later mounts. A failed import shows an error with **Reload**, never an in-place retry: Qt
+  WebEngine remembers a failed module import for the life of the page.
 - **Idle memory cleanup:** the desktop shell starts Chromium with `--expose-gc`, and
   `scheduleCleanup` (`layout/idle-cleanup.ts`) runs a last-resort collection 5 s after the last
-  navigation, finished turn, closed PDF, hidden window (`visibilitychange`), or disposed Code
-  terminal (`live-terminals.svelte.ts`), which returns freed memory to the system. The collection
-  blocks the page, so it waits until the learner's wheel, pointer, touch, and key input has paused
-  for 5 s, and no longer than a minute. Scroll events don't count: following a reply fires them. Each module-level Markdown cache registers once
-  through `LruCache`.
-  Every cleanup clears streaming Markdown trees. Hiding the window also requests eviction of settled HAST, Shiki tokens,
-  memoized block/math/tool-content parses, and Mermaid SVGs before collection. A later quiet cleanup
-  request preserves pending eviction; navigation and finished turns keep settled caches for fast
-  session switching and reading. Cache callbacks run even in browsers without exposed GC. An open
+  navigation, finished turn or side answer, opened, closed or switched panel tab, closed PDF,
+  hidden window (`visibilitychange`), or disposed Code terminal (`live-terminals.svelte.ts`),
+  which returns freed memory to the system. V8 does not do this soon enough by itself: without
+  the collection the heap grows with every lesson opened. The collection blocks the page, so it
+  waits until the learner's wheel, pointer, touch, and key input and any streaming reply have
+  paused for 5 s, and no longer than a minute. Scroll events don't count: following a reply fires
+  them. Each module-level Markdown cache registers once through `LruCache`.
+  Every cleanup clears the streaming and settled Markdown HAST (the settled cache holds 64 trees).
+  Hiding the window also requests eviction of Shiki tokens, memoized block/math/tool-content parses,
+  and Mermaid SVGs before collection. A later quiet cleanup request preserves pending eviction;
+  navigation and finished turns keep those, and visible text keeps its DOM, so only a remount
+  reparses. Cache callbacks run even in browsers without exposed GC. An open
   code fence keeps its last Shiki colors under the newly typed text, and a Mermaid block keeps its
   last valid diagram until it settles (then shows any error).
 - **Qt shell:** the page is a same-origin SPA that FastAPI serves in desktop mode, so the client
@@ -182,8 +189,8 @@ cards in a preview dialog and displays source selection only when restart needs 
   web profile lives under `<data dir>/webengine` and `webengine-cache`, with an 8 MiB HTTP cache.
   The native PDF viewer, browser plugins and DNS prefetch are disabled (the app uses PDF.js).
   Chromium background networking, component updates, extensions and sync are disabled.
-  Before QApplication, Linux defaults `MALLOC_ARENA_MAX=4` and
-  `MALLOC_TRIM_THRESHOLD_=131072` are applied both to the desktop process via glibc `mallopt`
+  Before QApplication, Linux defaults `MALLOC_ARENA_MAX=4`, `MALLOC_TRIM_THRESHOLD_=131072` and
+  `MALLOC_MMAP_THRESHOLD_=16384` (allocations over 16 KiB return to the system when freed) are applied both to the desktop process via glibc `mallopt`
   and to child processes via the environment, preserving user overrides. The page may write to
   the clipboard (`JavascriptCanAccessClipboard`, for the Copy buttons) but not read it; without
   that attribute `navigator.clipboard.writeText` never settles in QtWebEngine.

@@ -1,3 +1,4 @@
+import { ABORTED } from '#lib/abort.js';
 import { lessonFocus } from '#lib/session/focus.js';
 import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 import {
@@ -378,7 +379,7 @@ export class SessionController {
 		this.saved = entries;
 		if (firstLoad) this.side.leaveDeleted(ids, this.side.openSegment);
 		if (rewound) {
-			this.turnStream?.abort();
+			this.turnStream?.abort(ABORTED);
 			this.live = [];
 			this.steers = [];
 			this.streamingEntryId = undefined;
@@ -779,7 +780,7 @@ export class SessionController {
 				this.entries = [...this.saved];
 				const stream = new AbortController();
 				this.turnStream = stream;
-				const stopStream = () => stream.abort();
+				const stopStream = () => stream.abort(ABORTED);
 				const stopOnResume = live.onResume(stopStream);
 				this.lifetime.signal.addEventListener('abort', stopStream);
 				let done = false;
@@ -1303,6 +1304,6 @@ export class SessionController {
 		this.notes?.dispose();
 		this.images.clear();
 		for (const images of Object.values(this.dockImages)) images.clear();
-		this.lifetime.abort();
+		this.lifetime.abort(ABORTED);
 	}
 }

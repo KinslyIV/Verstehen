@@ -85,7 +85,7 @@ const processor = createProcessor({ allowedImagePrefixes: [], allowDataImages: t
 
 /** A growing reply never repeats its text, so only the latest tree is kept. */
 const streamingTrees = new LruCache<string, Root>(1, { clearWhenQuiet: true });
-const settledTrees = new LruCache<string, Root>(256);
+const settledTrees = new LruCache<string, Root>(64, { clearWhenQuiet: true });
 
 /** Cached, shared read-only HAST; `mathTransformed` says `source` already ran `transformMathDelimiters`. */
 export function parseMarkdown(

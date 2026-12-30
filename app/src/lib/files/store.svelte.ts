@@ -1,3 +1,4 @@
+import { ABORTED } from '#lib/abort.js';
 import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 import {
 	attachFolderFiles,
@@ -508,6 +509,6 @@ export class SessionFilesController {
 
 	dispose(): void {
 		void this.flush();
-		this.lifetime.abort();
+		this.lifetime.abort(ABORTED);
 	}
 }

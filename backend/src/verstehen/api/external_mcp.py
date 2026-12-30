@@ -2,14 +2,16 @@
 
 from collections.abc import Awaitable, Callable
 from pathlib import Path
-from typing import Annotated
+from typing import TYPE_CHECKING, Annotated
 
-from mcp.server.mcpserver import MCPServer
 from pydantic import Field
 from starlette.applications import Starlette
 from starlette.types import Receive, Scope, Send
 
 from verstehen.session.external_conversations import SubmittedMessage
+
+if TYPE_CHECKING:
+    from mcp.server.mcpserver import MCPServer
 
 EXTERNAL_MCP_PATH = "/api/code/external/mcp"
 

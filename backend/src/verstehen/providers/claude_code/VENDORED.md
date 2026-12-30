@@ -35,6 +35,19 @@ Local patches to upstream files:
    The adapter's adaptive thinking and effort take precedence over the mapped API values.
 10. Removed the upstream standalone diagnostics, module entry point, and model-resolution helper.
     The SDK initialization preflight still checks subscription access before sending a prompt.
+11. `model.py` subclasses Pydantic AI's `Model`, not `AnthropicModel`, and `_transport.py` takes
+    the request body and yields the stream events as plain dicts, without the Anthropic client or
+    a fake HTTP exchange. A lesson no longer loads the `anthropic` SDK (about 45 MB and 1 s).
+12. `_request.py`: only replayed `tool_use` blocks are renamed. Verstehen writes no
+    `tool_reference`, `tool_addition`, or `tool_removal` blocks and never forces one named tool.
+13. `_transport.py`: when an `error` event cuts a reply short, the failure shows the provider's
+    message, not "SDK did not complete one native model response". The idle and total deadlines
+    raise `ModelTimeoutError` with a message instead of an empty `TimeoutError`.
+
+`_messages.py`, `_response.py`, and `_schema.py` are app-owned: history to the wire format,
+stream events to a `ModelResponse`, and tool schemas. They cover what Verstehen sends. A file by
+URL or upload, or a cache marker, raises `NotImplementedError`, and `tool_choice`,
+`parallel_tool_calls`, and `anthropic_*` settings are ignored.
 
 App-owned files (not upstream): `adapter.py`, `binary.py`, and `context.py`.
 The adapter always supplies the discovered absolute CLI path and every lockdown option itself:
@@ -48,8 +61,8 @@ adaptive thinking plus the selected effort. The SDK retains authentication owner
 feeds the adapter runtime cache, keyed by binary path, version, and model alias. No catalog
 context estimate is used. Unsupported/failed probes leave the limit unknown.
 
-The Anthropic extra on the existing pinned `pydantic-ai-slim` dependency supplies the vendor's
-Anthropic client and model mapping; it does not change the provider's authentication path.
+The model profile (which thinking modes and output modes a model takes) comes from the pinned
+`pydantic-ai-slim`, whose `profiles.anthropic` module does not import the SDK.
 
 Offline verification: `make check` (live tests excluded by default).
 To opt in on the laptop with an installed, signed-in `claude`, from the repository root:

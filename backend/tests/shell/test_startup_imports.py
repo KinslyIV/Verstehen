@@ -17,6 +17,10 @@ HEAVY_MODULES = (
     "acp",
     "anthropic",
     "claude_agent_sdk",
+    "cryptography",
+    "fastmcp",
+    "mcp",
+    "mcp_types",
     "openai",
     "asyncssh",
     "playwright",
@@ -82,6 +86,64 @@ else:
     raise AssertionError("Malformed PDF was accepted")
 
 assert "pymupdf" not in sys.modules
+"""
+    _run_python(code, tmp_path)
+
+
+def test_chatgpt_account_listing_defers_openai_import(tmp_path: Path):
+    code = """
+import sys
+from verstehen.providers.credentials import StoredAccount
+
+account = StoredAccount(
+    id="acc-1",
+    subject="sub-1",
+    client_id="client-1",
+    access_token="tok",
+    refresh_token="ref",
+    scope="openid chatgpt.tokens.use.direct",
+)
+assert account.plan_usage_reason() is None
+assert StoredAccount(
+    id="acc-2",
+    subject="sub-2",
+    client_id="client-1",
+    access_token="tok",
+    refresh_token="ref",
+    scope="openid",
+).plan_usage_reason() is not None
+assert "openai" not in sys.modules
+"""
+    _run_python(code, tmp_path)
+
+
+def test_enabling_mcp_servers_defers_the_mcp_client_until_a_connection(
+    tmp_path: Path,
+):
+    code = f"""
+import asyncio
+import sys
+from pathlib import Path
+
+from verstehen.plugins.core import CORE_PLUGINS
+from verstehen.plugins.service import PluginService
+from verstehen.store.plugins import PluginsStore
+
+async def scenario():
+    data = Path({str(tmp_path)!r})
+    service = PluginService(
+        PluginsStore(data), data / "plugins", "0.2.0", True,
+        lambda: None, lambda *_: None, core_plugins=CORE_PLUGINS,
+    )
+    await service.discover()
+    await service.set_enabled("mcp-servers", True)
+    await service.settled()
+    assert isinstance(await service.call("mcp-servers", "get_servers", None), dict)
+    await service.close()
+
+asyncio.run(scenario())
+loaded = [name for name in ("fastmcp", "pydantic_ai.mcp") if name in sys.modules]
+assert not loaded, f"Loaded at plugin activation: {{loaded}}"
 """
     _run_python(code, tmp_path)
 

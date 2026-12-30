@@ -507,6 +507,7 @@ def expose_page_gc() -> None:
 
 
 M_TRIM_THRESHOLD = -1
+M_MMAP_THRESHOLD = -3
 M_ARENA_MAX = -8
 
 
@@ -526,6 +527,7 @@ def configure_heap_limits() -> None:
     options = {
         "MALLOC_ARENA_MAX": M_ARENA_MAX,
         "MALLOC_TRIM_THRESHOLD_": M_TRIM_THRESHOLD,
+        "MALLOC_MMAP_THRESHOLD_": M_MMAP_THRESHOLD,
     }
     for variable, value in heap_defaults(os.environ).items():
         _apply_glibc_mallopt(options[variable], value)
