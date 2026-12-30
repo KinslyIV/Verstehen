@@ -36,8 +36,6 @@
 	import { Tabs } from 'bits-ui';
 	import type { SessionNotesController } from '#lib/files/notes.svelte.js';
 	import type { SessionFilesController } from '#lib/files/store.svelte.js';
-	import type FilesPanelComponent from '#lib/files/files-panel.svelte';
-	import type NotesPanelComponent from '#lib/files/notes-panel.svelte';
 	import JobsPanel from '#lib/jobs/jobs-panel.svelte';
 	import SideChatPanel from '#lib/sidechat/side-chat-panel.svelte';
 	import { hasOpenOverlay } from '#lib/questions/keyboard.js';
@@ -55,22 +53,11 @@
 	import type { AttachDestination, AttachImagesResult } from '#lib/plugins/types.js';
 	import { settingsOverlay } from '#lib/layout/settings-overlay.svelte.js';
 	import { layout } from '#lib/layout/tiers.svelte.js';
+	import LazyView from '#lib/layout/lazy-view.svelte';
 	import { cn } from '#lib/utils.js';
 
-	let filesPanelPromise: Promise<typeof FilesPanelComponent> | undefined;
-	let notesPanelPromise: Promise<typeof NotesPanelComponent> | undefined;
-	let LoadedFilesPanel = $state.raw<typeof FilesPanelComponent>();
-	let LoadedNotesPanel = $state.raw<typeof NotesPanelComponent>();
-	const loadFilesPanel = () =>
-		(filesPanelPromise ??= import('#lib/files/files-panel.svelte').then((m) => {
-			LoadedFilesPanel = m.default;
-			return m.default;
-		}));
-	const loadNotesPanel = () =>
-		(notesPanelPromise ??= import('#lib/files/notes-panel.svelte').then((m) => {
-			LoadedNotesPanel = m.default;
-			return m.default;
-		}));
+	const loadFilesPanel = () => import('#lib/files/files-panel.svelte');
+	const loadNotesPanel = () => import('#lib/files/notes-panel.svelte');
 
 	let { children }: { children: Snippet } = $props();
 	let sidebarOpen = $state(!document.cookie.split('; ').includes(`${SIDEBAR_COOKIE_NAME}=false`));
@@ -501,36 +488,11 @@
 		{:else if value === 'files'}
 			{#if activeFiles}
 				{@const notesOwner = activeNotes}
-				{#if LoadedFilesPanel}
-					{@const FilesPanel = LoadedFilesPanel}
-					{#key activeFiles.key}<FilesPanel
-							files={activeFiles}
-							emptyMessage={onSyllabus
-								? 'Attach a folder or file to read it here beside your syllabus.'
-								: isCodeSession
-									? 'Attach a folder or file to read it here beside your terminals.'
-									: undefined}
-							canAsk={!onSyllabus && !isCodeSession && (watched?.canAddReference ?? false)}
-							askDisabledReason="Max 5 quotes"
-							canSideChat={!onSyllabus &&
-								!isCodeSession &&
-								Boolean(watched?.record?.side_segments.current)}
-							askAcceptsImages={watched?.composerAcceptsImages ?? true}
-							sideChatAcceptsImages={watched?.acceptsImages ?? true}
-							onask={onSyllabus || isCodeSession
-								? undefined
-								: (reference) => watched?.addReference(reference)}
-							onsidechat={onSyllabus || isCodeSession ? undefined : openSideChatWithQuote}
-							onaskarea={onSyllabus || isCodeSession
-								? undefined
-								: (reference, picture) => watched?.askWithImage(picture, reference) ?? noSession}
-							onsidechatarea={onSyllabus || isCodeSession ? undefined : sideChatWithArea}
-							oneditnote={(path) => editInNotes(path, notesOwner)}
-						/>{/key}
-				{:else}
-					{#await loadFilesPanel() then FilesPanel}
-						{#key activeFiles.key}<FilesPanel
-								files={activeFiles}
+				{@const files = activeFiles}
+				<LazyView load={loadFilesPanel}>
+					{#snippet children(FilesPanel)}
+						{#key files.key}<FilesPanel
+								{files}
 								emptyMessage={onSyllabus
 									? 'Attach a folder or file to read it here beside your syllabus.'
 									: isCodeSession
@@ -553,27 +515,21 @@
 								onsidechatarea={onSyllabus || isCodeSession ? undefined : sideChatWithArea}
 								oneditnote={(path) => editInNotes(path, notesOwner)}
 							/>{/key}
-					{/await}
-				{/if}
+					{/snippet}
+				</LazyView>
 			{/if}
 		{:else if value === 'notes'}
 			{#if activeNotes}
-				{#if LoadedNotesPanel}
-					{@const NotesPanel = LoadedNotesPanel}
-					{#key activeNotes.key}<NotesPanel
-							notes={activeNotes}
-							files={activeFiles ?? undefined}
-							canIncludeLesson={!onSyllabus && !isCodeSession}
-						/>{/key}
-				{:else}
-					{#await loadNotesPanel() then NotesPanel}
-						{#key activeNotes.key}<NotesPanel
-								notes={activeNotes}
+				{@const notes = activeNotes}
+				<LazyView load={loadNotesPanel}>
+					{#snippet children(NotesPanel)}
+						{#key notes.key}<NotesPanel
+								{notes}
 								files={activeFiles ?? undefined}
 								canIncludeLesson={!onSyllabus && !isCodeSession}
 							/>{/key}
-					{/await}
-				{/if}
+					{/snippet}
+				</LazyView>
 			{/if}
 		{:else if value === 'side-chat' && watched}
 			<SideChatPanel feed={watched.side} acceptsImages={watched.acceptsImages} />

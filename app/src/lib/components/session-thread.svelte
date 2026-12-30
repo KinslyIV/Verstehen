@@ -1,3 +1,7 @@
+<script lang="ts" module>
+	const loadCodePage = () => import('#lib/code/code-page.svelte');
+</script>
+
 <script lang="ts">
 	import { flushSync, onMount, tick, untrack } from 'svelte';
 	import { ArrowRight, ChevronUp, LoaderCircle } from '@lucide/svelte';
@@ -8,6 +12,7 @@
 	import { SessionController } from '#lib/session/controller.svelte.js';
 	import { clientMode } from '#lib/api/connection.js';
 	import OpenOnLaptop from '#lib/code/open-on-laptop.svelte';
+	import LazyView from '#lib/layout/lazy-view.svelte';
 	import { isTerminalFocused } from '#lib/code/focus.js';
 	import DeferredRow from '#lib/session/deferred-row.svelte';
 	import { FIRST_ROWS, TranscriptFill } from '#lib/session/transcript-fill.svelte.js';
@@ -553,9 +558,11 @@
 {#if controller.isCode && clientMode() === 'remote'}
 	<OpenOnLaptop />
 {:else if controller.isCode}
-	{#await import('#lib/code/code-page.svelte') then { default: CodePage }}
-		<CodePage {controller} />
-	{/await}
+	<LazyView load={loadCodePage}>
+		{#snippet children(CodePage)}
+			<CodePage {controller} />
+		{/snippet}
+	</LazyView>
 {:else}
 	<section
 		bind:this={lesson}

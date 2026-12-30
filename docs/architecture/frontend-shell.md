@@ -151,6 +151,10 @@ cards in a preview dialog and displays source selection only when restart needs 
   rewritten, snapping when the stream ends or reduced motion is set); `BlockSplitter` re-lexes only
   from the last non-blank block; finished blocks keep their cached HAST (`LruCache`) and DOM while
   the tail changes. Settled text reuses memoized math, tool-content, and block parses (`memoized`).
+- **Lazy views:** the Files and Notes panels and the Code page are imported on first use through
+  `layout/lazy-view.svelte`, which shows nothing while loading and renders a loaded view at once on
+  later mounts. A failed import shows an error with **Reload**, never an in-place retry: Qt
+  WebEngine remembers a failed module import for the life of the page.
 - **Idle memory cleanup:** the desktop shell starts Chromium with `--expose-gc`, and
   `scheduleCleanup` (`layout/idle-cleanup.ts`) runs a last-resort collection 5 s after the last
   navigation, finished turn, closed PDF, hidden window (`visibilitychange`), or disposed Code
