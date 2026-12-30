@@ -2,6 +2,7 @@ import { getContext, setContext } from 'svelte';
 
 /** A transcript row: `deferred` mounts its items empty; `eager` lays them out at their real size at once. */
 export interface RowState {
+	entryId?: string;
 	deferred: boolean;
 	eager: boolean;
 }

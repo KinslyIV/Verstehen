@@ -24,12 +24,16 @@ export function drawRows(rows: HTMLElement[]) {
 /** Draws each unmeasured row in idle time, so the scrollbar stops jumping. Returns a function
  * that stops it. */
 export function measureRows(root: ParentNode): () => void {
-	const queue = [...root.querySelectorAll<HTMLElement>(ROW)].filter((row) => !measured.has(row));
+	const queue = [...root.querySelectorAll<HTMLElement>(`${ROW}:not([data-waiting])`)];
 	let drawing: ReturnType<typeof drawRows> | undefined;
 	let idle = 0;
 	let stopped = false;
 	const drawNext = () => {
-		const batch = queue.splice(0, BATCH_ROWS);
+		const batch: HTMLElement[] = [];
+		while (batch.length < BATCH_ROWS && queue.length) {
+			const row = queue.shift()!;
+			if (!measured.has(row)) batch.push(row);
+		}
 		if (!batch.length) return;
 		drawing = drawRows(batch);
 		void drawing.done.then(() => {
