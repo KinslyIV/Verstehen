@@ -1,6 +1,6 @@
 import asyncio
 from collections.abc import Callable
-from contextlib import nullcontext, suppress
+from contextlib import nullcontext
 from contextvars import Context
 from typing import Literal
 
@@ -14,57 +14,43 @@ from verstehen.session.antigravity_mcp import McpTools, current_tools
 
 
 class LazyMcpApp:
-    """Build and enter a stateless MCP ASGI app on its first request, closing it on shutdown."""
+    """A stateless MCP ASGI app, built on the first request and run by one task until close().
+    That task has an empty context, so it keeps no request's tools or transcript alive."""
 
     def __init__(self, factory: Callable[[], Starlette]) -> None:
         self._factory = factory
-        self._lock = asyncio.Lock()
-        self._stop: asyncio.Event | None = None
-        self._lifespan_task: asyncio.Task[None] | None = None
-        self._app: Starlette | None = None
+        self._stop = asyncio.Event()
+        self._ready: asyncio.Future[Starlette] | None = None
+        self._owner: asyncio.Task[None] | None = None
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        app = self._app
-        if app is None:
-            async with self._lock:
-                if self._app is None:
-                    # The first build imports for about a second; keep the loop serving.
-                    built = await asyncio.to_thread(self._factory)
-                    ready = asyncio.Event()
-                    stop = asyncio.Event()
-                    error: list[BaseException] = []
-
-                    async def run_lifespan() -> None:
-                        try:
-                            async with built.router.lifespan_context(built):
-                                ready.set()
-                                await stop.wait()
-                        except BaseException as exc:
-                            error.append(exc)
-                            ready.set()
-
-                    # An empty context, so this long-lived task keeps no request's tools.
-                    task = asyncio.create_task(run_lifespan(), context=Context())
-                    await ready.wait()
-                    if error:
-                        await task
-                        raise error[0]
-                    self._stop = stop
-                    self._lifespan_task = task
-                    self._app = built
-                app = self._app
+        # Shielded: a cancelled request must not cancel the start that others share.
+        app = await asyncio.shield(self._start())
         await app(scope, receive, send)
 
     async def close(self) -> None:
-        async with self._lock:
-            stop, self._stop = self._stop, None
-            task, self._lifespan_task = self._lifespan_task, None
-            self._app = None
-        if stop is not None:
-            stop.set()
-        if task is not None:
-            with suppress(asyncio.CancelledError):
-                await task
+        self._stop.set()
+        if self._owner is not None:
+            await self._owner
+
+    def _start(self) -> asyncio.Future[Starlette]:
+        if self._ready is None:
+            self._ready = asyncio.get_running_loop().create_future()
+            self._owner = asyncio.create_task(self._run(self._ready), context=Context())
+        return self._ready
+
+    async def _run(self, ready: asyncio.Future[Starlette]) -> None:
+        try:
+            # The first build imports for about a second; keep the loop serving.
+            app = await asyncio.to_thread(self._factory)
+            async with app.router.lifespan_context(app):
+                ready.set_result(app)
+                await self._stop.wait()
+        except BaseException as error:
+            if ready.done():
+                raise
+            self._ready = None  # A failed start is retried by the next request.
+            ready.set_exception(error)
 
 
 class StatelessMcpEndpoint:

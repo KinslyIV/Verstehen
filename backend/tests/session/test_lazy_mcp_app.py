@@ -5,6 +5,7 @@ import weakref
 from contextlib import asynccontextmanager
 
 import httpx2 as httpx
+import pytest
 from starlette.applications import Starlette
 from starlette.responses import PlainTextResponse
 from starlette.routing import Route
@@ -58,6 +59,57 @@ def test_concurrent_first_requests_share_one_build_off_the_event_loop():
         await app.close()
         assert [response.text for response in responses] == ["pong", "pong"]
         assert released_in_time == [True], "the loop was blocked or built twice"
+
+    asyncio.run(scenario())
+
+
+def test_a_cancelled_first_request_leaves_one_app_that_close_stops():
+    async def scenario(retry: bool):
+        release = threading.Event()
+        lifespans: list[str] = []
+
+        @asynccontextmanager
+        async def lifespan(app):
+            lifespans.append("entered")
+            yield
+            lifespans.append("exited")
+
+        def factory() -> Starlette:
+            release.wait(5)
+            return pong_app(lifespan)
+
+        app = LazyMcpApp(factory)
+        async with client_for(app) as client:
+            first = asyncio.create_task(client.get("/"))
+            await asyncio.sleep(0.01)
+            first.cancel()
+            await asyncio.gather(first, return_exceptions=True)
+            release.set()
+            if retry:
+                assert (await client.get("/")).text == "pong"
+        await app.close()
+        assert lifespans == ["entered", "exited"]
+
+    for retry in (True, False):
+        asyncio.run(scenario(retry))
+
+
+def test_a_failed_start_is_retried_by_the_next_request():
+    async def scenario():
+        builds: list[int] = []
+
+        def factory() -> Starlette:
+            builds.append(1)
+            if len(builds) == 1:
+                raise RuntimeError("no app")
+            return pong_app()
+
+        app = LazyMcpApp(factory)
+        async with client_for(app) as client:
+            with pytest.raises(RuntimeError, match="no app"):
+                await client.get("/")
+            assert (await client.get("/")).text == "pong"
+        await app.close()
 
     asyncio.run(scenario())
 
