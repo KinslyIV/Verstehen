@@ -130,6 +130,7 @@ class Walk:
                 time.sleep(0.3)
 
         self.frames("scroll", wheel)
+        self.to_newest()
 
     def panel(self, tab: str) -> None:
         if not self.page.evaluate(
@@ -158,6 +159,7 @@ class Walk:
     def send_reply(self) -> None:
         self.replies += 1
         end = f"REPLY-{self.replies}-END"
+        self.to_newest()
         self.page.click(COMPOSER)
         self.type_timed("Explain the secant slope once more, slowly.")
 
@@ -289,7 +291,13 @@ class Walk:
 
     def to_newest(self) -> None:
         """Back to the newest message, where a learner types from."""
-        self.page.evaluate(f"{THREAD}.scrollTop = {THREAD}.scrollHeight")
+        bottom = (
+            f"{THREAD}.scrollHeight - {THREAD}.clientHeight - {THREAD}.scrollTop < 2"
+        )
+        for _ in range(3):  # rows that render late make the thread taller
+            self.page.evaluate(f"{THREAD}.scrollTop = {THREAD}.scrollHeight")
+            time.sleep(0.3)
+        self.page.wait_for(bottom, "the newest message")
 
     def long(self) -> None:
         started = time.monotonic()
