@@ -1,0 +1,398 @@
+{
+ "mimalloc_nothp": [
+  {
+   "side": "mimalloc_nothp",
+   "before": {
+    "current_mb": 3536,
+    "some_avg10": 0.0,
+    "some_total_us": 5757316218
+   },
+   "stages": {
+    "idle": {
+     "window": 229.4,
+     "server": 104.7,
+     "renderer": 113.2,
+     "zygote": 40.0,
+     "other": 0.0,
+     "total": 487.3,
+     "gpu": 160.5,
+     "processes": 6
+    },
+    "lesson": {
+     "window": 230.3,
+     "server": 104.8,
+     "renderer": 215.7,
+     "zygote": 40.0,
+     "other": 0.0,
+     "total": 590.8,
+     "gpu": 210.9,
+     "processes": 6
+    },
+    "side_chat": {
+     "window": 232.4,
+     "server": 105.4,
+     "renderer": 239.2,
+     "zygote": 40.0,
+     "other": 0.0,
+     "total": 617.0,
+     "gpu": 237.9,
+     "processes": 6
+    },
+    "streamed": {
+     "window": 234.3,
+     "server": 109.3,
+     "renderer": 168.3,
+     "zygote": 40.0,
+     "other": 0.0,
+     "total": 551.9,
+     "gpu": 243.8,
+     "processes": 6
+    },
+    "quiet_6s": {
+     "window": 234.3,
+     "server": 109.3,
+     "renderer": 162.3,
+     "zygote": 40.0,
+     "other": 0.0,
+     "total": 545.8,
+     "gpu": 224.3,
+     "processes": 6
+    },
+    "pdf_open": {
+     "window": 234.1,
+     "server": 109.3,
+     "renderer": 163.0,
+     "zygote": 40.0,
+     "other": 0.0,
+     "total": 546.3,
+     "gpu": 183.6,
+     "processes": 6
+    },
+    "closed_10s": {
+     "window": 234.1,
+     "server": 109.3,
+     "renderer": 163.0,
+     "zygote": 40.0,
+     "other": 0.0,
+     "total": 546.4,
+     "gpu": 183.6,
+     "processes": 6
+    }
+   },
+   "timings": {
+    "startup_ms": 2944,
+    "lesson_open_ms": 475,
+    "stream_ms": 415,
+    "scroll_ms": 2983,
+    "scroll_p95_ms": 16.8
+   },
+   "webgl": "ANGLE (AMD, AMD Radeon Graphics (radeonsi renoir ACO DRM 3.64 7.3.11-arch1-2), OpenGL ES 3.2) | pixel 64,128,191,255",
+   "processes": [
+    {
+     "group": "window",
+     "seccomp": 0,
+     "libraries": [
+      "libEGL.so.1.1.0",
+      "libEGL_mesa.so.0.0.0",
+      "libEGL_nvidia.so.620.85.02",
+      "libGLX.so.0.0.0",
+      "libgallium-26.3.3-arch1.1.so",
+      "libnvidia-allocator.so.620.85.02",
+      "libnvidia-egl-gbm.so.1.1.3",
+      "libnvidia-egl-wayland.so.1.1.24",
+      "libnvidia-egl-wayland2.so.1.0.4",
+      "libnvidia-egl-xcb.so.1.0.7",
+      "libnvidia-egl-xlib.so.1.0.7",
+      "libnvidia-eglcore.so.620.85.02",
+      "libnvidia-glsi.so.620.85.02",
+      "libnvidia-glvkspirv.so.620.85.02",
+      "libnvidia-gpucomp.so.620.85.02"
+     ],
+     "variables": [
+      "MIMALLOC_ALLOW_THP=0",
+      "MIMALLOC_ARENA_EAGER_COMMIT=0",
+      "MIMALLOC_ARENA_RESERVE=65536",
+      "MIMALLOC_PURGE_DELAY=0"
+     ]
+    },
+    {
+     "group": "server",
+     "seccomp": 0,
+     "libraries": [],
+     "variables": [
+      "MIMALLOC_ALLOW_THP=0",
+      "MIMALLOC_ARENA_EAGER_COMMIT=0",
+      "MIMALLOC_ARENA_RESERVE=65536",
+      "MIMALLOC_PURGE_DELAY=0"
+     ]
+    },
+    {
+     "group": "renderer",
+     "seccomp": 2,
+     "libraries": [
+      "libEGL.so.1.1.0",
+      "libGLX.so.0.0.0",
+      "libmimalloc.so.3.7"
+     ],
+     "variables": []
+    },
+    {
+     "group": "zygote",
+     "seccomp": 0,
+     "libraries": [
+      "libEGL.so.1.1.0",
+      "libGLX.so.0.0.0",
+      "libmimalloc.so.3.7"
+     ],
+     "variables": []
+    },
+    {
+     "group": "zygote",
+     "seccomp": 0,
+     "libraries": [
+      "libEGL.so.1.1.0",
+      "libGLX.so.0.0.0",
+      "libmimalloc.so.3.7"
+     ],
+     "variables": []
+    },
+    {
+     "group": "zygote",
+     "seccomp": 0,
+     "libraries": [
+      "libEGL.so.1.1.0",
+      "libGLX.so.0.0.0",
+      "libmimalloc.so.3.7"
+     ],
+     "variables": []
+    }
+   ],
+   "gpu_features": {
+    "features": {
+     "2d_canvas": "enabled",
+     "direct_rendering_display_compositor": "disabled_off_ok",
+     "gpu_compositing": "enabled",
+     "multiple_raster_threads": "enabled_on",
+     "opengl": "enabled_on",
+     "rasterization": "enabled",
+     "raw_draw": "disabled_off_ok",
+     "skia_graphite": "disabled_off",
+     "trees_in_viz": "disabled_off",
+     "video_decode": "enabled",
+     "video_encode": "disabled_software",
+     "vulkan": "disabled_off",
+     "webgl": "enabled",
+     "webgl2": "enabled",
+     "webgpu": "disabled_off",
+     "webnn": "disabled_off"
+    },
+    "display": "ANGLE (AMD, AMD Radeon Graphics (radeonsi renoir ACO DRM 3.64 7.3.11-arch1-2), OpenGL ES 3.2 Mesa 26.3.3-arch1.1)"
+   },
+   "code": "bench: verstehen from ~/.t3/worktrees/Verstehen/t3-012fac8b-391a93dca0d8cb23/backend/src/verstehen/__init__.py",
+   "desktop_log": [
+    "INFO verstehen.desktop.egl Keeping every EGL driver: the screens' drivers are []",
+    "INFO verstehen.desktop.renderer_allocator Using the allocator libmimalloc.so.3 in Chromium's processes"
+   ],
+   "after": {
+    "current_mb": 3567,
+    "some_avg10": 0.0,
+    "some_total_us": 5757334713
+   }
+  }
+ ],
+ "jemalloc_small": [
+  {
+   "side": "jemalloc_small",
+   "before": {
+    "current_mb": 3560,
+    "some_avg10": 0.18,
+    "some_total_us": 5757375156
+   },
+   "stages": {
+    "idle": {
+     "window": 230.5,
+     "server": 104.5,
+     "renderer": 112.8,
+     "zygote": 46.4,
+     "other": 0.0,
+     "total": 494.3,
+     "gpu": 156.5,
+     "processes": 6
+    },
+    "lesson": {
+     "window": 232.4,
+     "server": 105.0,
+     "renderer": 214.1,
+     "zygote": 46.5,
+     "other": 0.0,
+     "total": 598.0,
+     "gpu": 214.9,
+     "processes": 6
+    },
+    "side_chat": {
+     "window": 234.8,
+     "server": 105.1,
+     "renderer": 237.6,
+     "zygote": 46.5,
+     "other": 0.0,
+     "total": 623.9,
+     "gpu": 242.3,
+     "processes": 6
+    },
+    "streamed": {
+     "window": 236.3,
+     "server": 109.1,
+     "renderer": 163.3,
+     "zygote": 46.5,
+     "other": 0.0,
+     "total": 555.1,
+     "gpu": 237.3,
+     "processes": 6
+    },
+    "quiet_6s": {
+     "window": 236.3,
+     "server": 109.1,
+     "renderer": 156.7,
+     "zygote": 46.5,
+     "other": 0.0,
+     "total": 548.5,
+     "gpu": 218.7,
+     "processes": 6
+    },
+    "pdf_open": {
+     "window": 236.0,
+     "server": 109.1,
+     "renderer": 157.4,
+     "zygote": 46.5,
+     "other": 0.0,
+     "total": 549.0,
+     "gpu": 198.6,
+     "processes": 6
+    },
+    "closed_10s": {
+     "window": 236.1,
+     "server": 109.1,
+     "renderer": 157.4,
+     "zygote": 46.5,
+     "other": 0.0,
+     "total": 549.0,
+     "gpu": 198.6,
+     "processes": 6
+    }
+   },
+   "timings": {
+    "startup_ms": 2954,
+    "lesson_open_ms": 538,
+    "stream_ms": 406,
+    "scroll_ms": 2983,
+    "scroll_p95_ms": 16.7
+   },
+   "webgl": "ANGLE (AMD, AMD Radeon Graphics (radeonsi renoir ACO DRM 3.64 7.3.11-arch1-2), OpenGL ES 3.2) | pixel 64,128,191,255",
+   "processes": [
+    {
+     "group": "window",
+     "seccomp": 0,
+     "libraries": [
+      "libEGL.so.1.1.0",
+      "libEGL_mesa.so.0.0.0",
+      "libEGL_nvidia.so.620.85.02",
+      "libGLX.so.0.0.0",
+      "libgallium-26.3.3-arch1.1.so",
+      "libnvidia-allocator.so.620.85.02",
+      "libnvidia-egl-gbm.so.1.1.3",
+      "libnvidia-egl-wayland.so.1.1.24",
+      "libnvidia-egl-wayland2.so.1.0.4",
+      "libnvidia-egl-xcb.so.1.0.7",
+      "libnvidia-egl-xlib.so.1.0.7",
+      "libnvidia-eglcore.so.620.85.02",
+      "libnvidia-glsi.so.620.85.02",
+      "libnvidia-glvkspirv.so.620.85.02",
+      "libnvidia-gpucomp.so.620.85.02"
+     ],
+     "variables": [
+      "MALLOC_CONF=dirty_decay_ms:0,muzzy_decay_ms:0,narenas:2,thp:never,tcache:false"
+     ]
+    },
+    {
+     "group": "zygote",
+     "seccomp": 0,
+     "libraries": [
+      "libEGL.so.1.1.0",
+      "libGLX.so.0.0.0",
+      "libjemalloc.so.2"
+     ],
+     "variables": []
+    },
+    {
+     "group": "zygote",
+     "seccomp": 0,
+     "libraries": [
+      "libEGL.so.1.1.0",
+      "libGLX.so.0.0.0",
+      "libjemalloc.so.2"
+     ],
+     "variables": []
+    },
+    {
+     "group": "zygote",
+     "seccomp": 0,
+     "libraries": [
+      "libEGL.so.1.1.0",
+      "libGLX.so.0.0.0",
+      "libjemalloc.so.2"
+     ],
+     "variables": []
+    },
+    {
+     "group": "renderer",
+     "seccomp": 2,
+     "libraries": [
+      "libEGL.so.1.1.0",
+      "libGLX.so.0.0.0",
+      "libjemalloc.so.2"
+     ],
+     "variables": []
+    },
+    {
+     "group": "server",
+     "seccomp": 0,
+     "libraries": [],
+     "variables": [
+      "MALLOC_CONF=dirty_decay_ms:0,muzzy_decay_ms:0,narenas:2,thp:never,tcache:false"
+     ]
+    }
+   ],
+   "gpu_features": {
+    "features": {
+     "2d_canvas": "enabled",
+     "direct_rendering_display_compositor": "disabled_off_ok",
+     "gpu_compositing": "enabled",
+     "multiple_raster_threads": "enabled_on",
+     "opengl": "enabled_on",
+     "rasterization": "enabled",
+     "raw_draw": "disabled_off_ok",
+     "skia_graphite": "disabled_off",
+     "trees_in_viz": "disabled_off",
+     "video_decode": "enabled",
+     "video_encode": "disabled_software",
+     "vulkan": "disabled_off",
+     "webgl": "enabled",
+     "webgl2": "enabled",
+     "webgpu": "disabled_off",
+     "webnn": "disabled_off"
+    },
+    "display": "ANGLE (AMD, AMD Radeon Graphics (radeonsi renoir ACO DRM 3.64 7.3.11-arch1-2), OpenGL ES 3.2 Mesa 26.3.3-arch1.1)"
+   },
+   "code": "bench: verstehen from ~/.t3/worktrees/Verstehen/t3-012fac8b-391a93dca0d8cb23/backend/src/verstehen/__init__.py",
+   "desktop_log": [
+    "INFO verstehen.desktop.egl Keeping every EGL driver: the screens' drivers are []",
+    "INFO verstehen.desktop.renderer_allocator Using the allocator libjemalloc.so.2 in Chromium's processes"
+   ],
+   "after": {
+    "current_mb": 3569,
+    "some_avg10": 0.0,
+    "some_total_us": 5757398576
+   }
+  }
+ ]
+}

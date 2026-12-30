@@ -50,6 +50,21 @@ SIDES: dict[str, dict[str, str]] = {
         "__EGL_VENDOR_LIBRARY_FILENAMES": "/usr/share/glvnd/egl_vendor.d/50_mesa.json",
     },
 }
+# The empty fake /sys keeps the EGL choice off, so these differ from "base" in the allocator alone.
+# The launcher script sets mimalloc's options.
+_ALONE = {"BENCH_SYS_DIR": str(ARTIFACTS / "no-sys")}
+_MIMALLOC = ARTIFACTS / "mimalloc-pkg/root/usr/lib/libmimalloc.so.3"
+_JEMALLOC = _ALONE | {"BENCH_ALLOCATOR": "/usr/lib/libjemalloc.so.2"}
+SIDES |= {
+    "mimalloc": _ALONE | {"BENCH_ALLOCATOR": str(_MIMALLOC)},
+    "jemalloc": _JEMALLOC,
+    "jemalloc_small": _JEMALLOC
+    | {
+        "MALLOC_CONF": "dirty_decay_ms:0,muzzy_decay_ms:0,narenas:2,thp:never,tcache:false"
+    },
+}
+# Exchanges in the seeded lesson; 150 makes a heavy one.
+EXCHANGES = int(os.environ.get("BENCH_EXCHANGES", "20"))
 STAGES = (
     "idle",
     "lesson",
@@ -119,7 +134,7 @@ async def seed_normal(data_dir: Path) -> tuple[str, Path]:
         )
         entries_store = EntriesStore(db)
         entries = assessment() + plan_entries()
-        for i in range(1, 21):
+        for i in range(1, EXCHANGES + 1):
             entries.append(UserEntry(text=f"Question {i}: {sentence(rng, 10)}"))
             entries.append(AssistantEntry(parts=[TextPart(text=lesson_text(rng, i))]))
         for offset, entry in enumerate(entries):
@@ -132,7 +147,9 @@ async def seed_normal(data_dir: Path) -> tuple[str, Path]:
         saved = await entries_store.list(sess.id)
         thread = SideThread(
             id="side-1",
-            anchor=SideAnchor(entry_id=saved[-1].entry_id, block_text="Step 20."),
+            anchor=SideAnchor(
+                entry_id=saved[-1].entry_id, block_text=f"Step {EXCHANGES}."
+            ),
         )
         side_chats = SideChatsStore(db)
         for j in range(8):
@@ -390,7 +407,7 @@ def measure(
     evaluate(
         cdp, f"document.querySelector('a[href=\"/session/{session_id}\"]')?.click()"
     )
-    wait_for(cdp, f"{viewport}?.textContent?.includes('Step 20.')")
+    wait_for(cdp, f"{viewport}?.textContent?.includes('Step {EXCHANGES}.')")
     result["timings"]["lesson_open_ms"] = round((time.perf_counter() - start) * 1000)
     time.sleep(2)
     snapshot("lesson")
@@ -445,7 +462,7 @@ def measure(
     evaluate(
         cdp, f"document.querySelector('a[href=\"/session/{session_id}\"]')?.click()"
     )
-    wait_for(cdp, f"{viewport}?.textContent?.includes('Step 20.')")
+    wait_for(cdp, f"{viewport}?.textContent?.includes('Step {EXCHANGES}.')")
     time.sleep(2)
     times = evaluate(cdp, SCROLL)
     gaps = sorted(b - a for a, b in zip(times, times[1:]))
