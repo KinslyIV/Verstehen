@@ -116,8 +116,12 @@ test('demo frames follow the viewport and stay live while zoomed', async ({
 	await expect
 		.poll(async () => readingAt === (readingAt = await readTop()), { intervals: [100] })
 		.toBe(true);
-	await expect(farCard).toBeAttached();
+	const load = page.getByRole('button', { name: 'Load previous messages' });
+	await expect(load).toBeAttached();
 	expect(await readTop()).toBeCloseTo(readingAt, 0);
+	// The demo is older than the newest rows, so it is loaded first.
+	await load.press('Enter');
+	await expect(farCard).toBeAttached();
 	const scrollTo = async (where: 'start' | 'end') => {
 		await expect
 			.poll(
