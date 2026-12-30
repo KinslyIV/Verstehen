@@ -11,14 +11,11 @@ from pathlib import Path
 import httpx2
 import uvicorn
 
-from verstehen.cli import (
-    VerstehenServer,
-    bind_listener,
-    configure_logging,
-    uvicorn_config,
-)
 from verstehen.config import TOKEN_COOKIE, Settings, load_settings
 from verstehen.jobs.workers.headless import DemoRunner
+from verstehen.listener import bind_listener
+from verstehen.logs import configure_logging
+from verstehen.serving import VerstehenServer, uvicorn_config
 from verstehen.terminal.folder_picker import FilePicker, FolderPicker, NotePicker
 
 PREFERRED_PORT = 28420
@@ -98,7 +95,7 @@ class DesktopServer:
                 desktop_token=self.token,
                 spa_dir=spa_directory(),
             )
-            configure_logging(settings)
+            configure_logging(settings.data_dir)
             logging.getLogger(__name__).info(
                 "Starting mode=desktop data_dir=%s port=%s",
                 settings.data_dir,
