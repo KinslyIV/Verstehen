@@ -1,0 +1,5 @@
+extend = "../../ruff.toml"
+
+[lint]
+# The experiment scripts drive Qt directly.
+extend-ignore = ["TID251"]
