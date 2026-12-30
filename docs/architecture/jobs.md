@@ -17,9 +17,9 @@ Backend, `backend/src/verstehen/`:
 | `jobs/contracts.py`, `jobs/markers.py` | inputs and results per kind, LH's delivery texts, and the job markers (`steer_<job id>`) |
 | `jobs/workers/admission.py` | `WorkerAdmission`: the app-wide FIFO gate on worker model requests (default 8), also used by graph extraction |
 | `jobs/workers/research.py`, `search.py`, `web.py` | the researcher; native search, Tavily, or Brave; bounded public-only fetches |
-| `jobs/workers/pdf.py`, `pdf_ops.py`, `teaching/pdf_open.py` | the PDF reader on PyMuPDF (pinned `<2`: 2.x pulls in onnxruntime and numpy); `open_pdf_bytes` is the one opener, shared with PDF figures: it refuses a non-PDF and a password-protected PDF |
+| `jobs/workers/pdf.py`, `pdf_ops.py`, `pdf/open.py` | the PDF reader and figure tools send snapshots to the PDF child. `open_pdf_bytes` refuses a non-PDF and a password-protected PDF. PyMuPDF is pinned `<2` because 2.x pulls in onnxruntime and numpy. |
 | `jobs/workers/visual.py` | SVG figures, photo annotation, and PDF page figures (`crop_page`), rendered with resvg and looked at by the model |
-| `jobs/workers/pdf_figure.py`, `teaching/pdf_figure.py` | `PdfFigureSource`: one snapshot of the PDF's bytes, the page image, and every crop made from it; the sync read, check, and render code (in `teaching/` because `teaching` may not import `jobs`) |
+| `jobs/workers/pdf_figure.py`, `teaching/pdf_figure.py` | `PdfFigureSource`: one snapshot of the PDF's bytes, the page image, and every crop made from it; parent-side snapshot and page validation APIs in `teaching/` |
 | `jobs/workers/demo.py`, `headless.py`, `browser.py` | the demo builder, its mandatory check (`DemoRunner`, `DemoRunResult`, `PlaywrightDemoRunner`, `scheme_allowed`), and, for server mode, demo-browser discovery and download |
 | `desktop/demo_runner.py` | `DesktopDemoRunner`, the desktop's `DemoRunner`: a QtWebEngine page per check (see Demo checks below) |
 | `jobs/workers/common.py` | `WorkerModel`, typed `worker_tool` schema wrapper, CPU work in threads, usage |
@@ -29,6 +29,12 @@ Backend, `backend/src/verstehen/`:
 Frontend, `app/src/lib/jobs/`: `feed.svelte.ts` (the session's job feed), `jobs-panel.svelte` (the
 right panel's Jobs tab with End), and the cards (`dispatch-card`, `marker-card`, `brief-card`,
 `visual-card`, `demo-card` in a sandboxed iframe, `invert-switch`).
+
+The app resolves access and reads each PDF snapshot before passing its bytes to the child.
+A single child performs one operation at a time and exits after five idle seconds, releasing
+MuPDF's caches and allocations. Cancellation or an interrupted child fails the active call.
+Quitting the app stops a running operation. The worker starts again for the next call. The app preserves file validation messages and maps
+native MuPDF errors to their built-in Python base type without importing the library.
 
 ## How it works
 
@@ -125,9 +131,10 @@ right panel's Jobs tab with End), and the cards (`dispatch-card`, `marker-card`,
   `backend/tests/fixtures/workers/demo_runs.json` (a clean demo, console and uncaught errors,
   blocked schemes, failed requests including fetch and XHR in any frame, HTTP error statuses, probe
   values, a demo over 2 MB, and more); `test_demo_runners.py` runs every fixture against both.
-- **The Qt demo runner** (`desktop/demo_runner.py`) runs on the Qt main thread while jobs run on
-  the server thread: a queued signal starts the check, and an asyncio future carries the result
-  back through `call_soon_threadsafe`. Cancelling the waiter aborts the check and deletes its page;
+- **The Qt demo runner** (`desktop/demo_runner.py`) runs on the window process's Qt thread while
+  jobs run in the [server process](frontend-shell.md#desktop-processes), which asks over their
+  private socket. In the window a queued signal starts the check, and an asyncio future carries the
+  result back through `call_soon_threadsafe`. Cancelling the waiter aborts the check and deletes its page;
   closing the app aborts every check. Each check gets its own off-the-record profile with HTTP caching disabled and its own page,
   hosted in a `QWebEngineView` that is shown but never on screen (1280x720, Playwright's
   viewport), so animation frames, timers and `document.visibilityState` behave as in a visible page.

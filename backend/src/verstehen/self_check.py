@@ -24,16 +24,9 @@ def check_resvg() -> str:
 
 
 def check_pymupdf() -> str:
-    import pymupdf
+    from verstehen.pdf.client import pdf_worker
 
-    with pymupdf.open() as document:
-        document.new_page(width=72, height=72)
-        data = document.tobytes()
-    with pymupdf.open(stream=data, filetype="pdf") as document:
-        if len(document) != 1:
-            raise RuntimeError("PDF page count is not 1")
-        document[0].get_pixmap()
-    return "one-page PDF created, opened, and rendered"
+    return pdf_worker.call("self_check")
 
 
 def check_pillow() -> str:

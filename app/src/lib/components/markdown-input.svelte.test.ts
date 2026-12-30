@@ -1,6 +1,7 @@
+import { mount, unmount } from 'svelte';
 import { expect, test, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
-import { userEvent } from 'vitest/browser';
+import { cdp, userEvent } from 'vitest/browser';
 import MarkdownInput from './markdown-input.svelte';
 
 type Props = Parameters<typeof render<typeof MarkdownInput>>[1];
@@ -261,4 +262,32 @@ test('restoring_indented_code_and_unclosed_fences_keeps_backslashes_intact', asy
 	await screen.rerender({ value: '~~~\n\\(x\\)', oninput });
 	await expect.element(box).toHaveTextContent('\\(x\\)');
 	expect(oninput).not.toHaveBeenCalled();
+});
+
+/** A key handler that holds `owner`, standing for the page around a composer. */
+const keydownHolding = (owner: object) => () => void owner;
+
+/** Mounts a composer, types and closes it. Only a weak hold on what its handler holds stays. */
+async function typeAndClose(): Promise<WeakRef<object>> {
+	const owner = {};
+	const page = document.body.appendChild(document.createElement('div'));
+	const props = { 'aria-label': 'Message', onkeydown: keydownHolding(owner) };
+	const composer = mount(MarkdownInput, { target: page, props });
+	await expect.poll(() => page.querySelector('[role=textbox]')).not.toBeNull();
+	page.querySelector<HTMLElement>('[role=textbox]')!.focus();
+	await userEvent.keyboard('hello');
+	expect(page.textContent).toContain('hello');
+	await unmount(composer);
+	page.remove();
+	return new WeakRef(owner);
+}
+
+test('a_closed_composer_does_not_keep_its_handlers_owner', async () => {
+	const closed = await typeAndClose();
+	await expect
+		.poll(async () => {
+			await cdp().send('HeapProfiler.collectGarbage');
+			return closed.deref() === undefined;
+		})
+		.toBe(true);
 });

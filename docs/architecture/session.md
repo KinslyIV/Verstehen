@@ -18,7 +18,7 @@ Backend, `backend/src/verstehen/session/`:
 | `antigravity.py` | `AntigravityService`: the live `agy` conversations (process, ACP session, what it has seen), reuse or reseed, 15-minute idle close, MCP token lookup |
 | `antigravity_turn.py` | `AgyTurn`: one session turn run by `agy`: cuts replies, matches ACP calls to MCP requests, executes our tools, steers, Stop, usage |
 | `antigravity_mcp.py`, `tool_results.py` | the MCP server `agy` calls (our session and plugin tools), and `saved_tool_result` (a tool return to a `ToolResultEntry`, shared with the Pydantic AI loop) |
-| `runtime.py` | `SessionRuntime` (lock, claim, compaction task, failure, deletion, delivery queue), `TurnRun` (task, abort, replayable event log, ~100 ms coalescing), `RuntimeRegistry` |
+| `runtime.py` | `SessionRuntime` (lock, claim, compaction task, failure, deletion, delivery queue), `TurnRun` (task, abort, replayable event log, 25 ms coalescing), `RuntimeRegistry` |
 | `rewind.py` | `RewindService`: what reverting a learner action deletes, and the confirmed, permanent rewind ([below](#rewind)) |
 | `projection.py` | `to_llm_messages`: the one place deciding what the model sees; `retry_drops` and `side_budget_retry_drops` |
 | `context_updates.py` | `SessionDelivery` (queued job markers and composer steers) and the `ContextUpdates` capability run before every model request |
@@ -271,7 +271,8 @@ are the shared ones.
 
 `lib/session/turn-minimap.ts` derives one tick per typed learner message, answered question (not a
 skipped one), and practice problem, each anchored by `messageId` so a click scrolls that item to
-the top of the thread. `turn-minimap.svelte` draws the ticks evenly spaced at the left edge with a
+the top of the thread (loading it first when it is older than
+[what is shown](frontend-shell.md)). `turn-minimap.svelte` draws the ticks evenly spaced at the left edge with a
 fisheye on hover and a preview card, and highlights the last item in view. It renders only on a
 fine pointer at 768 px and wider, once there is at least one tick.
 

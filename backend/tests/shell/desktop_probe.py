@@ -18,6 +18,18 @@ SCRIPT = "document.body.innerText"
 SAVE_DIR = Path(os.environ.get("PROBE_SAVE_DIR", "."))
 EXPECTED_TEXT = sys.argv[2]
 STARTUP_TIMEOUT_SECONDS = 30
+SERVER_MODULES = (
+    "fastapi",
+    "uvicorn",
+    "pydantic_ai",
+    "pymupdf",
+    "aiosqlite",
+    "verstehen.app",
+    "verstehen.serving",
+    "verstehen.store",
+    "verstehen.session",
+    "verstehen.terminal",
+)
 
 
 def main() -> int:
@@ -30,7 +42,6 @@ def main() -> int:
     overlay = shell.view.starting_overlay
     assert overlay is not None
     result: dict[str, object] = {
-        "backend_loaded_when_shown": "verstehen.app" in sys.modules,
         "startup_url": shell.page.url().toString(),
         "startup_text": overlay.text(),
         "startup_visible": overlay.isVisible(),
@@ -62,7 +73,9 @@ def main() -> int:
         result["navigations"] = navigations
         result["startup_removed"] = shell.view.starting_overlay is None
         result["page_background"] = shell.page.backgroundColor().name()
-        result["backend_loaded_after_start"] = "verstehen.app" in sys.modules
+        result["server_modules_in_window"] = [
+            name for name in SERVER_MODULES if name in sys.modules
+        ]
         result["origin"] = shell.page.origin
         result["opened"] = opened
         result["has_icon"] = not shell.view.windowIcon().isNull()

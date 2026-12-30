@@ -1,5 +1,8 @@
 # Status
 
+PDF jobs, figure rendering, and notes conversion run PyMuPDF in a shared child process that
+exits after five idle seconds. See [jobs](architecture/jobs.md).
+
 LearnHarness transfer: desktop Settings now previews import/export against LearnHarness 0.9.3,
 with additive matching, stable copies, explicit export-only Overwrite, backups and stale-preview
 checks. Review corrections now preserve copy lineage, avoid retired ids, scope overwrite to its
@@ -9,16 +12,33 @@ notebooks stay local while paired records and images use normal sync.
 See [storage](architecture/store.md#learnharness-import-and-export).
 
 > One page: where the project is, the next step, and open questions. History lives in git and the
-> PRs. Last update: 2026-12-28 (syllabus coverage refresh after a done block, saved answer drafts,
+> PRs. Last update: 2026-12-29 (the desktop's server in its own process, syllabus coverage refresh after
+> a done block, saved answer drafts,
 > Codex idle stop, Marimo Visualizer).
 
 ## Where we are
 
+- A long lesson opens on its newest messages with **Load previous messages** above
+  ([frontend shell](architecture/frontend-shell.md)). On the laptop, a 150-exchange lesson is fully
+  loaded in under 2 s instead of over 9 s, with about 140 MB less memory. A jump to the oldest
+  message takes about 0.24 s, and a fast swipe right after it can show blanks for up to 0.8 s.
+- The desktop runs its server in a child process: a server that dies leaves the window open with
+  **Reload**, and the window and server log to `desktop.log` and `verstehen.log`
+  ([desktop processes](architecture/frontend-shell.md#desktop-processes)). Not yet checked by hand
+  on the laptop, and not built or run on macOS.
+- Long lessons are smoother: following a reply no longer stops by itself when a message holds wide
+  code or math, an older long reply keeps its height, and the memory cleanup waits for a pause in
+  the learner's input ([frontend shell](architecture/frontend-shell.md)).
+- Desktop: a dead or hung page no longer blocks closing or quitting, a dead page offers
+  **Reload**, and two instances started together both start
+  ([frontend shell](architecture/frontend-shell.md)). Not yet checked by hand on the laptop.
 - **0.4.1** is released. Reopening a Code session [replays its terminal](architecture/terminal.md)
   at the sizes the output was written for, so a narrow pane no longer loses output or cuts the
   prompt. In a short window the mouse wheel scrolls the question card again.
 - Google Antigravity no longer shows **Needs sign-in** on a machine without a keyring, such as
   the sync server: `agy`'s [login file](architecture/providers.md) is linked into its private folder.
+- Closing a lesson after sending a message now frees it: the message box's undo history kept the
+  whole closed lesson in memory.
 - Codex no longer stays running after the app-launch model refresh: listing models
   [stops it again](architecture/providers.md) unless a conversation or sign-in still uses it.
 - [Marimo Visualizer](architecture/plugins.md#marimo-visualizer) adds optional inline Python

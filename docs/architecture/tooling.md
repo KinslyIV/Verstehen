@@ -19,13 +19,14 @@ the fake model, the verify flows, the console entry, the desktop entry and self-
 | `tools/` | custom checks and runners, each tested in `tools/tests/`: `check_comments.py` (≤ 3 lines per comment block), `check_migrations.py` (migration lock), `check_feature_map.py` (every verify flow is in the feature map), `test_areas.py` (enforces 9-area organization across `backend/tests/<area>/`, frontend Vitest globs, and `app/verify/<area>/`, and routes `pytest`, `vitest`, and `verify`), `api_types.py` (generated types are fresh), `verify_build.py` (the SPA build guard), `dev.py` (`make dev`) |
 | `ruff.toml`, `*/ruff.toml`, `pyrefly.toml`, `backend/pyproject.toml` | Python 3.14 (`backend/.python-version`), heavy dependencies imported inside the functions that use them (guarded by `backend/tests/shell/test_startup_imports.py`), lint, banned APIs per package, types, import-linter layers, pytest (`live` and `slow` markers; xdist `-n auto` via `tools/test_areas.py`) |
 | `app/eslint.config.*`, Prettier, Vitest | frontend lint with boundaries, format, unit and browser-mode component tests |
-| `backend/src/verstehen/arguments.py`, `cli.py`, `config.py` | the command line (`parse_arguments`, parsed once; the mode comes from `--server` or `VERSTEHEN_SERVER=1`), the console entry `verstehen.cli:main`, the browser-only and `--server` backend (`serve`, logging, `uvicorn_config`), the `mint-token` and `desktop` subcommands, and environment settings |
-| `backend/src/verstehen/desktop/` | the Qt shell (`shell.py`, `server.py`, `demo_runner.py`, `links.py`, `pages.py`) and `__main__.py` (`python -m verstehen.desktop`, which runs `verstehen.cli:main` with `desktop` appended); [frontend shell](frontend-shell.md), [jobs](jobs.md) |
-| `backend/src/verstehen/self_check.py` | `verstehen --self-check`: resvg, PyMuPDF, Pillow, `regex`, the prompts, an offline demo page (`qt-demo` in the desktop bundle, `playwright` and `headless` in the server bundle, chosen by whether PySide6 imports), the Claude CLI, and the MCP stack with core MCP Servers plugin activation in the desktop bundle |
+| `backend/src/verstehen/arguments.py`, `cli.py`, `config.py` | the command line (`parse_arguments`, parsed once; the mode comes from `--server` or `VERSTEHEN_SERVER=1`), the console entry `verstehen.cli:main`, the `mint-token` and `desktop` subcommands, and environment settings. `cli.py` imports the server and store only when a mode needs them, because the desktop window runs through it |
+| `backend/src/verstehen/serving.py`, `logs.py`, `listener.py` | uvicorn around the app (`serve` for browser-only and `--server`, `uvicorn_config`, shared with the desktop's server process), file logging, and binding a listener |
+| `backend/src/verstehen/desktop/` | the Qt shell (`shell.py`, `demo_runner.py`, `folder_picker.py`, `links.py`, `pages.py`), its server process (`server.py`, `server_process.py`, `window_link.py`, `native_host.py`, `channel.py`, `messages.py`) and `__main__.py` (`python -m verstehen.desktop`, which runs `verstehen.cli:main` with `desktop` appended); [frontend shell](frontend-shell.md), [jobs](jobs.md) |
+| `backend/src/verstehen/self_check.py` | `verstehen --self-check`: resvg, PDF child startup and rendering, Pillow, `regex`, the prompts, an offline demo page (`qt-demo` in the desktop bundle, `playwright` and `headless` in the server bundle, chosen by whether PySide6 imports), the Claude CLI, and the MCP stack with core MCP Servers plugin activation in the desktop bundle |
 | `backend/src/verstehen/providers/fake.py`, `app/verify/scripts/*.json` | the scripted fake model and its reply scripts |
 | `app/verify/<area>/*.flow.ts`, `fixtures.ts`, helpers | fake-model Playwright flows grouped by the 9 architecture areas; `playwright.config.ts` |
 | `app/verify-live/`, `playwright.live.config.ts` | the one real-model flow (Claude Code Haiku) |
-| `backend/packaging/` | `verstehen.spec` (PyInstaller) and `entrypoint.py` (the frozen entry) |
+| `backend/packaging/` | `verstehen.spec` (PyInstaller), `entrypoint.py` (the frozen entry) and `child_hook.py` (keeps Qt out of the frozen child processes) |
 | `packaging/` | `Dockerfile` (the prepared `verstehen-build` Arch image), `build.sh`, `container.sh`, `compile.sh`, `PKGBUILD`, `macos.sh`, `smoke.py`, `icons/` (the package icons and the window icon), the desktop entry, and `android.sh` (the `make android-*` targets) |
 | `.github/workflows/ci.yml`, `macos.yml`, `android.yml`, `release.yml` | Ubuntu CI and Android debug builds on PRs into `main`; macOS disk images on PRs into `dev` and `main` and pushes to `main`; Arch, macOS, and signed Android releases on `vX.Y.Z` tags |
 | `.claude/skills/verify/SKILL.md` (also `.agents/skills/verify`) | the verify skill: how to run flows and what evidence to keep |
@@ -54,6 +55,10 @@ the fake model, the verify flows, the console entry, the desktop entry and self-
   `ThreadPoolExecutor` still starts once Qt has loaded. No pytest process imports PySide6: Qt tests run a probe
   script in a subprocess (`backend/tests/shell/desktop_probe.py`,
   `backend/tests/jobs/desktop_demo_probe.py`), with `QT_QPA_PLATFORM=offscreen`.
+  `backend/tests/shell/renderer_probe.py` kills or hangs the real renderer and closes the window,
+  or kills the server process and reloads. `test_server_process.py`, `test_desktop_processes.py`
+  and `test_window_channel.py` cover the server child, the launched command's processes, and the
+  messages between them.
 - **Two extras.** `desktop` is `PySide6-Essentials` and `PySide6-WebEngine`; `server` is
   Playwright. The dev environment has both (`verstehen[desktop,server]`), so tests cover both
   runners; the desktop bundle has no Playwright (`excludes` in `verstehen.spec`), and the server
@@ -106,7 +111,9 @@ the fake model, the verify flows, the console entry, the desktop entry and self-
   shipped binary links to (`UNUSED_QT_LIBRARY`), `qml/`, the QML debugger plugins, and every
   translation except English and German (about 170 MB unpacked). `entrypoint.py` points `VERSTEHEN_SPA_DIR` and `VERSTEHEN_ICONS_DIR` at
   them, opens the desktop when run without arguments, and refuses `--server` (server mode runs
-  from the server bundle). The pure-Python server bundle (`/usr/lib/verstehen/server-bundle/`:
+  from the server bundle). The app runs itself again for its child processes, with a flag:
+  the desktop's server, the PDF worker, and a terminal's PTY. PyInstaller's own PySide6 hook would
+  import Qt in each, so `child_hook.py` runs first and blocks it in the server and PDF processes. The pure-Python server bundle (`/usr/lib/verstehen/server-bundle/`:
   wheel + `requirements.txt` exported with `--extra server`, for SSH server provisioning) is built
   next, and `compile.sh` fails if that file names PySide6 or shiboken6
   (`backend/tests/sync/test_server_bundle.py` runs the same export). The frozen app must not
@@ -114,8 +121,10 @@ the fake model, the verify flows, the console entry, the desktop entry and self-
 library finds the Qt libraries it links to, then runs the frozen `--self-check` and starts
   the app offscreen (`QT_QPA_PLATFORM=offscreen`, with `--no-sandbox --disable-gpu` for the smoke
   run only): the window's own API calls must return 200 with the cookie (read from the access
-  log), `/` is served, `/api/health` without the cookie is 403, SIGTERM exits 0 with no process
-  left in the app's session, and the migrations have run. `makepkg` writes
+  log), `/` is served, `/api/health` without the cookie is 403, the window and one server process
+  are both running (on Linux the server has loaded no Qt), SIGTERM exits 0 with no process left in
+  the app's session, and the migrations have run. A second launch kills the server process: the
+  window stays up, and SIGTERM still leaves nothing. `makepkg` writes
   `dist/verstehen-<version>-1-x86_64.pkg.tar.zst`; its `depends` lists the Qt and Chromium runtime
   libraries. Neither Chromium nor the Claude Code CLI is bundled. `make app-image` refreshes the
   image.

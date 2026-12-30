@@ -70,6 +70,7 @@ from verstehen.jobs.workers.browser import (
 from verstehen.jobs.workers.headless import DemoRunner
 from verstehen.lh_transfer.service import TransferService
 from verstehen.memory import trim_memory
+from verstehen.pdf.client import pdf_worker
 from verstehen.plugins.core import CORE_PLUGINS
 from verstehen.plugins.mcp_servers import read_mcp_access
 from verstehen.plugins.service import PluginService
@@ -219,6 +220,7 @@ def create_app(
             state = app.state
             state.database = database
             state.data_dir = settings.data_dir
+            shutdown.callback(pdf_worker.interrupt)
             state.devices_store = DevicesStore(database)
             state.runtimes = runtimes = RuntimeRegistry()
             sessions_store = SessionsStore(database)

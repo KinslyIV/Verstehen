@@ -690,7 +690,7 @@ stale grade.
   file reopened per operation. Crop fractions are rounded to 4 decimals after subtraction (LH keeps
   float noise), and LH's "loading image" and "rendering page N" job activity lines are not added.
   A file that is not a PDF, or is password protected, fails with "File is not a PDF" / "PDF is
-  password protected" (one shared opener, `teaching/pdf_open.py`), not pdf.js's "Invalid PDF structure."
+  password protected" (one shared opener, `pdf/open.py`), not pdf.js's "Invalid PDF structure."
 - **"Pages read" counts the pages actually returned.**
 
 ### Side chat
@@ -1010,11 +1010,18 @@ stale grade.
 - **Off-screen transcript rows are `content-visibility` placeholders** so a long lesson opens
   fast, and once every row has content they are drawn two at a time in idle time so the scrollbar
   knows their real height; LH renders every row.
-- **Opening a lesson renders its newest 12 rows' content first** and older rows' content 6 per
-  painted frame, so the lesson's end shows in well under half the time; those 12 rows skip the
-  placeholder so the lesson opens pinned to the bottom without a jump. LH renders every row at once.
+- **Opening a lesson renders its newest 12 rows' content first** and older rows' content a few
+  milliseconds' worth per painted frame, pausing while the learner scrolls, so the lesson's end
+  shows in well under half the time; those 12 rows skip the placeholder so the lesson opens pinned
+  to the bottom without a jump. LH renders every row at once.
 - **Streamed text is revealed in whole words about 30 times a second**, faster as the backlog grows,
   and snaps when the stream ends or reduced motion is set; LH shows text as it arrives.
+- **A long lesson opens on its newest messages** (experiment): about the newest 40 transcript
+  rows, from the learner's message that started that exchange, with **Load previous messages**
+  above adding about 40 more; an undecided proposal, pending question or linked problem older than
+  that is included. Added rows are placeholders until filled: what will be seen at once, the rest
+  over the next frames, and a jump to such a row scrolls instantly. Until loaded and filled, older
+  messages are out of find-in-page, text selection and the accessibility tree. LH renders every row.
 - **Demo iframes load near the viewport and unload far off-screen** (about two viewport heights),
   so a demo scrolled far away resets when it comes back; a zoomed demo is never unloaded. LH keeps
   every demo alive.

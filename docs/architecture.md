@@ -9,13 +9,13 @@ in [decisions](decisions.md).
 
 ```mermaid
 flowchart LR
-  subgraph Desktop[Desktop app: one PySide6 process, PyInstaller onedir]
-    subgraph Main[Qt main thread]
+  subgraph Desktop[Desktop app: one PyInstaller onedir, two processes]
+    subgraph Main[Window process: PySide6]
       Shell[DesktopShell<br/>QWebEngineView<br/>desktop/]
       Runner[DesktopDemoRunner<br/>hidden QtWebEngine pages]
       Picker[DesktopFolderPicker<br/>native folder dialog]
     end
-    subgraph Server[Server thread: uvicorn]
+    subgraph Server[Server process: uvicorn, no Qt]
       API[FastAPI routes + the built SPA<br/>api/]
       Services[services and live runtimes<br/>session/ jobs/ sidechat/ graph/ terminal/]
       Agents[Pydantic AI agents<br/>teaching/ providers/]
@@ -26,20 +26,21 @@ flowchart LR
   API --> Services --> Agents
   Services --> Store
   Agents --> Models[Claude Code CLI<br/>ChatGPT accounts]
-  Services -- demo checks --> Runner
-  Services -- pick folder --> Picker
+  Services -- "demo checks (private socket)" --> Runner
+  Services -- "pick folder (private socket)" --> Picker
   Shell -- "WebSocket, terminals" --> API
 ```
 
-- **One process owns the data.** The desktop process is the only reader and writer of the SQLite
+- **One process owns the data.** The server process is the only reader and writer of the SQLite
   database (`<data dir>/verstehen.db`) and the data directory (`~/.local/share/verstehen`, or
   `VERSTEHEN_DATA_DIR`). `verstehen --server` is the same backend without Qt, run on a server; it
   checks demos in Playwright's Chromium ([tooling](architecture/tooling.md)).
 - **The shell stays thin.** [`desktop/shell.py`](../backend/src/verstehen/desktop/shell.py) shows the
-  window at once with a starting page, starts uvicorn on a thread, waits for a healthy `/api/health`,
-  sets the per-launch token as an HttpOnly cookie, and loads the app from the server's own origin.
-  The page needs no connection lookup: every request is same-origin. If the server dies, the app
-  quits.
+  window at once with a starting page, starts the server as a child process, waits until it says it
+  is listening, sets the per-launch token as an HttpOnly cookie, and loads the app from the server's
+  own origin. The page needs no connection lookup: every request is same-origin. If the server dies,
+  the window stays, says so, and **Reload** starts a new one on the same address.
+  [Desktop processes](architecture/frontend-shell.md#desktop-processes) says who owns what.
 - **Development and the app run on different machines.** Agents work on Pixal (Ubuntu) and build
   the Arch package in a container; the user installs it on the Arch laptop. See
   [tooling](architecture/tooling.md).

@@ -14,8 +14,9 @@
 		type TurnTick
 	} from './turn-minimap.js';
 
-	/** Side rail with one tick per exchange; must sit inside a message scroller provider. */
-	let { ticks }: { ticks: TurnTick[] } = $props();
+	/** Side rail with one tick per exchange; must sit inside a message scroller provider.
+	 * `reveal` readies a tick's message before the rail jumps there, and says how to scroll. */
+	let { ticks, reveal }: { ticks: TurnTick[]; reveal?: (id: string) => ScrollBehavior } = $props();
 	const { scrollToMessage } = useMessageScroller();
 	const visibility = useMessageScrollerVisibility();
 	const activeId = $derived(activeTickId(ticks, visibility.visibleMessageIds));
@@ -35,7 +36,9 @@
 
 	function jump(index: number | undefined) {
 		const tick = index === undefined ? undefined : ticks[index];
-		if (tick) scrollToMessage(tick.id, { align: 'start', behavior: 'smooth' });
+		if (!tick) return;
+		const behavior = reveal?.(tick.id) ?? 'smooth';
+		scrollToMessage(tick.id, { align: 'start', behavior });
 	}
 </script>
 

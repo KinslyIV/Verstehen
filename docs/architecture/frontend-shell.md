@@ -28,7 +28,7 @@ LearnHarness spec: behavior from LH, look from T3 Code ([overview](../learnharne
 | `src/lib/components/ui/` | shadcn-svelte components, generated with its CLI (excluded from the comment check) |
 | `src/lib/components/reasoning.svelte` | the thinking row |
 | `src/lib/api/client.ts` (`openExternal`, `onLinkRefused`) | opening an external link with `window.open`, and the `verstehen:link-refused` window event the desktop shell raises when it declines one |
-| `backend/src/verstehen/desktop/` | the Qt shell that hosts this page on the desktop: window, starting and failure pages, link rules, downloads, DevTools ([architecture](../architecture.md)) |
+| `backend/src/verstehen/desktop/` | the Qt shell that hosts this page on the desktop: window, starting and failure pages, link rules, downloads, DevTools, and the server process behind it ([Desktop processes](#desktop-processes)) |
 | `capacitor.config.ts`, `android/` | the Capacitor Android project around the static build (`webDir: build`, `androidScheme: 'http'`, app id `local.verstehen.app`): manifest, backup rules, and `CleartextGuard` / `GuardedWebViewClient` in `android/app/src/main/java/local/verstehen/app/`; generated parts (copied web assets, builds) are git-ignored |
 
 `obsidian-markdown.ts` configures Crepe so saved notes stay readable in Obsidian (no escapes in
@@ -154,7 +154,10 @@ cards in a preview dialog and displays source selection only when restart needs 
 - **Idle memory cleanup:** the desktop shell starts Chromium with `--expose-gc`, and
   `scheduleCleanup` (`layout/idle-cleanup.ts`) runs a last-resort collection 5 s after the last
   navigation, finished turn, closed PDF, hidden window (`visibilitychange`), or disposed Code
-  terminal (`live-terminals.svelte.ts`), which returns freed memory to the system. Each module-level Markdown cache registers once through `LruCache`.
+  terminal (`live-terminals.svelte.ts`), which returns freed memory to the system. The collection
+  blocks the page, so it waits until the learner's wheel, pointer, touch, and key input has paused
+  for 5 s, and no longer than a minute. Scroll events don't count: following a reply fires them. Each module-level Markdown cache registers once
+  through `LruCache`.
   Every cleanup clears streaming Markdown trees. Hiding the window also requests eviction of settled HAST, Shiki tokens,
   memoized block/math/tool-content parses, and Mermaid SVGs before collection. A later quiet cleanup
   request preserves pending eviction; navigation and finished turns keep settled caches for fast
@@ -165,9 +168,11 @@ cards in a preview dialog and displays source selection only when restart needs 
   uses relative URLs with no connection lookup, no token header, and no CORS. The shell
   (`desktop/shell.py`) owns the first and last screens: the window is visible at once with a quiet
   "Starting Verstehen…" native Qt overlay. A start that fails or takes over 30 s shows a
-  "couldn't start" page with the reason and log path (`desktop/pages.py`). The app loads after
-  the server is healthy; the overlay resizes with the view and is deleted when loading finishes
-  (immediately on startup failure). The page background stays dark during loading. Normal startup never loads
+  "couldn't start" page with the reason and log path (`desktop/pages.py`). The listener listens as soon as it
+  is bound, so two instances starting together get different ports (requests queue until the app
+  is ready). The app loads once
+  the server says it is listening; the overlay resizes with the view and is deleted when that load
+  finishes (immediately on startup failure). The page background stays dark during loading. Normal startup never loads
   an HTML `data:` page. Chromium disables the Back-Forward Cache and requests a renderer process
   limit of one, preserving existing flags alongside exposed page GC. The token is set as an
   HttpOnly, SameSite=Strict cookie in the window's cookie store, so the page never sees the token.
@@ -182,6 +187,14 @@ cards in a preview dialog and displays source selection only when restart needs 
   and to child processes via the environment, preserving user overrides. The page may write to
   the clipboard (`JavascriptCanAccessClipboard`, for the Copy buttons) but not read it; without
   that attribute `navigator.clipboard.writeText` never settles in QtWebEngine.
+- **Closing and a dead page:** closing the window (also on SIGINT or SIGTERM) first polls the
+  page's `window.saveNotesForClose()` until it answers `ready`; `blocked` (a note conflict) keeps
+  the window open. Without a renderer process the window closes at once, and a renderer that dies
+  during the wait ends it. A page that gives no answer for 15 s (`NOTES_SILENCE_SECONDS`, restarted
+  by every answer, so a long save is never cut off) is closed anyway, losing edits it had not sent.
+  A page that keeps answering `saving` is waited for. When the renderer dies, the window shows "The
+  page stopped working" with a **Reload** link to the same URL (`stopped_page`); the server keeps
+  running. A server that dies is covered in [Desktop processes](#desktop-processes).
 - **Links and windows:** the window stays on the app's origin. `acceptNavigationRequest` and
   `newWindowRequested` open exactly the ChatGPT sign-in URLs (`auth.openai.com`) and the Claude
   Code setup page in the system browser (`desktop/links.py`); every other navigation is refused.
@@ -205,19 +218,64 @@ cards in a preview dialog and displays source selection only when restart needs 
   remembers its real height and the scrollbar stops jumping on the first scroll through a lesson.
   Demo cards still grow when first seen, because they fill in their content only on screen. The
   newest 12 entries (`DeferredRow` `eager`) skip the placeholder, so the view opens pinned at the
-  bottom without a frame where their real heights push it away.
+  bottom without a frame where their real heights push it away. They still remember their height,
+  so a long reply does not collapse and move the view when newer entries push it out of the 12.
 - **Late content holds its space:** while an image loads, `image-placeholder.svelte` takes the
   image's size (the image card's stored size, or the figure SVG's own size), and a diagram whose
   renderer is already loaded draws in its first frame, so nothing pushes the text when it arrives.
-- **Newest rows first:** when a lesson opens, `session-thread.svelte` mounts every row but wraps
-  each entry in a `DeferredRow`; the scroller items of all but the last 12 entries mount empty,
-  and their content renders 6 entries per painted frame. The row count never changes, so the
-  scroller's prepend and append logic stays out of it, and an off-screen row keeps its
-  placeholder size while its content renders, so the scroll position does not move.
+- **Newest rows first:** each shown entry sits in a `DeferredRow`, and `TranscriptFill`
+  (`lib/session/transcript-fill.svelte.ts`) decides which have content. The last 12 entries at
+  opening and everything appended since mount filled; older ones are 10rem placeholders, filled
+  those nearest the view first, `FILL_BUDGET_MS` worth (at least one) per painted frame, pausing
+  while the learner scrolls. Scrolling never mounts or empties a row. Each fill holds the row being
+  read in place, with native scroll anchoring off so it is corrected only once. Idle drawing
+  (`measureRows`) and the memory cleanup run after filling. Rows older than those first 12 are
+  `aria-live="off"`, so a screen reader hears new replies and not the history filling in.
+- **Older messages** (experiment): `session-thread.svelte` shows the entries from `shownStart`
+  (`lib/session/transcript-window.ts`) on: the newest `OPEN_ROWS`, back to the start of that
+  exchange (a typed message, an answered question or a practice action), and further for a pending
+  question, active or linked problem, or undecided proposal. The start only moves earlier, so
+  appending never removes a row and nothing mounts or unmounts on scroll. Both counts are of
+  drawn rows (`hasRow`, built from what the template branches on), so a tool-only reply is not one.
+  **Load previous
+  messages** adds `LOAD_ROWS` rows as placeholders, fills and draws (`drawRows`) about a screenful
+  nearest the view, and leaves the rest to the filling above. A minimap tick or plan step older
+  than the start loads back to it first; one into a placeholder fills a screenful at the target and
+  scrolls instantly. The request, plan, summaries, coverage and minimap keep the whole history.
 - **Settings → Tools on the desktop:** the Demo browser section is hidden when `/api/health` says
   `desktop: true`, because the desktop checks demos in its own engine ([jobs](jobs.md)).
 - **Settings → Models:** the slot pickers, then a refresh button with a status line (updated, which
   accounts could not be reached, or the request failure); see [providers](providers.md).
+
+## Desktop processes
+
+`python -m verstehen.desktop`, `verstehen desktop` and the packaged app open the **window process**,
+which starts the **server process** as its child (`desktop/`, POSIX only). There is no other desktop
+mode; `--server` and browser-only runs are unrelated and have no window.
+
+| | Window process | Server process |
+|---|---|---|
+| Entry | `shell.run_desktop` | `server.main`: `-m verstehen.desktop.server`, or the packaged app run with `--desktop-server-child` |
+| Owns | the window and web profile, native dialogs, demo checks, the listener, the token | the app (`create_app`), the database, turns, jobs, terminals |
+| Never loads | the app, uvicorn, the store (`cli.py` imports them only for the modes that need them) | Qt |
+| Log | `logs/desktop.log` | `logs/verstehen.log` |
+
+- **What they inherit and say.** The child gets two file descriptors: the listener and one end of a
+  private socket pair. Neither is passed on to what the server starts. The token is the window's
+  first message, never in argv or the environment. Messages are JSON lines (`messages.py`): the
+  server says `ready` or `start-failed`, and asks for `demo-run`, `pick-folder`, `pick-files` and
+  the note dialogs (`window_link.py`); the window answers on a loop thread of its own
+  (`native_host.py`), and cancelling either side cancels the other.
+- **The listener** stays with the window (`server_process.py`), so the page's address, and with it
+  its `localStorage`, survives a restart. It prefers port 28420 (`VERSTEHEN_DESKTOP_PORT`), else any
+  free one.
+- **Server death.** The window stays and shows **The server stopped** with **Reload**. Following it
+  starts a new child on the same listener and returns to the same address; requests queued while no
+  server ran are dropped, not replayed. A restart that fails says why and offers Reload again.
+  Nothing restarts by itself.
+- **Shutdown.** Closing the window (after notes are saved) sends the child SIGTERM and kills it after
+  10 s. The child is in its own process group, so Ctrl+C in a terminal reaches only the window. A
+  child whose socket closes, because the window was killed, stops itself the same way.
 
 ## Workspace controls
 
