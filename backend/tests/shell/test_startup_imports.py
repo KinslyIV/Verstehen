@@ -9,6 +9,9 @@ from pathlib import Path
 
 import pytest
 
+from verstehen.desktop import SERVER_CHILD_FLAG
+from verstehen.pdf import CHILD_FLAG
+
 HEAVY_MODULES = (
     "acp",
     "anthropic",
@@ -214,6 +217,7 @@ def test_the_desktop_window_loads_heavy_modules_on_first_use(
     assert json.loads(result.stdout.splitlines()[-1]) == {
         "qt_loaded": True,
         "heavy_at_startup": [],
+        "server_in_window": [],
         "rendered_png": True,
         "resvg_loaded_on_use": True,
     }
@@ -261,6 +265,44 @@ print([name for name in ("pydantic", "aiosqlite", "PySide6") if name in sys.modu
         check=True,
     )
     assert result.stdout.strip() == "[]"
+
+
+def test_the_server_process_starts_without_qt(tmp_path: Path):
+    packaging = Path(__file__).parents[2] / "packaging"
+    code = f"""
+import sys
+sys.path.insert(0, {str(packaging)!r})
+import entrypoint
+import verstehen.desktop.server
+import verstehen.app
+
+loaded = [name for name in sys.modules if name.startswith(("PySide6", "shiboken"))]
+assert not loaded, loaded
+"""
+    _run_python(code, tmp_path)
+
+
+@pytest.mark.parametrize(
+    ("first_argument", "blocked"),
+    [(SERVER_CHILD_FLAG, True), (CHILD_FLAG, True), ("desktop", False)],
+)
+def test_the_packaged_apps_hook_keeps_qt_out_of_its_child_processes(
+    first_argument: str, blocked: bool, tmp_path: Path
+):
+    hook = Path(__file__).parents[2] / "packaging" / "child_hook.py"
+    code = f"""
+import importlib, runpy, sys
+sys.argv = ["verstehen", {first_argument!r}]
+runpy.run_path({str(hook)!r})
+try:
+    importlib.import_module("PySide6.QtCore")  # what PyInstaller's own hook does
+except ImportError:
+    blocked = True
+else:
+    blocked = False
+assert blocked is {blocked}
+"""
+    _run_python(code, tmp_path)
 
 
 def test_the_desktop_app_loads_and_serves_without_playwright(tmp_path: Path):

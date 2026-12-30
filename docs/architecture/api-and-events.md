@@ -117,12 +117,13 @@ the event stream ends.
   checks `Origin`.
 - **Browser-only mode** (neither `--server` nor `VERSTEHEN_SERVER`, as in `make dev` and `make verify`): LH's Host check
   and cross-site write check; `VERSTEHEN_ALLOWED_HOSTS` adds names.
-- **Startup:** `DesktopServer` (`desktop/server.py`) binds `127.0.0.1:28420` (a fixed port keeps the
-  page origin, and so its `localStorage`, stable; any free port if that is taken), runs uvicorn on
-  a background thread with that listener, and polls `/api/health` with the cookie until it answers
-  200 or 30 s pass. No stdin-EOF watcher exists: closing the window stops
-  uvicorn (`should_exit`, joined for up to 10 s), and a server that exits while the window is open
-  closes the app. `--server` and browser-only runs use `serve` in `cli.py`, print one `{"port": N}` stdout line once they listen (the verify flows and `make dev` read it), and exit on SIGTERM.
+- **Startup:** the desktop window binds `127.0.0.1:28420` (a fixed port keeps the page origin, and
+  so its `localStorage`, stable; any free port if that is taken) and hands the listener to its
+  server process, which says when it is listening; the window gives up after 30 s. Restart and
+  shutdown are in [frontend shell](frontend-shell.md#desktop-processes). `--server` and
+  browser-only runs use `serve` in `serving.py`, print one `{"port": N}` stdout line once they
+  listen (the verify flows and `make dev` read it), and exit on SIGTERM. A window that cannot do
+  what the server asked (a dialog or demo check) is a 503 `{error}`.
 - SSE is read with `fetch` streaming, not `EventSource`, so the token stays in a header. A stream
   cut by the network is reopened with backoff; see [frontend-shell](frontend-shell.md).
 - **Remote clients** (the Android app, or a build with `PUBLIC_VERSTEHEN_CLIENT=remote`) send

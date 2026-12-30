@@ -1,6 +1,5 @@
 import json
 import os
-import socket
 import subprocess
 import sys
 from pathlib import Path
@@ -9,7 +8,6 @@ import pytest
 
 from verstehen.desktop.links import navigation_for
 from verstehen.desktop.pages import failure_page
-from verstehen.desktop.server import DesktopServer, ServerStartupError
 
 ORIGIN = "http://127.0.0.1:28420"
 PROBE = Path(__file__).with_name("desktop_probe.py")
@@ -62,34 +60,13 @@ def test_the_failure_page_says_what_happened():
     assert "/data/logs/verstehen.log" in failure
 
 
-def test_a_server_that_cannot_start_reports_why(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-):
-    monkeypatch.setenv("VERSTEHEN_DATA_DIR", str(tmp_path))
-    monkeypatch.setenv("VERSTEHEN_SPA_DIR", str(tmp_path / "missing"))
-    server = DesktopServer(on_exit=lambda: None)
-    with pytest.raises(ServerStartupError, match="missing"):
-        server.start()
-    server.stop()
-
-
-def test_a_server_that_is_not_healthy_in_time_reports_the_wait(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-):
-    monkeypatch.setenv("VERSTEHEN_DATA_DIR", str(tmp_path))
-    monkeypatch.setenv("VERSTEHEN_SPA_DIR", str(tmp_path))
-    server = DesktopServer(on_exit=lambda: None)
-    server.start()
-    try:
-        with pytest.raises(ServerStartupError, match="took longer than 0 seconds"):
-            server.wait_until_healthy(timeout=0)
-        server.wait_until_healthy()
-    finally:
-        server.stop()
-
-
 def run_probe(
-    script: Path, tmp_path: Path, spa_dir: Path, *args: str, **extra_env: str
+    script: Path,
+    tmp_path: Path,
+    spa_dir: Path,
+    *args: str,
+    timeout: float = 60,
+    **extra_env: str,
 ) -> dict:
     (tmp_path / "saved").mkdir(exist_ok=True)
     env = {
@@ -106,7 +83,7 @@ def run_probe(
         env=env,
         capture_output=True,
         text=True,
-        timeout=60,
+        timeout=timeout,
         check=False,
     )
     assert done.returncode == 0, done.stderr
@@ -167,8 +144,7 @@ def test_the_window_loads_the_app_with_the_token_cookie(tmp_path: Path):
         "</script></body>"
     )
     result = run_probe(PROBE, tmp_path, spa, "6", "health 200")
-    assert result["backend_loaded_when_shown"] is False
-    assert result["backend_loaded_after_start"] is True
+    assert result["server_modules_in_window"] == []
     assert result["origin"].startswith("http://127.0.0.1:")
     assert result["text"] == "health 200"
     assert result["has_icon"] is True
@@ -222,77 +198,13 @@ def test_the_window_shows_the_failure_when_the_data_dir_is_a_file(tmp_path: Path
     assert "data" in result["text"]
 
 
-def test_stop_before_or_during_start_leaves_no_server_running(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-):
-    monkeypatch.setenv("VERSTEHEN_DATA_DIR", str(tmp_path))
-    monkeypatch.setenv("VERSTEHEN_SPA_DIR", str(tmp_path))
-
-    early = DesktopServer(on_exit=lambda: None)
-    early.stop()
-    early.start()
-    early.wait_until_healthy()
-    assert early._thread is None and early._listener is None and early.port == 0
-
-    import verstehen.desktop.server as desktop_server
-
-    racing = DesktopServer(on_exit=lambda: None)
-    original_config = desktop_server.uvicorn_config
-
-    def stop_during_start(
-        settings,
-        demo_runner=None,
-        folder_picker=None,
-        file_picker=None,
-        note_picker=None,
-    ):
-        racing.stop()
-        return original_config(
-            settings, demo_runner, folder_picker, file_picker, note_picker
-        )
-
-    monkeypatch.setattr(desktop_server, "uvicorn_config", stop_during_start)
-    racing.start()
-    racing.wait_until_healthy()
-    assert racing._thread is None and racing._listener is None and racing.port == 0
-
-
-def test_two_servers_starting_together_both_start(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-):
-    import verstehen.desktop.server as desktop_server
-
-    monkeypatch.setenv("VERSTEHEN_DATA_DIR", str(tmp_path))
-    monkeypatch.setenv("VERSTEHEN_SPA_DIR", str(tmp_path))
-    with socket.socket() as free:
-        free.bind(("127.0.0.1", 0))
-        preferred = free.getsockname()[1]
-    monkeypatch.setattr(desktop_server, "PREFERRED_PORT", preferred)
-    original_config = desktop_server.uvicorn_config
-    first, second = (DesktopServer(on_exit=lambda: None) for _ in range(2))
-
-    def start_the_second_meanwhile(*args):
-        monkeypatch.setattr(desktop_server, "uvicorn_config", original_config)
-        second.start()
-        second.wait_until_healthy()
-        return original_config(*args)
-
-    monkeypatch.setattr(desktop_server, "uvicorn_config", start_the_second_meanwhile)
-    try:
-        first.start()
-        first.wait_until_healthy()
-        assert first.port == preferred
-        assert second.port not in (0, preferred)
-    finally:
-        first.stop()
-        second.stop()
-
-
-def run_renderer_probe(tmp_path: Path, scenario: str, script: str = "") -> dict:
+def run_renderer_probe(
+    tmp_path: Path, scenario: str, script: str = "", timeout: float = 60
+) -> dict:
     spa = tmp_path / "spa"
     spa.mkdir()
     (spa / "index.html").write_text(f"<body>app<script>{script}</script></body>")
-    return run_probe(RENDERER_PROBE, tmp_path, spa, scenario)
+    return run_probe(RENDERER_PROBE, tmp_path, spa, scenario, timeout=timeout)
 
 
 @pytest.mark.slow
@@ -518,3 +430,21 @@ def test_heap_defaults_are_linux_only_and_preserve_overrides(monkeypatch, platfo
         assert os.environ.get("MALLOC_ARENA_MAX") is None
         assert os.environ.get("MALLOC_TRIM_THRESHOLD_") == "131072"
         assert calls == [(M_TRIM_THRESHOLD, 131072)]
+
+
+@pytest.mark.slow
+def test_a_dead_server_leaves_the_window_open_and_reload_restarts_it(tmp_path: Path):
+    health = "fetch('/api/health').then(r => window.health = r.status);"
+    # Three server starts in one run.
+    result = run_renderer_probe(tmp_path, "server-dies", health, timeout=120)
+    assert "The server stopped" in result["said"]
+    assert result["restarted_by_itself"] is False
+    assert "didn't restart" in result["said_after_failure"]
+    assert "-missing" in result["said_after_failure"]
+    assert result["starting_screen"] is True
+    assert result["starting_screen_removed"] is True
+    assert result["new_process"] is True
+    assert result["same_url"] is True
+    assert result["draft"] == "kept"
+    assert result["health"] == 200
+    assert result["server_left_after_close"] is False

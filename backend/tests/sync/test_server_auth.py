@@ -19,6 +19,7 @@ from verstehen.app import create_app
 from verstehen.arguments import parse_arguments
 from verstehen.cli import authorize_laptop, mint_device_token
 from verstehen.config import Settings
+from verstehen.listener import bind_listener
 from verstehen.store.database import open_database
 from verstehen.store.devices import DevicesStore, hash_token
 from verstehen.store.migrate import migrate
@@ -504,7 +505,7 @@ def test_restart_rebinds_at_once_when_the_previous_listener_also_reused_the_addr
     client.close()
     previous.close()
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
-        cli.bind_listener(listener, "127.0.0.1", port)
+        bind_listener(listener, "127.0.0.1", port)
         assert listener.getsockname()[1] == port
 
 
