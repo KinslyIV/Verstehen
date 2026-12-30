@@ -21,8 +21,8 @@ agent -> marimo tool (from plugin) -> check -> saved copy -> Marimo tab
 
 ## Decided
 
-1. The agent writes a file in the project and passes its path. Verstehen checks it and saves a copy.
-   The learner can edit the file and press **Reload**.
+1. Notebooks: the agent writes a file in the project and passes its path. Verstehen checks it and
+   saves a copy. The learner can edit the file and press **Reload**.
 2. The Demos tab holds HTML demos only for now. Marimo has its own tab through the plugin panel API.
 3. Code session notebooks run in the project's venv. Lessons and practice keep the plugin's venv.
 4. The offline guard is off for Code session notebooks. **Trust local Python execution** is still
@@ -32,15 +32,18 @@ agent -> marimo tool (from plugin) -> check -> saved copy -> Marimo tab
 
 ## Proposed
 
-1. **Which session:** an embedded agent's demo goes to its own Code session. An external agent's goes
-   to the project that contains the file, using the existing project grouping, which may create a
-   Code session. It works without activating Verstehen for the conversation.
-2. **Failed check:** the agent gets the error. The last working copy stays on screen with the error
-   above it, also when **Reload** fails.
-3. **HTML check:** the same runner as lesson demos. It needs an open window; without one the tool
-   says so and saves nothing.
-4. **List:** newest first, one entry per file. Showing the same file again updates its entry. Remove
-   deletes the entry and saved copy, never the project file. Deleting the session does the same.
+1. **HTML goes through the tool,** as one self-contained document, not a project file. The agent fixes
+   it with one before/after edit instead of sending it all again. This also settles that CSS and JS
+   are inline.
+2. **Which session:** an embedded agent's demo goes to its own Code session. An external agent names
+   its project directory, resolved with the existing project grouping, which may create a Code
+   session. It works without activating Verstehen for the conversation.
+3. **Failed check:** the agent gets the error and nothing replaces the last working copy.
+4. **No window open:** the demo is saved as unchecked and the tool returns a private local URL for
+   the browser. That page is served with a sandbox policy so it cannot act as the app. The check
+   runs when a window next opens. The URL works while the backend runs.
+   **List:** newest first; an updated demo keeps its entry. No remove action. Deleting the session
+   deletes its demos.
 5. **Storage:** demos stay on this device and never sync or reach extraction.
 6. **Project server:** one per project, started on first use with `uv run --with marimo==<pinned>`,
    with the project on the import path. It never syncs or changes the project's venv. It stops after
@@ -50,11 +53,8 @@ agent -> marimo tool (from plugin) -> check -> saved copy -> Marimo tab
    12 to 60 seconds because imports such as torch are slow.
 9. **Missing package:** the error names it. The agent installs it in the project like any dependency.
 10. **Plugin panel API:** a name, an icon, the session kinds, and a mount function. `code` becomes an
-    agent target for plugin tools and instructions.
-
-## Open
-
-- Can an HTML demo use separate CSS, JS and image files, or must it be one file?
+    agent target for plugin tools and instructions. Those tools join both Code MCP endpoints
+    (embedded panes and external agents) and follow the plugin being enabled or disabled.
 
 ## Delivery
 
