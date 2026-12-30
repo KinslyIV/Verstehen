@@ -78,7 +78,7 @@ test('cleanup_runs_within_a_minute_under_constant_input', () => {
 	expect(cleanup).toHaveBeenCalledOnce();
 });
 
-test('quiet_cleanup_runs_without_exposed_gc_and_preserves_settled_caches', () => {
+test('quiet_cleanup_runs_without_exposed_gc_and_does_not_evict', () => {
 	const cleanup = vi.fn();
 	registerCacheCleanup(cleanup);
 	scheduleCleanup();
@@ -99,7 +99,7 @@ test('eviction_survives_later_quiet_requests_and_resets_after_cleanup', () => {
 	expect(cleanup.mock.calls).toEqual([[true], [false]]);
 });
 
-test('markdown_releases_streaming_trees_on_quiet_cleanup_and_settled_trees_on_eviction', () => {
+test('markdown_releases_streaming_and_settled_trees_on_quiet_cleanup', () => {
 	const source = '**idle cleanup**';
 	const streaming = parseMarkdown(source);
 	const settled = parseMarkdown(source, false);
@@ -108,9 +108,6 @@ test('markdown_releases_streaming_trees_on_quiet_cleanup_and_settled_trees_on_ev
 	scheduleCleanup();
 	vi.advanceTimersByTime(5_000);
 	expect(parseMarkdown(source)).not.toBe(streaming);
-	expect(parseMarkdown(source, false)).toBe(settled);
-	scheduleCleanup({ evictCaches: true });
-	vi.advanceTimersByTime(5_000);
 	expect(parseMarkdown(source, false)).not.toBe(settled);
 });
 

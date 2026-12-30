@@ -162,10 +162,11 @@ cards in a preview dialog and displays source selection only when restart needs 
   blocks the page, so it waits until the learner's wheel, pointer, touch, and key input has paused
   for 5 s, and no longer than a minute. Scroll events don't count: following a reply fires them. Each module-level Markdown cache registers once
   through `LruCache`.
-  Every cleanup clears streaming Markdown trees. Hiding the window also requests eviction of settled HAST, Shiki tokens,
-  memoized block/math/tool-content parses, and Mermaid SVGs before collection. A later quiet cleanup
-  request preserves pending eviction; navigation and finished turns keep settled caches for fast
-  session switching and reading. Cache callbacks run even in browsers without exposed GC. An open
+  Every cleanup clears the streaming and settled Markdown HAST (the settled cache holds 64 trees).
+  Hiding the window also requests eviction of Shiki tokens, memoized block/math/tool-content parses,
+  and Mermaid SVGs before collection. A later quiet cleanup request preserves pending eviction;
+  navigation and finished turns keep those, and visible text keeps its DOM, so only a remount
+  reparses. Cache callbacks run even in browsers without exposed GC. An open
   code fence keeps its last Shiki colors under the newly typed text, and a Mermaid block keeps its
   last valid diagram until it settles (then shows any error).
 - **Qt shell:** the page is a same-origin SPA that FastAPI serves in desktop mode, so the client
@@ -186,8 +187,8 @@ cards in a preview dialog and displays source selection only when restart needs 
   web profile lives under `<data dir>/webengine` and `webengine-cache`, with an 8 MiB HTTP cache.
   The native PDF viewer, browser plugins and DNS prefetch are disabled (the app uses PDF.js).
   Chromium background networking, component updates, extensions and sync are disabled.
-  Before QApplication, Linux defaults `MALLOC_ARENA_MAX=4` and
-  `MALLOC_TRIM_THRESHOLD_=131072` are applied both to the desktop process via glibc `mallopt`
+  Before QApplication, Linux defaults `MALLOC_ARENA_MAX=4`, `MALLOC_TRIM_THRESHOLD_=131072` and
+  `MALLOC_MMAP_THRESHOLD_=16384` (allocations over 16 KiB return to the system when freed) are applied both to the desktop process via glibc `mallopt`
   and to child processes via the environment, preserving user overrides. The page may write to
   the clipboard (`JavascriptCanAccessClipboard`, for the Copy buttons) but not read it; without
   that attribute `navigator.clipboard.writeText` never settles in QtWebEngine.
