@@ -157,11 +157,13 @@ cards in a preview dialog and displays source selection only when restart needs 
   WebEngine remembers a failed module import for the life of the page.
 - **Idle memory cleanup:** the desktop shell starts Chromium with `--expose-gc`, and
   `scheduleCleanup` (`layout/idle-cleanup.ts`) runs a last-resort collection 5 s after the last
-  navigation, finished turn, closed PDF, hidden window (`visibilitychange`), or disposed Code
-  terminal (`live-terminals.svelte.ts`), which returns freed memory to the system. The collection
-  blocks the page, so it waits until the learner's wheel, pointer, touch, and key input has paused
-  for 5 s, and no longer than a minute. Scroll events don't count: following a reply fires them. Each module-level Markdown cache registers once
-  through `LruCache`.
+  navigation, finished turn or side answer, opened, closed or switched panel tab, closed PDF,
+  hidden window (`visibilitychange`), or disposed Code terminal (`live-terminals.svelte.ts`),
+  which returns freed memory to the system. V8 does not do this soon enough by itself: without
+  the collection the heap grows with every lesson opened. The collection blocks the page, so it
+  waits until the learner's wheel, pointer, touch, and key input and any streaming reply have
+  paused for 5 s, and no longer than a minute. Scroll events don't count: following a reply fires
+  them. Each module-level Markdown cache registers once through `LruCache`.
   Every cleanup clears the streaming and settled Markdown HAST (the settled cache holds 64 trees).
   Hiding the window also requests eviction of Shiki tokens, memoized block/math/tool-content parses,
   and Mermaid SVGs before collection. A later quiet cleanup request preserves pending eviction;

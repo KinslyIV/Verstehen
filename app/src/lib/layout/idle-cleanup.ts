@@ -8,7 +8,7 @@ const LAST_RESORT = { type: 'major', execution: 'sync', flavor: 'last-resort' } 
 const cacheCleanups = new Set<(evictCaches: boolean) => void>();
 let timer: ReturnType<typeof setTimeout> | undefined;
 let pendingSince: number | undefined;
-let lastInput: number;
+let lastActivity: number;
 let evictionPending = false;
 
 type ExposedGc = (options: typeof LAST_RESORT) => void;
@@ -18,32 +18,33 @@ export function registerCacheCleanup(cleanup: (evictCaches: boolean) => void): v
 	cacheCleanups.add(cleanup);
 }
 
-/** Releases cache references and returns freed desktop memory once the learner has been idle. */
+/** Releases cache references and returns freed desktop memory once the page has been idle. */
 export function scheduleCleanup({ evictCaches = false }: { evictCaches?: boolean } = {}): void {
 	evictionPending ||= evictCaches;
 	if (pendingSince === undefined) {
 		pendingSince = performance.now();
-		lastInput = -Infinity;
-		for (const type of INPUT) globalThis.addEventListener?.(type, noteInput, LISTEN);
+		lastActivity = -Infinity;
+		for (const type of INPUT) globalThis.addEventListener?.(type, noteActivity, LISTEN);
 	}
 	clearTimeout(timer);
 	timer = setTimeout(cleanUp, Math.min(QUIET_MS, pendingSince + MAX_WAIT_MS - performance.now()));
 }
 
-function noteInput(): void {
-	lastInput = performance.now();
+/** Learner input, or a reply still arriving: the collection's pause would show in either. */
+export function noteActivity(): void {
+	lastActivity = performance.now();
 }
 
-/** The collection blocks the page, so it waits for a pause in the learner's input. */
+/** The collection blocks the page, so it waits for a pause in the activity. */
 function cleanUp(): void {
-	const due = Math.min(lastInput + QUIET_MS, pendingSince! + MAX_WAIT_MS);
+	const due = Math.min(lastActivity + QUIET_MS, pendingSince! + MAX_WAIT_MS);
 	const wait = due - performance.now();
 	if (wait > 0) {
 		timer = setTimeout(cleanUp, wait);
 		return;
 	}
 	pendingSince = undefined;
-	for (const type of INPUT) globalThis.removeEventListener?.(type, noteInput, LISTEN);
+	for (const type of INPUT) globalThis.removeEventListener?.(type, noteActivity, LISTEN);
 	const evict = evictionPending;
 	evictionPending = false;
 	for (const cleanup of cacheCleanups) cleanup(evict);
