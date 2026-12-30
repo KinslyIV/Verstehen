@@ -9,7 +9,8 @@ from pathlib import Path
 
 import pytest
 
-from verstehen.desktop import SERVER_CHILD_FLAG
+from backend.tests.shell.process_support import stop_backend
+from verstehen.local import BACKEND_FLAG
 from verstehen.pdf import CHILD_FLAG
 
 HEAVY_MODULES = (
@@ -204,15 +205,19 @@ def test_the_desktop_window_loads_heavy_modules_on_first_use(
         "VERSTEHEN_SPA_DIR": str(spa),
         "QT_QPA_PLATFORM": "offscreen",
         "QTWEBENGINE_CHROMIUM_FLAGS": "--disable-gpu --no-sandbox",
+        "VERSTEHEN_IDLE_MINUTES": "0.05",
     }
-    result = subprocess.run(
-        [sys.executable, str(probe), *HEAVY_MODULES],
-        env=env,
-        capture_output=True,
-        text=True,
-        timeout=60,
-        check=False,
-    )
+    try:
+        result = subprocess.run(
+            [sys.executable, str(probe), *HEAVY_MODULES],
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=False,
+        )
+    finally:
+        stop_backend(tmp_path / "data")
     assert result.returncode == 0, result.stderr
     assert json.loads(result.stdout.splitlines()[-1]) == {
         "qt_loaded": True,
@@ -267,13 +272,13 @@ print([name for name in ("pydantic", "aiosqlite", "PySide6") if name in sys.modu
     assert result.stdout.strip() == "[]"
 
 
-def test_the_server_process_starts_without_qt(tmp_path: Path):
+def test_the_backend_process_starts_without_qt(tmp_path: Path):
     packaging = Path(__file__).parents[2] / "packaging"
     code = f"""
 import sys
 sys.path.insert(0, {str(packaging)!r})
 import entrypoint
-import verstehen.desktop.server
+import verstehen.local.server
 import verstehen.app
 
 loaded = [name for name in sys.modules if name.startswith(("PySide6", "shiboken"))]
@@ -284,7 +289,7 @@ assert not loaded, loaded
 
 @pytest.mark.parametrize(
     ("first_argument", "blocked"),
-    [(SERVER_CHILD_FLAG, True), (CHILD_FLAG, True), ("desktop", False)],
+    [(BACKEND_FLAG, True), (CHILD_FLAG, True), ("desktop", False)],
 )
 def test_the_packaged_apps_hook_keeps_qt_out_of_its_child_processes(
     first_argument: str, blocked: bool, tmp_path: Path
@@ -320,8 +325,8 @@ from fastapi.testclient import TestClient
 from verstehen.app import create_app
 from verstehen.config import Settings
 import verstehen.desktop.demo_runner
-import verstehen.desktop.server
 import verstehen.desktop.shell
+import verstehen.local.server
 
 token = "test-token-" * 8
 settings = Settings(Path({str(tmp_path)!r}), desktop=True, token=token)

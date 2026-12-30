@@ -1,11 +1,19 @@
+import hashlib
 import json
 import re
-from collections.abc import Iterator
-from dataclasses import dataclass
+from collections.abc import Iterator, Set
+from dataclasses import replace
 from pathlib import Path
 from typing import Any, Literal
 
 from verstehen.store.code_sessions import AgentConversation
+from verstehen.store.external_conversations import (
+    ConversationKey,
+    NativeAgent,
+)
+from verstehen.store.external_conversations import (
+    TranscriptMessage as TranscriptMessage,
+)
 
 CLI_ENVELOPE = re.compile(
     r"\s*(?:<(command-name|command-message|command-args|local-command-stdout"
@@ -25,15 +33,6 @@ class TranscriptUnreadable(Exception):
     def __init__(self, reason: str):
         super().__init__(reason)
         self.reason = reason
-
-
-@dataclass(frozen=True)
-class TranscriptMessage:
-    """One prose message of a coding conversation; `id` is the transcript's own message id."""
-
-    id: str
-    role: Literal["learner", "agent"]
-    text: str
 
 
 def read_claude_transcript(path: Path) -> list[TranscriptMessage]:
@@ -225,37 +224,63 @@ def jsonl_objects(path: Path) -> Iterator[tuple[int, dict[str, Any]]]:
 
 
 def read_transcript(
-    agent: Literal["claude", "codex", "pi"], path: Path, conversation_id: str
+    agent: NativeAgent, path: Path, conversation_id: str
 ) -> list[TranscriptMessage]:
     match agent:
         case "claude":
             return read_claude_transcript(path)
         case "codex":
             return read_codex_transcript(path, conversation_id)
-        case "pi":
+        case "pi" | "omp":
             return read_pi_transcript(path, conversation_id)
 
 
 def read_history(
     history: list[AgentConversation],
+    retained: dict[ConversationKey, list[TranscriptMessage]] | None = None,
+    paused: Set[ConversationKey] = frozenset(),
 ) -> tuple[list[TranscriptMessage], list[str]]:
-    """The prose of each conversation whose transcript file exists, in history order.
-    A missing file is skipped silently; an unreadable one is skipped and its reason returned.
+    """Combine file-backed embedded history with each conversation's retained prose.
+    Return errors from unreadable embedded files alongside the messages.
     """
     messages: list[TranscriptMessage] = []
     unreadable: list[str] = []
+    remaining = dict(retained or {})
     for conversation in history:
-        if conversation.transcript_path is None:
+        key = ConversationKey(
+            agent=conversation.agent, conversation_id=conversation.conversation_id
+        )
+        saved = remaining.pop(key, [])
+        messages.extend(saved)
+        if key in paused or conversation.transcript_path is None:
             continue
         path = Path(conversation.transcript_path)
         if not path.is_file():
             continue
         try:
+            retained_ids = {message.id for message in saved}
             messages.extend(
-                read_transcript(conversation.agent, path, conversation.conversation_id)
+                message
+                for message in read_transcript(
+                    conversation.agent, path, conversation.conversation_id
+                )
+                if message.id not in retained_ids
             )
         except TranscriptUnreadable as error:
             unreadable.append(
                 f"A {conversation.agent} conversation could not be read: {error.reason}"
             )
+    for key, saved in remaining.items():
+        if key.agent in ("omp", "generic"):
+            messages.extend(
+                replace(message, id=external_message_id(key, message.id))
+                for message in saved
+            )
+        else:
+            messages.extend(saved)
     return messages, unreadable
+
+
+def external_message_id(key: ConversationKey, message_id: str) -> str:
+    data = json.dumps([key.agent, key.conversation_id, message_id]).encode()
+    return f"external:{hashlib.sha256(data).hexdigest()}"

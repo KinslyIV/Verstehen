@@ -1,4 +1,4 @@
-"""What the window and its server process say to each other: one JSON object per line."""
+"""What the backend and its windows and clients say to each other: one JSON object per line."""
 
 from typing import Annotated, Literal
 
@@ -42,11 +42,19 @@ Call = Annotated[
 ]
 
 
-class Start(Message):
-    """The window's first message: what the server must not get from argv or the environment."""
+class Hello(Message):
+    """The first message of a connection. A window stays connected; a client leaves at once.
+    A window sends its environment, which terminals and provider CLIs then inherit."""
 
-    type: Literal["start"] = "start"
-    token: str = Field(repr=False)
+    type: Literal["hello"] = "hello"
+    role: Literal["window", "client"]
+    environment: dict[str, str] | None = Field(default=None, repr=False)
+
+
+class Stop(Message):
+    """Asks a backend from another build to shut down, which it may refuse with `kept`."""
+
+    type: Literal["stop"] = "stop"
 
 
 class Response(Message):
@@ -68,8 +76,22 @@ class Cancelled(Message):
     id: int
 
 
-class Ready(Message):
-    type: Literal["ready"] = "ready"
+class Welcome(Message):
+    """The backend is listening. `token` is the window's or the client's, by the hello's role."""
+
+    type: Literal["welcome"] = "welcome"
+    port: int
+    token: str = Field(repr=False)
+    pid: int
+    build: str
+    other_windows: int
+    window: str | None = None
+
+
+class Kept(Message):
+    """The answer to `stop` while another window, a request or unfinished work needs the backend."""
+
+    type: Literal["kept"] = "kept"
 
 
 class StartFailed(Message):
@@ -88,12 +110,12 @@ class Cancel(Message):
     id: int
 
 
-ToServer = Start | Response | Failure | Cancelled
-ToWindow = Ready | StartFailed | Request | Cancel
+ToBackend = Hello | Stop | Response | Failure | Cancelled
+FromBackend = Welcome | StartFailed | Kept | Request | Cancel
 
-TO_SERVER: TypeAdapter[ToServer] = TypeAdapter(
-    Annotated[ToServer, Field(discriminator="type")]
+TO_BACKEND: TypeAdapter[ToBackend] = TypeAdapter(
+    Annotated[ToBackend, Field(discriminator="type")]
 )
-TO_WINDOW: TypeAdapter[ToWindow] = TypeAdapter(
-    Annotated[ToWindow, Field(discriminator="type")]
+FROM_BACKEND: TypeAdapter[FromBackend] = TypeAdapter(
+    Annotated[FromBackend, Field(discriminator="type")]
 )

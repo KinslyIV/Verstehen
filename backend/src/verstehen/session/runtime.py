@@ -200,6 +200,14 @@ class RuntimeRegistry:
             runtime = self.runtimes[session_id] = SessionRuntime()
         return runtime
 
+    @property
+    def busy(self) -> bool:
+        """Whether any session has a turn, compaction, proposal or rewind under way."""
+        return any(
+            runtime.turn_in_flight or runtime.compaction or runtime.reserved
+            for runtime in self.runtimes.values()
+        )
+
     def live_image_hashes(self) -> set[str]:
         """Image hashes of queued or in-flight steers, which no saved entry references yet."""
         return {

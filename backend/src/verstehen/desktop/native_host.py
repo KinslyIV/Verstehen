@@ -1,4 +1,4 @@
-"""What the server process asks of the window: its native dialogs and demo checks."""
+"""What the backend asks of a window: its native dialogs and demo checks."""
 
 import asyncio
 import logging
@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING
 from pydantic import BaseModel
 from pydantic_core import to_jsonable_python
 
-from verstehen.desktop.messages import (
+from verstehen.local.messages import (
     Call,
     Cancelled,
     CreateNote,

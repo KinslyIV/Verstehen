@@ -13,6 +13,7 @@ class Settings:
     plugins: bool = False
     host: str = "127.0.0.1"
     token: str | None = field(default=None, repr=False)
+    client_token: str | None = field(default=None, repr=False)
     verify_token: str | None = field(default=None, repr=False)
     port: int = 0
     allowed_hosts: tuple[str, ...] = ()
@@ -26,6 +27,7 @@ class Settings:
     server_invocation_id: str | None = None
     server_deployment_id: str | None = None
     spa_dir: Path | None = None
+    idle_seconds: float = 900
 
 
 def code_token(settings: Settings) -> str | None:
@@ -57,6 +59,7 @@ def load_settings(
     host: str | None = None,
     port: int | str | None = None,
     desktop_token: str | None = None,
+    client_token: str | None = None,
     spa_dir: Path | None = None,
 ) -> Settings:
     """Validate launch settings and environment variables; the desktop shell passes its token."""
@@ -92,6 +95,12 @@ def load_settings(
         ) from None
     if not 0 <= resolved_port <= 65535:
         raise ValueError("VERSTEHEN_PORT must be between 0 and 65535.")
+    try:
+        idle_minutes = float(os.environ.get("VERSTEHEN_IDLE_MINUTES", "15"))
+        if not 0 < idle_minutes < float("inf"):
+            raise ValueError
+    except ValueError:
+        raise ValueError("VERSTEHEN_IDLE_MINUTES must be a positive number.") from None
     script = os.environ.get("VERSTEHEN_FAKE_MODEL_SCRIPT")
     fake_model_script = Path(script).expanduser() if script is not None else None
     if fake_model_script is not None:
@@ -119,6 +128,8 @@ def load_settings(
         or (not is_server and os.environ.get("VERSTEHEN_PLUGINS") == "1"),
         host=resolved_host,
         token=desktop_token,
+        client_token=client_token,
+        idle_seconds=idle_minutes * 60,
         verify_token=verify_token if not desktop and not is_server else None,
         spa_dir=spa_dir,
         port=resolved_port,

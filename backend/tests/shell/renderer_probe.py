@@ -12,8 +12,8 @@ from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QApplication
 
 from verstehen.desktop import shell as desktop_shell
-from verstehen.desktop.server_process import START_TIMEOUT_SECONDS
 from verstehen.desktop.shell import DesktopShell, quit_on_signals
+from verstehen.local.client import START_TIMEOUT_SECONDS, connect_backend
 
 SILENCE_SECONDS = 1.0
 
@@ -118,7 +118,7 @@ def server_dies(window: Window) -> dict[str, object]:
     window.evaluate("localStorage.setItem('draft', 'kept'); 0")
     before = f"{page.origin}/session/one"
     window.until(lambda: page.url().toString() == before)
-    first = shell.server.pid
+    first = shell.backend_link.pid
     assert first is not None
 
     def says(act: Callable[[], object]) -> str:
@@ -138,7 +138,7 @@ def server_dies(window: Window) -> dict[str, object]:
     for _ in range(100):
         window.app.processEvents()
         time.sleep(0.01)
-    result["restarted_by_itself"] = shell.server.running
+    result["restarted_by_itself"] = shell.backend_link.attached
 
     spa = os.environ["VERSTEHEN_SPA_DIR"]
     os.environ["VERSTEHEN_SPA_DIR"] = f"{spa}-missing"
@@ -155,7 +155,7 @@ def server_dies(window: Window) -> dict[str, object]:
     window.until(lambda: window.starts == 2, START_TIMEOUT_SECONDS)
     window.until(lambda: page.url().toString() == before and window.loads > loads)
     window.until(lambda: window.evaluate("window.health ?? 0"))
-    second = shell.server.pid
+    second = shell.backend_link.pid
     result |= {
         "starting_screen_removed": shell.view.starting_overlay is None,
         "new_process": second not in (None, first),
@@ -165,8 +165,34 @@ def server_dies(window: Window) -> dict[str, object]:
     }
     window.close()
     assert second is not None
-    result["server_left_after_close"] = Path(f"/proc/{second}").exists()
+    deadline = time.monotonic() + 30
+    while Path(f"/proc/{second}").exists() and time.monotonic() < deadline:
+        window.app.processEvents()
+        time.sleep(0.1)
+    result["server_left_after_idling"] = Path(f"/proc/{second}").exists()
     return result
+
+
+def client_restarts(window: Window) -> dict[str, object]:
+    shell, page = window.shell, window.shell.page
+    window.evaluate("history.pushState({}, '', '/session/one'); 0")
+    window.evaluate("localStorage.setItem('draft', 'kept'); 0")
+    before = f"{page.origin}/session/one"
+    window.until(lambda: page.url().toString() == before)
+    first = shell.backend_link.pid
+    assert first is not None
+    os.kill(first, signal.SIGKILL)
+    window.until(lambda: page.server_stopped)
+    client = connect_backend()
+    window.until(lambda: window.starts == 2, START_TIMEOUT_SECONDS)
+    window.until(lambda: page.url().toString() == before)
+    window.until(lambda: window.evaluate("window.health ?? 0"))
+    return {
+        "reconnected_to_the_clients": shell.backend_link.pid == client.pid,
+        "same_url": page.url().toString() == before,
+        "draft": window.evaluate("localStorage.getItem('draft')"),
+        "health": window.evaluate("window.health ?? null"),
+    }
 
 
 def main() -> int:
@@ -177,6 +203,7 @@ def main() -> int:
         "timed-close": timed_close,
         "reload-then-sigterm": reload_then_sigterm,
         "server-dies": server_dies,
+        "client-restarts": client_restarts,
     }[sys.argv[1]]
     result = scenario(window)
     window.shell.close()

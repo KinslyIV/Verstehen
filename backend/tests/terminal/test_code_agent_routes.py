@@ -1,3 +1,4 @@
+import asyncio
 import json
 import shutil
 from collections.abc import Awaitable, Callable, Iterator
@@ -8,7 +9,9 @@ from typing import Any
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from starlette.responses import JSONResponse
 
+from verstehen.api.code import RestoreInput, restore_code_session
 from verstehen.app import create_app
 from verstehen.config import TOKEN_COOKIE, Settings
 from verstehen.store.code_sessions import AgentConversation
@@ -514,3 +517,162 @@ def test_a_code_session_with_no_local_row_answers_a_distinct_code_and_a_missing_
     missing = client.get("/api/code/sessions/nope", headers=cookie)
     assert missing.status_code == 404
     assert "code" not in missing.json()
+
+
+def test_external_mcp_requires_local_window_authentication(client: Backend):
+    path = "/api/code/external/mcp"
+    request = rpc("tools/list", {})
+    for headers in ({}, pane_headers()):
+        assert (
+            client.post(
+                path, headers={**MCP_HEADERS, **headers}, content=request
+            ).status_code
+            == 403
+        )
+    headers = {**MCP_HEADERS, "Cookie": f"{TOKEN_COOKIE}={DESKTOP_TOKEN}"}
+    response = client.post(path, headers=headers, content=request)
+    tools = response.json()["result"]["tools"]
+    assert {tool["name"] for tool in tools} == MCP_TOOLS | {
+        "get_teaching_instructions",
+        "submit_conversation",
+    }
+    instructions = client.post(
+        path,
+        headers=headers,
+        content=rpc(
+            "tools/call", {"name": "get_teaching_instructions", "arguments": {}}
+        ),
+    ).json()["result"]
+    assert instructions["content"][0]["text"] == client.run(
+        client.app.state.external_agents.instructions
+    )
+
+
+def test_external_activation_backfills_paused_messages_and_reuses_the_session(
+    client: Backend, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    triggered = []
+
+    async def record(session_id: str):
+        triggered.append(session_id)
+
+    monkeypatch.setattr(client.app.state.extraction_service, "trigger", record)
+    transcript = tmp_path / "conversation.jsonl"
+
+    def hook(action: str):
+        return client.post(
+            "/api/code/external/hook",
+            headers={"Cookie": f"{TOKEN_COOKIE}={DESKTOP_TOKEN}"},
+            json={
+                "agent": "claude",
+                "action": action,
+                "session_id": "external-session",
+                "cwd": str(tmp_path),
+                "transcript_path": str(transcript),
+            },
+        )
+
+    assert hook("stop").json()["active"] is False
+    assert not triggered
+    assert "when the transcript is available" in hook("on").json()["notice"]
+    assert len(triggered) == 1
+    first = {
+        "type": "user",
+        "uuid": "first",
+        "message": {"content": "Explain a stack."},
+    }
+    transcript.write_text(json.dumps(first) + "\n")
+    assert hook("stop").json()["active"]
+    assert hook("start").json()["active"]
+    assert hook("prompt").json()["instructions"]
+    assert not hook("prompt").json()["instructions"]
+
+    async def updated_prompt():
+        return "Updated Code instructions"
+
+    monkeypatch.setattr(
+        client.app.state.external_agents, "instructions", updated_prompt
+    )
+    assert hook("prompt").json()["instructions"] == "Updated Code instructions"
+    assert hook("off").json()["active"] is False
+    second = {
+        "type": "assistant",
+        "uuid": "second",
+        "message": {"content": "Last in, first out."},
+    }
+    with transcript.open("a") as out:
+        print(json.dumps(second), file=out)
+    assert hook("stop").json()["active"] is False
+    assert len(triggered) == 2
+    assert hook("on").json()["active"]
+    assert hook("stop").json()["active"]
+    assert triggered == [triggered[0]] * 4
+    transcript.unlink()
+    store = client.app.state.external_agents.conversations.conversations_store
+    history = client.run(store.history, triggered[0])
+    assert [m.text for m in next(iter(history.values()))] == [
+        "Explain a stack.",
+        "Last in, first out.",
+    ]
+
+
+def test_generic_mcp_submission_is_prose_only_and_repeated_snapshots_do_not_duplicate(
+    client: Backend, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    async def skip_extraction(session_id: str):
+        pass
+
+    monkeypatch.setattr(client.app.state.extraction_service, "trigger", skip_extraction)
+
+    def submit(role: str):
+        args = {
+            "conversation_id": "generic-test",
+            "cwd": str(tmp_path),
+            "messages": [{"id": "m1", "role": role, "text": "Question"}],
+        }
+        return client.post(
+            "/api/code/external/mcp",
+            headers={**MCP_HEADERS, "Cookie": f"{TOKEN_COOKIE}={DESKTOP_TOKEN}"},
+            content=rpc(
+                "tools/call", {"name": "submit_conversation", "arguments": args}
+            ),
+        ).json()["result"]
+
+    assert submit("tool")["isError"]
+    saved = submit("user")
+    assert not saved["isError"], saved
+    assert saved == submit("user")
+    session_id = saved["content"][0]["text"]
+    store = client.app.state.external_agents.conversations.conversations_store
+    history = client.run(store.history, session_id)
+    assert [(key.agent, len(messages)) for key, messages in history.items()] == [
+        ("generic", 1)
+    ]
+
+
+def test_restore_waiting_for_the_session_lock_cannot_reopen_a_closed_window(
+    client: Backend, tmp_path: Path
+):
+    session_id, _ = open_pane(client, tmp_path, "shell")
+    state = client.app.state
+
+    async def restore_during_close():
+        async with state.session_service.runtimes.get(session_id).lock:
+            pending = asyncio.create_task(
+                restore_code_session(
+                    session_id,
+                    RestoreInput(),
+                    state.session_service,
+                    state.code_sessions_store,
+                    state.terminal_service,
+                )
+            )
+            await asyncio.sleep(0)
+            assert not pending.done()
+            await state.terminal_service.close_open()
+        response = await pending
+        assert isinstance(response, JSONResponse)
+        assert response.status_code == 409
+        assert not state.terminal_service.list_session(session_id)
+
+    client.run(restore_during_close)

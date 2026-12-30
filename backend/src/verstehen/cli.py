@@ -52,6 +52,35 @@ def main(arguments: argparse.Namespace | None = None) -> None:
         from verstehen.desktop.shell import run_desktop
 
         raise SystemExit(run_desktop())
+    if arguments.command == "mcp":
+        from verstehen.agent_client import emit, serve_stdio
+
+        serve_stdio(sys.stdin, emit, native=arguments.native)
+        return
+    if arguments.command == "agent-native-hook":
+        from verstehen.terminal.integrations import integration_executable
+        from verstehen.terminal.integrations.native import run_native_hook
+
+        run_native_hook(arguments.agent, executable=integration_executable())
+        return
+    if arguments.command == "agent-hook":
+        from verstehen.agent_client import run_hook
+
+        run_hook(arguments.agent, arguments.action)
+        return
+    if arguments.command in {"install", "disable", "repair", "update", "status"}:
+        from verstehen.terminal.integrations import IntegrationManager
+
+        manager = IntegrationManager(resolve_data_dir())
+        result = getattr(manager, arguments.command)(arguments.agent)
+        print(f"{result.agent}: {result.state}")
+        if result.detail:
+            print(result.detail)
+        if result.hint:
+            print(result.hint)
+        if result.state in {"conflict", "repair_needed"}:
+            raise SystemExit(1)
+        return
     if arguments.command == "authorize-laptop":
         try:
             asyncio.run(authorize_laptop(arguments.device_id, resolve_data_dir()))

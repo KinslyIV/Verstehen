@@ -312,6 +312,7 @@ async def reconcile_code_session(
     terminal_service: TerminalServiceDependency,
 ):
     """Save the layout, then close terminals of removed panes and open the missing ones."""
+    generation = terminal_service.window_generation
     body = await _read_layout_input(request)
     if body is None:
         return JSONResponse({"error": "Invalid layout"}, status_code=400)
@@ -325,6 +326,8 @@ async def reconcile_code_session(
         layout = body.layout.model_dump(mode="json", exclude_unset=True)
         if not await code_sessions_store.save_layout(session_id, layout):
             return JSONResponse({"error": "Not found"}, status_code=404)
+        if generation != terminal_service.window_generation:
+            return JSONResponse({"error": "The window closed."}, status_code=409)
         results = await terminal_service.reconcile(
             session_id,
             code_session.folder,
@@ -344,6 +347,7 @@ async def restore_code_session(
     terminal_service: TerminalServiceDependency,
 ):
     """Reconcile the saved layout under the session lock, starting fresh terminals for exited panes."""
+    generation = terminal_service.window_generation
     async with session_service.runtimes.get(session_id).lock:
         session = await session_service.sessions_store.get(session_id)
         code_session = await code_sessions_store.get(session_id)
@@ -359,6 +363,8 @@ async def restore_code_session(
             return JSONResponse(
                 {"error": "The saved layout is invalid."}, status_code=400
             )
+        if generation != terminal_service.window_generation:
+            return JSONResponse({"error": "The window closed."}, status_code=409)
         results = await terminal_service.reconcile(
             session_id,
             code_session.folder,

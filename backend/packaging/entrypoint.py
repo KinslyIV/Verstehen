@@ -2,7 +2,7 @@ import os
 import sys
 from pathlib import Path
 
-from verstehen.desktop import SERVER_CHILD_FLAG
+from verstehen.local import BACKEND_FLAG
 from verstehen.pdf import CHILD_FLAG
 
 SERVER_REFUSED = (
@@ -11,16 +11,31 @@ SERVER_REFUSED = (
 )
 
 
+def use_bundled_files() -> None:
+    """Point at the files in the bundle; on macOS also add where agent CLIs are installed."""
+    os.environ.setdefault("VERSTEHEN_SPA_DIR", str(Path(sys._MEIPASS) / "spa"))
+    os.environ.setdefault("VERSTEHEN_ICONS_DIR", str(Path(sys._MEIPASS) / "icons"))
+    if sys.platform == "darwin":
+        paths = os.get_exec_path() + [
+            str(Path.home() / ".local/bin"),
+            "/opt/homebrew/bin",
+            "/usr/local/bin",
+        ]
+        os.environ["PATH"] = os.pathsep.join(dict.fromkeys(paths))
+
+
 def run() -> None:
     if sys.argv[1:2] == [CHILD_FLAG]:
         from verstehen.pdf.child import main as run_pdf_child
 
         run_pdf_child(*sys.argv[2:])
         return
-    if sys.argv[1:2] == [SERVER_CHILD_FLAG]:
-        from verstehen.desktop.server import main as run_server_child
+    if sys.argv[1:2] == [BACKEND_FLAG]:
+        if getattr(sys, "frozen", False):
+            use_bundled_files()
+        from verstehen.local.server import main as run_backend
 
-        sys.exit(run_server_child(sys.argv[2:]))
+        sys.exit(run_backend())
 
     from verstehen.arguments import parse_arguments
     from verstehen.terminal.pty_child import PTY_CHILD_FLAG, exec_on_pty
@@ -33,15 +48,7 @@ def run() -> None:
         sys.exit(SERVER_REFUSED)
     if len(sys.argv) == 1:
         arguments.command = "desktop"
-    os.environ.setdefault("VERSTEHEN_SPA_DIR", str(Path(sys._MEIPASS) / "spa"))
-    os.environ.setdefault("VERSTEHEN_ICONS_DIR", str(Path(sys._MEIPASS) / "icons"))
-    if sys.platform == "darwin":
-        paths = os.get_exec_path() + [
-            str(Path.home() / ".local/bin"),
-            "/opt/homebrew/bin",
-            "/usr/local/bin",
-        ]
-        os.environ["PATH"] = os.pathsep.join(dict.fromkeys(paths))
+    use_bundled_files()
     from verstehen.cli import main
 
     main(arguments)

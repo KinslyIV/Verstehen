@@ -26,17 +26,18 @@ def environment(tmp_path: Path) -> dict[str, str]:
         "VERSTEHEN_DATA_DIR": str(tmp_path / "data"),
         "VERSTEHEN_SPA_DIR": str(spa),
         "VERSTEHEN_DESKTOP_PORT": "0",
+        "VERSTEHEN_IDLE_MINUTES": "0.05",
         "QT_QPA_PLATFORM": "offscreen",
         "QTWEBENGINE_CHROMIUM_FLAGS": "--disable-gpu --no-sandbox",
     }
 
 
-def server_of(window: int) -> int | None:
+def backend_of(window: int) -> int | None:
     return next(
         (
             pid
             for pid in descendants(window)
-            if b"verstehen.desktop.server" in read_proc(pid, "cmdline")
+            if b"verstehen.local.server" in read_proc(pid, "cmdline")
         ),
         None,
     )
@@ -51,7 +52,7 @@ def server_of(window: int) -> int | None:
         (signal.SIGKILL, False, False),
     ],
 )
-def test_the_desktop_command_leaves_no_process_behind(
+def test_the_desktop_command_leaves_no_process_behind_once_the_backend_is_idle(
     environment: dict[str, str], sent: int, to_group: bool, starting: bool
 ):
     logs = Path(environment["VERSTEHEN_DATA_DIR"]) / "logs"
@@ -65,7 +66,7 @@ def test_the_desktop_command_leaves_no_process_behind(
     try:
         deadline = time.monotonic() + 60
         while not (
-            server_of(window.pid)
+            backend_of(window.pid)
             and (
                 starting
                 or (
@@ -87,8 +88,8 @@ def test_the_desktop_command_leaves_no_process_behind(
             assert window.returncode == 0
         if not starting:
             assert "Application shutdown complete" in server_log.read_text()
-            assert "Started the server" in (logs / "desktop.log").read_text()
-            assert "Started the server" not in server_log.read_text()
+            assert "Started the backend" in (logs / "desktop.log").read_text()
+            assert "Started the backend" not in server_log.read_text()
     finally:
         for pid in wait_until_gone(pids, timeout=0):
             os.kill(pid, signal.SIGKILL)

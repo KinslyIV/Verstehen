@@ -16,6 +16,9 @@ SERVER_EXEMPT_PATHS = {"/api/health", "/api/auth/pair"}
 CODE_PATH_PREFIXES = ("/api/code", "/api/terminal", "/api/terminals")
 AGENT_PATHS = (CODE_MCP_PATH, AGENT_TURN_PATH, ANTIGRAVITY_MCP_PATH)
 FILES_PATH_PREFIX = "/api/files"
+# Routes for external agents, which hold the backend's client token and no window cookie.
+EXTERNAL_PATH_PREFIX = "/api/code/external/"
+CLIENT_PATHS = {"/api/health"}
 CODE_UNAVAILABLE = "Code sessions are only available in the desktop app."
 
 
@@ -36,6 +39,19 @@ def is_agent_path(path: str) -> bool:
 
 def cookie_token_matches(cookie: str, token: str | None) -> bool:
     return token is not None and hmac.compare_digest(cookie.encode(), token.encode())
+
+
+def external_client_allowed(request: Request, settings: Settings) -> bool:
+    """Whether this is an external client, with its token, on a route that is open to it."""
+    path = request.url.path
+    if settings.client_token is None or not (
+        path.startswith(EXTERNAL_PATH_PREFIX) or path in CLIENT_PATHS
+    ):
+        return False
+    token = extract_bearer_token(request)
+    return token is not None and hmac.compare_digest(
+        token.encode(), settings.client_token.encode()
+    )
 
 
 def extract_bearer_token(request: Request) -> str | None:

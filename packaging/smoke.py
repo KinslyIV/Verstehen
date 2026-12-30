@@ -12,14 +12,15 @@ from pathlib import Path
 from urllib.error import HTTPError
 from urllib.request import urlopen
 
-from verstehen.desktop import SERVER_CHILD_FLAG
+from verstehen.local import BACKEND_FLAG
+from verstehen.local.endpoint import read_advertisement
 from verstehen.store.database import open_database
 from verstehen.store.plugins import PluginsStore
 from verstehen.store.settings import SettingsStore
 
 START_TIMEOUT_SECONDS = 60
 STOP_TIMEOUT_SECONDS = 20
-SERVER_EXITED = re.compile(r"The server process exited with code")
+SERVER_EXITED = re.compile(r"The connection to the server was lost")
 LISTENING_PORT = re.compile(r"Starting mode=desktop .* port=(\d+)")
 PAGE_API_CALL = re.compile(r'"GET /api/(?!health)\S+ HTTP/1\.1" 200')
 MARIMO_STATE = re.compile(
@@ -36,6 +37,8 @@ def smoke_env(data_dir: str) -> dict[str, str]:
     """Use Cocoa on macOS and offscreen Qt in the Arch build container."""
     env = {k: v for k, v in os.environ.items() if not k.startswith("VERSTEHEN_")}
     env["VERSTEHEN_DATA_DIR"] = data_dir
+    # The backend outlives the window until it has been idle this long.
+    env["VERSTEHEN_IDLE_MINUTES"] = "0.1"
     if sys.platform == "darwin":
         env["QT_QPA_PLATFORM"] = "cocoa"
     else:
@@ -101,16 +104,33 @@ def session_members(session_id: int) -> dict[int, str]:
     return members
 
 
-def server_process(window: int) -> int:
-    """The window's server child; fails unless both processes are up."""
-    members = session_members(window)
-    assert window in members, "The window process is gone"
-    servers = [pid for pid, command in members.items() if SERVER_CHILD_FLAG in command]
-    assert len(servers) == 1, f"Expected one server process: {members}"
+def is_running(pid: int) -> bool:
+    state = subprocess.run(
+        ["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True
+    ).stdout.strip()
+    return bool(state) and not state.startswith("Z")
+
+
+def backend_pid(data_dir: str) -> int | None:
+    advertisement = read_advertisement(Path(data_dir))
+    if advertisement is None or not is_running(advertisement.pid):
+        return None
+    return advertisement.pid
+
+
+def backend_process(window: int, data_dir: str) -> int:
+    """The backend the window started; fails unless both processes are up."""
+    assert window in session_members(window), "The window process is gone"
+    backend = backend_pid(data_dir)
+    assert backend is not None, "Expected a backend process"
+    command = subprocess.check_output(
+        ["ps", "-o", "command=", "-p", str(backend)], text=True
+    )
+    assert BACKEND_FLAG in command, f"Not the packaged backend: {command}"
     if sys.platform == "linux":
-        maps = Path(f"/proc/{servers[0]}/maps").read_text(errors="replace")
-        assert "libQt6" not in maps, "The server process loaded Qt"
-    return servers[0]
+        maps = Path(f"/proc/{backend}/maps").read_text(errors="replace")
+        assert "libQt6" not in maps, "The backend process loaded Qt"
+    return backend
 
 
 @contextlib.contextmanager
@@ -127,16 +147,21 @@ def running_app(binary: Path, env: dict[str, str]) -> Iterator[subprocess.Popen]
             print(read_log(data_dir, "desktop.log"), file=sys.stderr)
             raise
         finally:
-            for pid in [*session_members(process.pid)]:
-                with contextlib.suppress(ProcessLookupError):
-                    os.kill(pid, signal.SIGKILL)
+            for pid in [*session_members(process.pid), backend_pid(data_dir)]:
+                if pid is not None:
+                    with contextlib.suppress(ProcessLookupError):
+                        os.kill(pid, signal.SIGKILL)
 
 
-def check_sigterm_leaves_nothing(process: subprocess.Popen) -> None:
+def check_sigterm_leaves_nothing(process: subprocess.Popen, data_dir: str) -> None:
     process.send_signal(signal.SIGTERM)
     assert process.wait(timeout=STOP_TIMEOUT_SECONDS) == 0
     leftover = wait_until_gone(process.pid)
     assert not leftover, f"Processes left after shutdown: {leftover}"
+    deadline = time.monotonic() + STOP_TIMEOUT_SECONDS
+    while backend_pid(data_dir) and time.monotonic() < deadline:
+        time.sleep(0.5)
+    assert backend_pid(data_dir) is None, "The idle backend did not stop"
 
 
 def check_the_page_is_served(port: int) -> None:
@@ -182,13 +207,13 @@ def check_the_running_app(binary: Path) -> None:
                 directory, MARIMO_STATE, "Marimo settings from the desktop plugin"
             )
             check_the_page_is_served(port)
-            server_process(process.pid)
-            check_sigterm_leaves_nothing(process)
+            backend_process(process.pid, directory)
+            check_sigterm_leaves_nothing(process, directory)
         assert (Path(directory) / "verstehen.db").exists()
         asyncio.run(check_migration(Path(directory) / "verstehen.db"))
     print(
         "window and Marimo settings API calls with the cookie: 200; / served; health without cookie: 403; "
-        "window and server processes up; SIGTERM: exit 0, no process left; migrations: OK"
+        "window and backend processes up; SIGTERM: exit 0, idle backend stopped; migrations: OK"
     )
 
 
@@ -196,13 +221,13 @@ def check_a_killed_server(binary: Path) -> None:
     with tempfile.TemporaryDirectory(prefix="verstehen-smoke-") as directory:
         with running_app(binary, smoke_env(directory)) as process:
             wait_for_log(directory, PAGE_API_CALL, "API call from the window")
-            os.kill(server_process(process.pid), signal.SIGKILL)
+            os.kill(backend_process(process.pid, directory), signal.SIGKILL)
             wait_for_log(
                 directory, SERVER_EXITED, "notice of the dead server", "desktop.log"
             )
             time.sleep(2)
             assert process.poll() is None, "The window went down with the server"
-            check_sigterm_leaves_nothing(process)
+            check_sigterm_leaves_nothing(process, directory)
     print("server killed: window stayed; SIGTERM: exit 0, no process left")
 
 

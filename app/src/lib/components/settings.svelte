@@ -32,6 +32,7 @@
 	import SettingsNotes from './settings-notes.svelte';
 	import SettingsLearnHarness from './settings-learnharness.svelte';
 	import SettingsTerminal from './settings-terminal.svelte';
+	import SettingsExternalAgents from './settings-external-agents.svelte';
 	import SettingsPlugins from './settings-plugins.svelte';
 
 	let {
@@ -48,7 +49,12 @@
 	const groups = [
 		{
 			label: 'Workspace',
-			items: ['Appearance', 'Lesson', 'Graph', ...(remote ? [] : (['Notes', 'Terminal'] as const))]
+			items: [
+				'Appearance',
+				'Lesson',
+				'Graph',
+				...(remote ? [] : (['Notes', 'Terminal', 'External Agents'] as const))
+			]
 		},
 		{ label: 'Tutor', items: ['Models', 'Accounts', 'Prompts', 'Tools'] },
 		{ label: 'System', items: remote ? ['Connection'] : ['Plugins', 'Sync', 'LearnHarness'] }
@@ -82,7 +88,7 @@
 			return;
 		}
 		pageSection = item;
-		const target = `${resolve('/settings')}?section=${item.toLowerCase()}`;
+		const target = `${resolve('/settings')}?section=${encodeURIComponent(item.toLowerCase())}`;
 		// eslint-disable-next-line svelte/no-navigation-without-resolve
 		await goto(target, { replace: !phone, reset: false });
 	}
@@ -180,6 +186,8 @@
 		<SettingsNotes />
 	{:else if active === 'Terminal'}
 		<SettingsTerminal />
+	{:else if active === 'External Agents'}
+		<SettingsExternalAgents />
 	{:else if active === 'Plugins'}
 		{#if mode === 'dialog'}
 			<SettingsPlugins
