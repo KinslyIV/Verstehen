@@ -283,6 +283,10 @@ mode; `--server` and browser-only runs are unrelated and have no window.
   on a Mesa driver; and the compositor's main GPU (linux-dmabuf feedback, `compositor_gpu.py`) on a
   Mesa driver. The variable is set only while libglvnd loads, so no child process inherits it.
   `desktop.log` says which case applied.
+- **mimalloc in Chromium's processes** (experiment, `renderer_allocator.py`). Where
+  `/usr/lib/libmimalloc.so` exists, Qt starts `webengine_process.sh` in place of
+  `QtWebEngineProcess`, so the zygotes and the renderer preload it; the window and server never do.
+  The sandbox stays on. The packaged app does not ship the script or depend on mimalloc.
 
 ## Workspace controls
 

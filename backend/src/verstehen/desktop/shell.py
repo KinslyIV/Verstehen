@@ -51,6 +51,7 @@ from verstehen.desktop.folder_picker import (
 from verstehen.desktop.links import navigation_for
 from verstehen.desktop.native_host import NativeHost
 from verstehen.desktop.pages import failure_page, server_stopped_page, stopped_page
+from verstehen.desktop.renderer_allocator import mimalloc_in_renderer
 from verstehen.desktop.server_process import ServerProcess, ServerStartupError
 from verstehen.logs import configure_logging
 
@@ -537,7 +538,9 @@ def run_desktop() -> int:
     app = QApplication(sys.argv)
     app.setApplicationName("Verstehen")
     app.setAttribute(Qt.ApplicationAttribute.AA_DontCreateNativeWidgetSiblings)
-    shell = DesktopShell(app)
+    # The web profile starts Chromium, which reads where its helper program is only then.
+    with mimalloc_in_renderer():
+        shell = DesktopShell(app)
     quit_on_signals(app)
     shell.show()
     shell.start_server()
