@@ -1,3 +1,5 @@
+import { noteActivity } from '#lib/layout/idle-cleanup.js';
+
 const STEP_MS = 33;
 const CATCH_UP_PER_STEP = 0.3;
 
@@ -33,6 +35,7 @@ export class StreamBuffer {
 	/** Sets the full text; a finished stream, reduced motion, or no animation frames show it at once. */
 	update(target: string, streaming: boolean): void {
 		this.#target = target;
+		if (streaming) noteActivity();
 		const canAnimate = typeof requestAnimationFrame === 'function' && !prefersReducedMotion();
 		if (!streaming || !canAnimate) {
 			this.#cancelFrame();

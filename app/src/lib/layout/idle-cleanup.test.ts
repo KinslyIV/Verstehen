@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { memoized } from '../markdown/lru';
 import { parseMarkdown } from '../markdown/pipeline';
+import { StreamBuffer } from '../markdown/stream-buffer.svelte';
 import { registerCacheCleanup, scheduleCleanup } from './idle-cleanup';
 
 beforeEach(() => {
@@ -60,6 +61,21 @@ test('the_lesson_scrolling_by_itself_does_not_postpone_cleanup', () => {
 	vi.advanceTimersByTime(4_000);
 	input.dispatchEvent(new Event('scroll'));
 	vi.advanceTimersByTime(1_000);
+	expect(cleanup).toHaveBeenCalledOnce();
+});
+
+test('a_reply_still_streaming_postpones_cleanup', () => {
+	const cleanup = vi.fn();
+	registerCacheCleanup(cleanup);
+	const reply = new StreamBuffer('');
+	scheduleCleanup();
+	for (const text of ['A', 'A reply']) {
+		vi.advanceTimersByTime(4_000);
+		reply.update(text, true);
+	}
+	vi.advanceTimersByTime(4_999);
+	expect(cleanup).not.toHaveBeenCalled();
+	vi.advanceTimersByTime(1);
 	expect(cleanup).toHaveBeenCalledOnce();
 });
 

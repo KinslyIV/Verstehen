@@ -1,3 +1,4 @@
+import { ABORTED } from '#lib/abort.js';
 import {
 	getExtractionStatus,
 	getJobs,
@@ -73,7 +74,7 @@ export class JobsFeed {
 	}
 
 	dispose(): void {
-		this.lifetime.abort();
+		this.lifetime.abort(ABORTED);
 		clearTimeout(this.debounce);
 		clearInterval(this.ticker);
 	}

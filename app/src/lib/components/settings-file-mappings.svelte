@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { ABORTED } from '#lib/abort.js';
 	import { onMount } from 'svelte';
 	import {
 		addFileMapping,
@@ -26,7 +27,7 @@
 	let pendingLoad: AbortController | undefined;
 
 	async function load() {
-		pendingLoad?.abort();
+		pendingLoad?.abort(ABORTED);
 		const request = new AbortController();
 		pendingLoad = request;
 		try {
@@ -48,13 +49,13 @@
 		refresh();
 		window.addEventListener('verstehen:mappings-changed', refresh);
 		return () => {
-			pendingLoad?.abort();
+			pendingLoad?.abort(ABORTED);
 			window.removeEventListener('verstehen:mappings-changed', refresh);
 		};
 	});
 
 	async function change(mapping?: FileMapping) {
-		pendingLoad?.abort();
+		pendingLoad?.abort(ABORTED);
 		busy = true;
 		error = '';
 		try {

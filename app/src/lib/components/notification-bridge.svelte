@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { ABORTED } from '#lib/abort.js';
 	import { onMount } from 'svelte';
 	import { streamNotifications, type Notification } from '#lib/api/client.js';
 	import { live } from '#lib/api/live.svelte.js';
@@ -71,6 +72,6 @@
 			refetchAll,
 			lifetime.signal
 		);
-		return () => lifetime.abort();
+		return () => lifetime.abort(ABORTED);
 	});
 </script>

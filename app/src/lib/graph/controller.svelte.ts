@@ -1,3 +1,4 @@
+import { ABORTED } from '#lib/abort.js';
 import {
 	getExtractionStatus,
 	getGraph,
@@ -307,7 +308,7 @@ export class GraphController {
 	}
 
 	dispose(): void {
-		this.lifetime.abort();
+		this.lifetime.abort(ABORTED);
 		clearTimeout(this.statusTimer);
 		clearTimeout(this.titlesTimer);
 		if (this.settingsTimer) {

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { ABORTED } from '#lib/abort.js';
 	import { Download } from '@lucide/svelte';
 	import ZoomDialog from '#lib/components/zoom-dialog.svelte';
 	import { downloadFile } from './download.js';
@@ -48,7 +49,7 @@
 			.catch(() => {
 				if (!controller.signal.aborted) failed = true;
 			});
-		return () => controller.abort();
+		return () => controller.abort(ABORTED);
 	});
 </script>
 

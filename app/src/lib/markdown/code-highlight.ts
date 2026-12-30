@@ -13,11 +13,8 @@ export function cachedHighlight(source: string, language: string): HighlightedCo
 /** Highlights with Shiki; code Shiki cannot tokenize stays uncolored and is not cached. */
 export async function highlightCode(source: string, language: string): Promise<HighlightedCode> {
 	try {
-		const { codeToTokens, bundledLanguages } = await import('shiki');
-		const { tokens } = await codeToTokens(source, {
-			lang: language in bundledLanguages ? (language as keyof typeof bundledLanguages) : 'text',
-			themes: { light: 'github-light', dark: 'github-dark' }
-		});
+		const { codeTokens } = await import('./shiki.js');
+		const { tokens } = await codeTokens(source, language);
 		tokenCache.set(cacheKey(source, language), tokens);
 		return { source, language, lines: tokens };
 	} catch {

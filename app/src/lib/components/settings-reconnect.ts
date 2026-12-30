@@ -1,3 +1,4 @@
+import { ABORTED } from '#lib/abort.js';
 import { getSettings, streamNotifications, type SettingsStatus } from '#lib/api/client.js';
 import { clientMode } from '#lib/api/connection.js';
 import { live } from '#lib/api/live.svelte.js';
@@ -13,7 +14,7 @@ export function onReconnect(reload: () => void): () => void {
 		reload,
 		lifetime.signal
 	);
-	return () => lifetime.abort();
+	return () => lifetime.abort(ABORTED);
 }
 
 /** Reads the settings now and, until a read succeeds, again on each reconnect. Returns the stop function. */

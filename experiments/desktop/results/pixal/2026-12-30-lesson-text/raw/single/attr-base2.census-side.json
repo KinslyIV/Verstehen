@@ -1,0 +1,84 @@
+{
+ "counts": {
+  "other page": {
+   "nodes": 5088,
+   "elements": 1003,
+   "comments": 2252,
+   "emptyText": 1296
+  },
+  "sidebar": {
+   "nodes": 643,
+   "elements": 135,
+   "comments": 251,
+   "emptyText": 171
+  },
+  "markdown prose": {
+   "nodes": 2353,
+   "elements": 190,
+   "comments": 936,
+   "emptyText": 1026
+  },
+  "katex wrappers": {
+   "nodes": 61,
+   "elements": 61,
+   "comments": 0,
+   "emptyText": 0
+  },
+  "katex mathml": {
+   "nodes": 1177,
+   "elements": 730,
+   "comments": 0,
+   "emptyText": 0
+  },
+  "katex html": {
+   "nodes": 2243,
+   "elements": 1823,
+   "comments": 0,
+   "emptyText": 0
+  },
+  "question card": {
+   "nodes": 792,
+   "elements": 160,
+   "comments": 300,
+   "emptyText": 164
+  },
+  "code block": {
+   "nodes": 96,
+   "elements": 45,
+   "comments": 21,
+   "emptyText": 3
+  },
+  "table": {
+   "nodes": 846,
+   "elements": 54,
+   "comments": 318,
+   "emptyText": 368
+  },
+  "composer": {
+   "nodes": 6,
+   "elements": 6,
+   "comments": 0,
+   "emptyText": 0
+  },
+  "side chat": {
+   "nodes": 600,
+   "elements": 81,
+   "comments": 261,
+   "emptyText": 203
+  }
+ },
+ "roots": {
+  "katex mathml": 46,
+  "katex html": 46,
+  "katex wrappers": 61,
+  "code block": 6,
+  "table": 2,
+  "question card": 4,
+  "composer": 2,
+  "side chat": 1,
+  "markdown prose": 58,
+  "plan diagram": 0,
+  "sidebar": 2,
+  "thread other": 0
+ }
+}

@@ -1,0 +1,127 @@
+diff --git a/app/src/lib/markdown/markdown-block.svelte b/app/src/lib/markdown/markdown-block.svelte
+index 8e26715d..70f5c1a6 100644
+--- a/app/src/lib/markdown/markdown-block.svelte
++++ b/app/src/lib/markdown/markdown-block.svelte
+@@ -1,5 +1,43 @@
++<script module lang="ts">
++	import type { RootContent } from 'hast';
++
++	const proseTags = new Set([
++		'p',
++		'h1',
++		'h2',
++		'h3',
++		'h4',
++		'h5',
++		'h6',
++		'ul',
++		'ol',
++		'li',
++		'strong',
++		'b',
++		'em',
++		'i',
++		'del',
++		's',
++		'code',
++		'br',
++		'hr'
++	]);
++
++	function simpleProse(node: RootContent): boolean {
++		if (node.type !== 'element') return node.type === 'text';
++		if (Array.isArray(node.properties.className) && node.properties.className.includes('katex'))
++			return true;
++		return (
++			proseTags.has(node.tagName) &&
++			Object.keys(node.properties).every((key) => key === 'className' || key === 'start') &&
++			node.children.every(simpleProse)
++		);
++	}
++</script>
++
+ <script lang="ts">
+-	import { setContext } from 'svelte';
++	import { setContext, untrack } from 'svelte';
++	import { toHtml } from 'hast-util-to-html';
+ 	import Nodes from './nodes.svelte';
+ 	import { parseMarkdown } from './pipeline';
+ 	import { streamingContextKey } from './streaming-context';
+@@ -9,7 +47,16 @@
+ 		mathTransformed = false
+ 	}: { source: string; streaming: boolean; mathTransformed?: boolean } = $props();
+ 	const tree = $derived(parseMarkdown(source, streaming, { mathTransformed }));
++	/** Keeps the text nodes of a live block mounted when it settles. */
++	const settledOnMount = untrack(() => !streaming);
++	const html = $derived(
++		settledOnMount && !streaming && tree.children.every(simpleProse) ? toHtml(tree) : null
++	);
+ 	setContext(streamingContextKey, () => streaming);
+ </script>
+ 
+-<Nodes nodes={tree.children} />
++{#if html !== null}
++	{@html html}
++{:else}
++	<Nodes nodes={tree.children} />
++{/if}
+diff --git a/app/src/lib/sidechat/selection.svelte.test.ts b/app/src/lib/sidechat/selection.svelte.test.ts
+index be9e8e93..586f6d62 100644
+--- a/app/src/lib/sidechat/selection.svelte.test.ts
++++ b/app/src/lib/sidechat/selection.svelte.test.ts
+@@ -137,6 +137,33 @@ test('copying_rendered_markdown_writes_reconstructed_markdown_to_clipboard', asy
+ 	});
+ });
+ 
++test('a_selection_survives_when_its_streaming_block_settles', async () => {
++	const screen = await render(Assistant, { content: 'The **slope** changes.' });
++	const range = select(screen.container, 'slope', 'slope');
++	const text = range.startContainer;
++	const selection = window.getSelection()!;
++	selection.removeAllRanges();
++	selection.addRange(range);
++	try {
++		await screen.rerender({ streaming: false });
++		expect(selection.getRangeAt(0).startContainer).toBe(text);
++		expect(selectedText(selection.getRangeAt(0))).toBe('**slope**');
++	} finally {
++		selection.removeAllRanges();
++	}
++});
++
++test('settled_prose_selects_and_copies_formatted_markdown', async () => {
++	const { container } = await render(Assistant, {
++		content: 'The **slope at a point** of $x^2$ matters.',
++		streaming: false
++	});
++	const range = select(container, 'at a', 'matters');
++	const markdown = '**at a point** of $x^2$ matters';
++	expect(selectedText(range)).toBe(markdown);
++	expect(copyRange(range)).toEqual({ prevented: true, text: markdown });
++});
++
+ test('copying_inside_one_code_block_writes_plain_code_without_fences_or_line_numbers', async () => {
+ 	const container = await rendered('Look:\n\n```js\nconst a = 1;\nconst b = 2;\n```\n\nAfter.');
+ 	await expect.poll(() => container.querySelectorAll('.code-line').length).toBe(2);
+diff --git a/app/src/routes/markdown.svelte.test.ts b/app/src/routes/markdown.svelte.test.ts
+index 379ef36d..52cfa385 100644
+--- a/app/src/routes/markdown.svelte.test.ts
++++ b/app/src/routes/markdown.svelte.test.ts
+@@ -56,6 +56,17 @@ test('hardening_removes_scripts_events_unsafe_links_and_all_images', async () =>
+ 	expect(document.body.textContent).not.toContain('alert(1)');
+ });
+ 
++test('settled_prose_escapes_literal_markup_and_keeps_link_confirmation', async () => {
++	const { container } = await render(Assistant, {
++		content: '**&lt;img src=x&gt;**\n\nRead the [guide](https://example.com/guide).',
++		streaming: false
++	});
++	expect(container.querySelector('strong')?.textContent).toBe('<img src=x>');
++	expect(container.querySelector('img')).toBeNull();
++	await page.getByRole('link', { name: 'guide', exact: true }).click();
++	await expect.element(page.getByRole('dialog')).toBeVisible();
++});
++
+ test('learner_text_renders_markdown_through_the_sanitized_pipeline', async () => {
+ 	await render(Learner, { content: '**bold** $a$ <img src=x onerror="alert(1)">' });
+ 	await expect.poll(() => document.querySelector('strong')?.textContent).toBe('bold');

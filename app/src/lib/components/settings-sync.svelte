@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { ABORTED } from '#lib/abort.js';
 	import { onMount } from 'svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
@@ -378,7 +379,7 @@
 		);
 		return () => {
 			disposed = true;
-			lifetime.abort();
+			lifetime.abort(ABORTED);
 		};
 	});
 

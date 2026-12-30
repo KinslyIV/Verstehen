@@ -1,3 +1,4 @@
+import { ABORTED } from '#lib/abort.js';
 import { SvelteSet } from 'svelte/reactivity';
 
 const BACKOFF_MS = [1000, 2000, 5000, 10_000];
@@ -78,7 +79,7 @@ export class LiveConnection {
 		let reopening = false;
 		while (!signal.aborted) {
 			const run = new AbortController();
-			const stop = () => run.abort();
+			const stop = () => run.abort(ABORTED);
 			const stopOnResume = this.onResume(stop);
 			signal.addEventListener('abort', stop);
 			const opened = () => {

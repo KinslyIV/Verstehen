@@ -1,0 +1,93 @@
+{
+ "mode": "split",
+ "spa": "/tmp/lt/builds/abort",
+ "without": "code",
+ "points": {
+  "idle": {
+   "total_mb": 531.7,
+   "renderer_mb": 121.5,
+   "heap_used_mb": 13.2,
+   "heap_total_mb": 14.4,
+   "embedder_mb": 4.3,
+   "backing_mb": 5.1,
+   "nodes": 2041,
+   "attached": 1230,
+   "listeners": 139
+  },
+  "opened_at_once": {
+   "total_mb": 608.3,
+   "renderer_mb": 186.1,
+   "heap_used_mb": 56.7,
+   "heap_total_mb": 57.7,
+   "embedder_mb": 18.3,
+   "backing_mb": 6.1,
+   "nodes": 18592,
+   "attached": 11606,
+   "listeners": 292
+  },
+  "open_peak": {
+   "total_mb": 627.1,
+   "renderer_mb": 204.8
+  },
+  "open_quiet": {
+   "total_mb": 567.7,
+   "renderer_mb": 152.0,
+   "heap_used_mb": 17.6,
+   "heap_total_mb": 18.4,
+   "embedder_mb": 7.8,
+   "backing_mb": 5.8,
+   "nodes": 12423,
+   "attached": 11606,
+   "listeners": 217
+  },
+  "open_gc": {
+   "total_mb": 566.6,
+   "renderer_mb": 151.0,
+   "heap_used_mb": 17.6,
+   "heap_total_mb": 18.2,
+   "embedder_mb": 7.6,
+   "backing_mb": 5.8,
+   "nodes": 12423,
+   "attached": 11606,
+   "listeners": 217
+  },
+  "side_open": {
+   "total_mb": 600.2,
+   "renderer_mb": 170.4,
+   "heap_used_mb": 25.3,
+   "heap_total_mb": 27.2,
+   "embedder_mb": 13.7,
+   "backing_mb": 8.1,
+   "nodes": 15435,
+   "attached": 13779,
+   "listeners": 300
+  },
+  "side_gc": {
+   "total_mb": 575.4,
+   "renderer_mb": 160.5,
+   "heap_used_mb": 22.3,
+   "heap_total_mb": 22.9,
+   "embedder_mb": 9.2,
+   "backing_mb": 8.1,
+   "nodes": 15212,
+   "attached": 13779,
+   "listeners": 280
+  }
+ },
+ "timings": {
+  "lesson_open_ms": [
+   683.5
+  ],
+  "open_max_frame_gap_ms": [
+   366.7
+  ]
+ },
+ "facts": {
+  "highlighting": {
+   "wasm": "WebAssembly.compile(): Refused to compile or instantiate WebAssembly module because 'unsafe-eval' is not an allowed source of script in the following Content Security Policy directive: \"script-src 'self' 'unsafe-inline' https:\"",
+   "blocks": 0,
+   "colored": 0
+  }
+ },
+ "page_errors": []
+}

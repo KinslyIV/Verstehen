@@ -1,3 +1,4 @@
+import { ABORTED } from '#lib/abort.js';
 import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 import type { PluginInfo } from '#lib/api/client.js';
 import { checkRows } from './ui/widgets.svelte.js';
@@ -159,7 +160,7 @@ export class PluginRuntime {
 
 	/** Aborts the plugin's signal and drops everything it registered, at once. */
 	retire(): void {
-		this.controller.abort();
+		this.controller.abort(ABORTED);
 		this.toolRenderers.clear();
 		this.views = [];
 		this.actions = [];

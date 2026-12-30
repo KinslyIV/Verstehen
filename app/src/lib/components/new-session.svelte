@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { ABORTED } from '#lib/abort.js';
 	import { onDestroy, onMount } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
@@ -138,7 +139,7 @@
 			.catch(() => {
 				if (!abort.signal.aborted) recentFolders = [];
 			});
-		return () => abort.abort();
+		return () => abort.abort(ABORTED);
 	});
 
 	function folderName(path: string): string {

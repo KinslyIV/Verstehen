@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { ABORTED } from '#lib/abort.js';
 	import { onMount, tick } from 'svelte';
 	import { SvelteSet } from 'svelte/reactivity';
 	import { goto } from '$app/navigation';
@@ -162,7 +163,7 @@
 	let creatingIn = $state<{ parentId: string | null } | null>(null);
 	let now = $state(new Date());
 	async function loadSyllabi() {
-		syllabusAbort?.abort();
+		syllabusAbort?.abort(ABORTED);
 		const abort = (syllabusAbort = new AbortController());
 		try {
 			const ids = await listSyllabi(abort.signal);
@@ -189,7 +190,7 @@
 			window.removeEventListener('storage', refreshSidebar);
 			rows.dispose();
 			folders.dispose();
-			syllabusAbort?.abort();
+			syllabusAbort?.abort(ABORTED);
 			window.removeEventListener('verstehen:session-list-changed', refreshList);
 			window.removeEventListener('verstehen:syllabus-changed', refreshSyllabi);
 			clearInterval(timer);

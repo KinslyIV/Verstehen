@@ -20,7 +20,10 @@ See [storage](architecture/store.md#learnharness-import-and-export).
 
 - Claude Code lessons no longer load the `anthropic` SDK
   ([providers](architecture/providers.md)): `ClaudeCodeModel` is a plain Pydantic AI `Model`.
-  Experiment on `exp/claude-model-direct`, not yet reviewed.
+- A lesson that was left is freed (a bare `abort()` kept its DOM), memory is collected after a side
+  answer and a panel change, and code blocks are colored in the desktop app
+  ([measurements](../experiments/desktop/results/pixal/2026-12-30-lesson-text/README.md)). Totals
+  and smoothness are not yet checked on the laptop.
 - A long lesson opens on its newest messages with **Load previous messages** above
   ([frontend shell](architecture/frontend-shell.md)). On the laptop, a 150-exchange lesson is fully
   loaded in under 2 s instead of over 9 s, with about 140 MB less memory. A jump to the oldest
