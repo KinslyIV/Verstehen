@@ -1,0 +1,94 @@
+{
+ "mode": "split",
+ "spa": "/tmp/lt/builds/triggers",
+ "without": "",
+ "js_flags": "--heap-growing-percent=30",
+ "points": {
+  "idle": {
+   "total_mb": 537.6,
+   "renderer_mb": 125.2,
+   "heap_used_mb": 13.1,
+   "heap_total_mb": 14.7,
+   "embedder_mb": 4.3,
+   "backing_mb": 5.1,
+   "nodes": 2041,
+   "attached": 1230,
+   "listeners": 139
+  },
+  "opened_at_once": {
+   "total_mb": 624.1,
+   "renderer_mb": 199.8,
+   "heap_used_mb": 68.3,
+   "heap_total_mb": 69.9,
+   "embedder_mb": 18.6,
+   "backing_mb": 6.5,
+   "nodes": 18855,
+   "attached": 11823,
+   "listeners": 292
+  },
+  "open_peak": {
+   "total_mb": 646.8,
+   "renderer_mb": 221.8
+  },
+  "open_quiet": {
+   "total_mb": 575.9,
+   "renderer_mb": 157.7,
+   "heap_used_mb": 19.5,
+   "heap_total_mb": 20.4,
+   "embedder_mb": 8.0,
+   "backing_mb": 6.2,
+   "nodes": 12663,
+   "attached": 11823,
+   "listeners": 217
+  },
+  "open_gc": {
+   "total_mb": 574.8,
+   "renderer_mb": 156.7,
+   "heap_used_mb": 19.5,
+   "heap_total_mb": 20.2,
+   "embedder_mb": 7.9,
+   "backing_mb": 6.2,
+   "nodes": 12663,
+   "attached": 11823,
+   "listeners": 217
+  },
+  "side_open": {
+   "total_mb": 611.9,
+   "renderer_mb": 185.1,
+   "heap_used_mb": 23.5,
+   "heap_total_mb": 25.2,
+   "embedder_mb": 9.5,
+   "backing_mb": 8.3,
+   "nodes": 15451,
+   "attached": 13995,
+   "listeners": 280
+  },
+  "side_gc": {
+   "total_mb": 582.1,
+   "renderer_mb": 165.0,
+   "heap_used_mb": 23.5,
+   "heap_total_mb": 24.4,
+   "embedder_mb": 9.4,
+   "backing_mb": 8.3,
+   "nodes": 15451,
+   "attached": 13995,
+   "listeners": 280
+  }
+ },
+ "timings": {
+  "lesson_open_ms": [
+   661.4
+  ],
+  "open_max_frame_gap_ms": [
+   366.6
+  ]
+ },
+ "facts": {
+  "highlighting": {
+   "wasm": "WebAssembly.compile(): Refused to compile or instantiate WebAssembly module because 'unsafe-eval' is not an allowed source of script in the following Content Security Policy directive: \"script-src 'self' 'unsafe-inline' https:\"",
+   "blocks": 3,
+   "colored": 54
+  }
+ },
+ "page_errors": []
+}

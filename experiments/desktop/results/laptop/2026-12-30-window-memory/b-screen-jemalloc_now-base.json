@@ -1,0 +1,381 @@
+{
+ "jemalloc_now": [
+  {
+   "side": "jemalloc_now",
+   "before": {
+    "current_mb": 3530,
+    "some_avg10": 0.0,
+    "some_total_us": 5757184806
+   },
+   "stages": {
+    "idle": {
+     "window": 229.9,
+     "server": 104.6,
+     "renderer": 117.9,
+     "zygote": 49.7,
+     "other": 0.0,
+     "total": 502.0,
+     "gpu": 160.5,
+     "processes": 6
+    },
+    "lesson": {
+     "window": 232.1,
+     "server": 105.2,
+     "renderer": 220.1,
+     "zygote": 49.7,
+     "other": 0.0,
+     "total": 607.0,
+     "gpu": 207.2,
+     "processes": 6
+    },
+    "side_chat": {
+     "window": 234.4,
+     "server": 105.3,
+     "renderer": 240.7,
+     "zygote": 49.7,
+     "other": 0.0,
+     "total": 630.1,
+     "gpu": 242.7,
+     "processes": 6
+    },
+    "streamed": {
+     "window": 236.5,
+     "server": 109.1,
+     "renderer": 163.1,
+     "zygote": 49.7,
+     "other": 0.0,
+     "total": 558.4,
+     "gpu": 240.0,
+     "processes": 6
+    },
+    "quiet_6s": {
+     "window": 236.5,
+     "server": 109.1,
+     "renderer": 158.3,
+     "zygote": 49.7,
+     "other": 0.0,
+     "total": 553.6,
+     "gpu": 215.7,
+     "processes": 6
+    },
+    "pdf_open": {
+     "window": 236.2,
+     "server": 109.1,
+     "renderer": 159.0,
+     "zygote": 49.7,
+     "other": 0.0,
+     "total": 554.0,
+     "gpu": 198.7,
+     "processes": 6
+    },
+    "closed_10s": {
+     "window": 236.3,
+     "server": 109.1,
+     "renderer": 159.0,
+     "zygote": 49.7,
+     "other": 0.0,
+     "total": 554.1,
+     "gpu": 198.7,
+     "processes": 6
+    }
+   },
+   "timings": {
+    "startup_ms": 2871,
+    "lesson_open_ms": 441,
+    "stream_ms": 294,
+    "scroll_ms": 3000,
+    "scroll_p95_ms": 16.8
+   },
+   "webgl": "ANGLE (AMD, AMD Radeon Graphics (radeonsi renoir ACO DRM 3.64 7.3.11-arch1-2), OpenGL ES 3.2) | pixel 64,128,191,255",
+   "processes": [
+    {
+     "group": "window",
+     "seccomp": 0,
+     "libraries": [
+      "libEGL.so.1.1.0",
+      "libEGL_mesa.so.0.0.0",
+      "libEGL_nvidia.so.620.85.02",
+      "libGLX.so.0.0.0",
+      "libgallium-26.3.3-arch1.1.so",
+      "libnvidia-allocator.so.620.85.02",
+      "libnvidia-egl-gbm.so.1.1.3",
+      "libnvidia-egl-wayland.so.1.1.24",
+      "libnvidia-egl-wayland2.so.1.0.4",
+      "libnvidia-egl-xcb.so.1.0.7",
+      "libnvidia-egl-xlib.so.1.0.7",
+      "libnvidia-eglcore.so.620.85.02",
+      "libnvidia-glsi.so.620.85.02",
+      "libnvidia-glvkspirv.so.620.85.02",
+      "libnvidia-gpucomp.so.620.85.02"
+     ],
+     "variables": [
+      "MALLOC_CONF=dirty_decay_ms:0,muzzy_decay_ms:0,narenas:2"
+     ]
+    },
+    {
+     "group": "server",
+     "seccomp": 0,
+     "libraries": [],
+     "variables": [
+      "MALLOC_CONF=dirty_decay_ms:0,muzzy_decay_ms:0,narenas:2"
+     ]
+    },
+    {
+     "group": "zygote",
+     "seccomp": 0,
+     "libraries": [
+      "libEGL.so.1.1.0",
+      "libGLX.so.0.0.0",
+      "libjemalloc.so.2"
+     ],
+     "variables": []
+    },
+    {
+     "group": "zygote",
+     "seccomp": 0,
+     "libraries": [
+      "libEGL.so.1.1.0",
+      "libGLX.so.0.0.0",
+      "libjemalloc.so.2"
+     ],
+     "variables": []
+    },
+    {
+     "group": "renderer",
+     "seccomp": 2,
+     "libraries": [
+      "libEGL.so.1.1.0",
+      "libGLX.so.0.0.0",
+      "libjemalloc.so.2"
+     ],
+     "variables": []
+    },
+    {
+     "group": "zygote",
+     "seccomp": 0,
+     "libraries": [
+      "libEGL.so.1.1.0",
+      "libGLX.so.0.0.0",
+      "libjemalloc.so.2"
+     ],
+     "variables": []
+    }
+   ],
+   "gpu_features": {
+    "features": {
+     "2d_canvas": "enabled",
+     "direct_rendering_display_compositor": "disabled_off_ok",
+     "gpu_compositing": "enabled",
+     "multiple_raster_threads": "enabled_on",
+     "opengl": "enabled_on",
+     "rasterization": "enabled",
+     "raw_draw": "disabled_off_ok",
+     "skia_graphite": "disabled_off",
+     "trees_in_viz": "disabled_off",
+     "video_decode": "enabled",
+     "video_encode": "disabled_software",
+     "vulkan": "disabled_off",
+     "webgl": "enabled",
+     "webgl2": "enabled",
+     "webgpu": "disabled_off",
+     "webnn": "disabled_off"
+    },
+    "display": "ANGLE (AMD, AMD Radeon Graphics (radeonsi renoir ACO DRM 3.64 7.3.11-arch1-2), OpenGL ES 3.2 Mesa 26.3.3-arch1.1)"
+   },
+   "code": "bench: verstehen from ~/.t3/worktrees/Verstehen/t3-012fac8b-391a93dca0d8cb23/backend/src/verstehen/__init__.py",
+   "desktop_log": [
+    "INFO verstehen.desktop.egl Keeping every EGL driver: the screens' drivers are []",
+    "INFO verstehen.desktop.renderer_allocator Using the allocator libjemalloc.so.2 in Chromium's processes"
+   ],
+   "after": {
+    "current_mb": 3561,
+    "some_avg10": 0.0,
+    "some_total_us": 5757199861
+   }
+  }
+ ],
+ "base": [
+  {
+   "side": "base",
+   "before": {
+    "current_mb": 3553,
+    "some_avg10": 0.0,
+    "some_total_us": 5757236788
+   },
+   "stages": {
+    "idle": {
+     "window": 230.3,
+     "server": 104.6,
+     "renderer": 108.9,
+     "zygote": 42.3,
+     "other": 0.0,
+     "total": 486.0,
+     "gpu": 162.5,
+     "processes": 6
+    },
+    "lesson": {
+     "window": 231.9,
+     "server": 104.9,
+     "renderer": 209.8,
+     "zygote": 42.3,
+     "other": 0.0,
+     "total": 589.0,
+     "gpu": 209.7,
+     "processes": 6
+    },
+    "side_chat": {
+     "window": 234.6,
+     "server": 105.2,
+     "renderer": 233.2,
+     "zygote": 42.3,
+     "other": 0.0,
+     "total": 615.3,
+     "gpu": 247.3,
+     "processes": 6
+    },
+    "streamed": {
+     "window": 236.0,
+     "server": 109.3,
+     "renderer": 160.2,
+     "zygote": 42.3,
+     "other": 0.0,
+     "total": 547.8,
+     "gpu": 246.3,
+     "processes": 6
+    },
+    "quiet_6s": {
+     "window": 236.0,
+     "server": 109.3,
+     "renderer": 154.5,
+     "zygote": 42.3,
+     "other": 0.0,
+     "total": 542.2,
+     "gpu": 221.9,
+     "processes": 6
+    },
+    "pdf_open": {
+     "window": 235.8,
+     "server": 109.3,
+     "renderer": 155.2,
+     "zygote": 42.3,
+     "other": 0.0,
+     "total": 542.6,
+     "gpu": 199.0,
+     "processes": 6
+    },
+    "closed_10s": {
+     "window": 235.8,
+     "server": 109.3,
+     "renderer": 155.2,
+     "zygote": 42.3,
+     "other": 0.0,
+     "total": 542.6,
+     "gpu": 199.0,
+     "processes": 6
+    }
+   },
+   "timings": {
+    "startup_ms": 3059,
+    "lesson_open_ms": 436,
+    "stream_ms": 498,
+    "scroll_ms": 2983,
+    "scroll_p95_ms": 16.8
+   },
+   "webgl": "ANGLE (AMD, AMD Radeon Graphics (radeonsi renoir ACO DRM 3.64 7.3.11-arch1-2), OpenGL ES 3.2) | pixel 64,128,191,255",
+   "processes": [
+    {
+     "group": "window",
+     "seccomp": 0,
+     "libraries": [
+      "libEGL.so.1.1.0",
+      "libEGL_mesa.so.0.0.0",
+      "libEGL_nvidia.so.620.85.02",
+      "libGLX.so.0.0.0",
+      "libgallium-26.3.3-arch1.1.so",
+      "libnvidia-allocator.so.620.85.02",
+      "libnvidia-egl-gbm.so.1.1.3",
+      "libnvidia-egl-wayland.so.1.1.24",
+      "libnvidia-egl-wayland2.so.1.0.4",
+      "libnvidia-egl-xcb.so.1.0.7",
+      "libnvidia-egl-xlib.so.1.0.7",
+      "libnvidia-eglcore.so.620.85.02",
+      "libnvidia-glsi.so.620.85.02",
+      "libnvidia-glvkspirv.so.620.85.02",
+      "libnvidia-gpucomp.so.620.85.02"
+     ],
+     "variables": []
+    },
+    {
+     "group": "zygote",
+     "seccomp": 0,
+     "libraries": [
+      "libEGL.so.1.1.0",
+      "libGLX.so.0.0.0"
+     ],
+     "variables": []
+    },
+    {
+     "group": "renderer",
+     "seccomp": 2,
+     "libraries": [
+      "libEGL.so.1.1.0",
+      "libGLX.so.0.0.0"
+     ],
+     "variables": []
+    },
+    {
+     "group": "zygote",
+     "seccomp": 0,
+     "libraries": [
+      "libEGL.so.1.1.0",
+      "libGLX.so.0.0.0"
+     ],
+     "variables": []
+    },
+    {
+     "group": "server",
+     "seccomp": 0,
+     "libraries": [],
+     "variables": []
+    },
+    {
+     "group": "zygote",
+     "seccomp": 0,
+     "libraries": [
+      "libEGL.so.1.1.0",
+      "libGLX.so.0.0.0"
+     ],
+     "variables": []
+    }
+   ],
+   "gpu_features": {
+    "features": {
+     "2d_canvas": "enabled",
+     "direct_rendering_display_compositor": "disabled_off_ok",
+     "gpu_compositing": "enabled",
+     "multiple_raster_threads": "enabled_on",
+     "opengl": "enabled_on",
+     "rasterization": "enabled",
+     "raw_draw": "disabled_off_ok",
+     "skia_graphite": "disabled_off",
+     "trees_in_viz": "disabled_off",
+     "video_decode": "enabled",
+     "video_encode": "disabled_software",
+     "vulkan": "disabled_off",
+     "webgl": "enabled",
+     "webgl2": "enabled",
+     "webgpu": "disabled_off",
+     "webnn": "disabled_off"
+    },
+    "display": "ANGLE (AMD, AMD Radeon Graphics (radeonsi renoir ACO DRM 3.64 7.3.11-arch1-2), OpenGL ES 3.2 Mesa 26.3.3-arch1.1)"
+   },
+   "code": "bench: verstehen from ~/bench-artifacts/baseline/backend/src/verstehen/__init__.py",
+   "desktop_log": [],
+   "after": {
+    "current_mb": 3565,
+    "some_avg10": 0.0,
+    "some_total_us": 5757258039
+   }
+  }
+ ]
+}

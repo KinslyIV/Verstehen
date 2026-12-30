@@ -23,6 +23,29 @@ of the investigation. A rejected experiment keeps its branch; only its results f
 
 | `exp/load-previous` | Does opening a long lesson with its newest messages and a **Load previous messages** button save memory without rougher scrolling? | yes, proposed for `dev` from `exp/load-previous`: with 150 exchanges, fully loaded in 1.6-1.9 s instead of 9.4-9.7 s, ~140 MB less open and ~220 MB less after a reply. A far jump costs ~0.2 s. [Results](results/laptop/2026-12-30-load-previous/README.md) |
 
+## Conclusions (30 December 2026): memory in normal use
+
+RAM used = PSS + SwapPss + graphics memory. Graphics memory is ordinary RAM on the laptop, and `ps`
+or a task manager does not show it. [Final comparison](results/laptop/2026-12-30-normal-use-final/README.md),
+three pairs at 4K, medians: lesson 1169 → 1045 MB, with a side chat 1300 → 1180, with a PDF
+1528 → 1198.
+
+| Tried | Result | Decision |
+|---|---|---|
+| Paint the transcript's bottom fade instead of masking it | -60 to -125 MB graphics memory at 4K | Ship |
+| Load MCP libraries on first use, split the page's code, lower mmap threshold | server -27 MB, page about -20 MB | Ship |
+| Claude Code without the `anthropic` SDK | -51 MB after the first Claude answer (Pixal) | Ship |
+| Free a left lesson (`abort()` without a reason kept its DOM), clean up after side answers | page -10 to -20 MB; long-session growth unchanged | Ship |
+| Color code with Shiki's JavaScript engine | opening peak -7 to -10 MB, and code gets its colors in the desktop app | Ship |
+| Load only Mesa's EGL driver | -22 to -24 MB, but never with a screen on the NVIDIA port, which is the user's setup | Not shipped; code on `exp/window-memory` |
+| `QQuickView` window instead of the widget | 4K: -28 MB PSS and -64 MB graphics; 1080p about -17 MB. Rewrites most of `shell.py` | Open: the user decides |
+| mimalloc or jemalloc in Chromium's processes | +8 MB | No |
+| Chromium GPU budget, tile, Skia and MSAA switches | noise, blank areas or stutter | No |
+| Lesson prose as one HTML block; KaTeX HTML only | -1 to -3 MB; the second loses copying and screen readers | No |
+
+Costs measured: first streamed text +13 to +28 ms, PDF opening +29 to +54 ms at 4K. Not explained: both
+builds still grow by about 50 MB over 6 minutes of use, mostly in the page.
+
 ## Conclusions (29 December 2026)
 
 Measured on the laptop with #199 and #200 included. Rounds that disagreed are in the linked results.

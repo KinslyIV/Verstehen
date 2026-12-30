@@ -1,0 +1,288 @@
+{
+ "widgets": [
+  {
+   "memory": {
+    "window": 243.5,
+    "zygote": 42.4,
+    "renderer": 65.7
+   },
+   "total": 351.6,
+   "gpu": 426.7,
+   "window_mappings": {
+    "libQt6WebEngineCore.so.6": 57.2,
+    "[anonymous]": 53.4,
+    "memfd:wayland-shm": 31.6,
+    "[heap]": 19.6,
+    "libnvidia-gpucomp.so.620.85.02": 11.1,
+    "libLLVM.so.23.1": 9.7,
+    "libnvidia-eglcore.so.620.85.02": 6.5,
+    "libQt6Gui.so.6": 5.3,
+    "libgallium-26.3.3-arch1.1.so": 4.8,
+    "libnvidia-glvkspirv.so.620.85.02": 3.4,
+    "libQt6Quick.so.6": 3.1,
+    "libQt6Widgets.so.6": 3.0
+   },
+   "windows": [
+    {
+     "size": [
+      2560,
+      1440
+     ]
+    },
+    {
+     "width": 3840,
+     "height": 2160,
+     "scale": 1.5
+    }
+   ],
+   "before": {
+    "current_mb": 3330,
+    "some_avg10": 0.0,
+    "some_total_us": 5758115069
+   },
+   "after": {
+    "current_mb": 3475,
+    "some_avg10": 0.13,
+    "some_total_us": 5758162210
+   },
+   "stderr": "qt.qpa.wayland.textinput: virtual void QtWaylandClient::QWaylandTextInputv3::disableSurface(wl_surface*) Trying to disable 0x556e7876aa60 but 0x0 is focused\nqt.qpa.wayland.textinput: virtual void QtWaylandClient::QWaylandTextInputv3::disableSurface(wl_surface*) Trying to disable 0x556e7876aa60 but 0x0 is focused\nqt.qpa.wayland.textinput: virtual void QtWaylandClient::QWaylandTextInputv3::disableSurface(wl_surface*) Trying to disable 0x556e7876aa60 but 0x0 is focused\n"
+  },
+  {
+   "memory": {
+    "window": 243.3,
+    "zygote": 42.4,
+    "renderer": 65.7
+   },
+   "total": 351.4,
+   "gpu": 394.7,
+   "window_mappings": {
+    "libQt6WebEngineCore.so.6": 57.2,
+    "[anonymous]": 52.5,
+    "memfd:wayland-shm": 31.6,
+    "[heap]": 20.3,
+    "libnvidia-gpucomp.so.620.85.02": 11.1,
+    "libLLVM.so.23.1": 9.7,
+    "libnvidia-eglcore.so.620.85.02": 6.5,
+    "libQt6Gui.so.6": 5.3,
+    "libgallium-26.3.3-arch1.1.so": 4.8,
+    "libnvidia-glvkspirv.so.620.85.02": 3.4,
+    "libQt6Quick.so.6": 3.1,
+    "libQt6Widgets.so.6": 3.0
+   },
+   "windows": [
+    {
+     "size": [
+      2560,
+      1440
+     ]
+    },
+    {
+     "width": 3840,
+     "height": 2160,
+     "scale": 1.5
+    }
+   ],
+   "before": {
+    "current_mb": 3320,
+    "some_avg10": 0.02,
+    "some_total_us": 5758196137
+   },
+   "after": {
+    "current_mb": 3486,
+    "some_avg10": 0.07,
+    "some_total_us": 5758227621
+   },
+   "stderr": "qt.qpa.wayland.textinput: virtual void QtWaylandClient::QWaylandTextInputv3::disableSurface(wl_surface*) Trying to disable 0x55e3b3bedbf0 but 0x0 is focused\nqt.qpa.wayland.textinput: virtual void QtWaylandClient::QWaylandTextInputv3::disableSurface(wl_surface*) Trying to disable 0x55e3b3bedbf0 but 0x0 is focused\nqt.qpa.wayland.textinput: virtual void QtWaylandClient::QWaylandTextInputv3::disableSurface(wl_surface*) Trying to disable 0x55e3b3bedbf0 but 0x0 is focused\n"
+  },
+  {
+   "memory": {
+    "window": 243.7,
+    "zygote": 42.5,
+    "renderer": 65.7
+   },
+   "total": 351.9,
+   "gpu": 394.5,
+   "window_mappings": {
+    "libQt6WebEngineCore.so.6": 57.2,
+    "[anonymous]": 53.2,
+    "memfd:wayland-shm": 31.6,
+    "[heap]": 19.8,
+    "libnvidia-gpucomp.so.620.85.02": 11.1,
+    "libLLVM.so.23.1": 9.7,
+    "libnvidia-eglcore.so.620.85.02": 6.5,
+    "libQt6Gui.so.6": 5.3,
+    "libgallium-26.3.3-arch1.1.so": 4.8,
+    "libnvidia-glvkspirv.so.620.85.02": 3.4,
+    "libQt6Quick.so.6": 3.1,
+    "libQt6Widgets.so.6": 3.0
+   },
+   "windows": [
+    {
+     "size": [
+      2560,
+      1440
+     ]
+    },
+    {
+     "width": 3840,
+     "height": 2160,
+     "scale": 1.5
+    }
+   ],
+   "before": {
+    "current_mb": 3320,
+    "some_avg10": 0.07,
+    "some_total_us": 5758228129
+   },
+   "after": {
+    "current_mb": 3485,
+    "some_avg10": 0.1,
+    "some_total_us": 5758266086
+   },
+   "stderr": "qt.qpa.wayland.textinput: virtual void QtWaylandClient::QWaylandTextInputv3::disableSurface(wl_surface*) Trying to disable 0x56458f452830 but 0x0 is focused\nqt.qpa.wayland.textinput: virtual void QtWaylandClient::QWaylandTextInputv3::disableSurface(wl_surface*) Trying to disable 0x56458f452830 but 0x0 is focused\nqt.qpa.wayland.textinput: virtual void QtWaylandClient::QWaylandTextInputv3::disableSurface(wl_surface*) Trying to disable 0x56458f452830 but 0x0 is focused\n"
+  }
+ ],
+ "quick": [
+  {
+   "memory": {
+    "window": 218.6,
+    "zygote": 39.1,
+    "renderer": 65.1
+   },
+   "total": 322.8,
+   "gpu": 362.4,
+   "window_mappings": {
+    "libQt6WebEngineCore.so.6": 55.4,
+    "[anonymous]": 53.7,
+    "[heap]": 20.3,
+    "libnvidia-gpucomp.so.620.85.02": 11.0,
+    "libLLVM.so.23.1": 9.7,
+    "libnvidia-eglcore.so.620.85.02": 6.5,
+    "libgallium-26.3.3-arch1.1.so": 4.8,
+    "libQt6Gui.so.6": 4.5,
+    "libQt6Qml.so.6": 4.4,
+    "libQt6Quick.so.6": 4.1,
+    "libnvidia-glvkspirv.so.620.85.02": 3.3,
+    "QtCore.abi3.so": 3.0
+   },
+   "windows": [
+    {
+     "size": [
+      2560,
+      1440
+     ]
+    },
+    {
+     "width": 3840,
+     "height": 2160,
+     "scale": 1.5
+    }
+   ],
+   "before": {
+    "current_mb": 3309,
+    "some_avg10": 0.13,
+    "some_total_us": 5758162545
+   },
+   "after": {
+    "current_mb": 3452,
+    "some_avg10": 0.12,
+    "some_total_us": 5758188780
+   },
+   "stderr": "qt.qpa.wayland.textinput: virtual void QtWaylandClient::QWaylandTextInputv3::disableSurface(wl_surface*) Trying to disable 0x5644a398a140 but 0x0 is focused\n"
+  },
+  {
+   "memory": {
+    "window": 219.5,
+    "zygote": 39.1,
+    "renderer": 65.1
+   },
+   "total": 323.7,
+   "gpu": 330.3,
+   "window_mappings": {
+    "libQt6WebEngineCore.so.6": 55.4,
+    "[anonymous]": 51.8,
+    "[heap]": 22.5,
+    "libnvidia-gpucomp.so.620.85.02": 11.1,
+    "libLLVM.so.23.1": 9.7,
+    "libnvidia-eglcore.so.620.85.02": 6.5,
+    "libgallium-26.3.3-arch1.1.so": 4.8,
+    "libQt6Gui.so.6": 4.5,
+    "libQt6Qml.so.6": 4.4,
+    "libQt6Quick.so.6": 4.1,
+    "libnvidia-glvkspirv.so.620.85.02": 3.4,
+    "QtCore.abi3.so": 3.0
+   },
+   "windows": [
+    {
+     "size": [
+      2560,
+      1440
+     ]
+    },
+    {
+     "width": 3840,
+     "height": 2160,
+     "scale": 1.5
+    }
+   ],
+   "before": {
+    "current_mb": 3314,
+    "some_avg10": 0.09,
+    "some_total_us": 5758189376
+   },
+   "after": {
+    "current_mb": 3451,
+    "some_avg10": 0.02,
+    "some_total_us": 5758195140
+   },
+   "stderr": "qt.qpa.wayland.textinput: virtual void QtWaylandClient::QWaylandTextInputv3::disableSurface(wl_surface*) Trying to disable 0x5579d0cdd6a0 but 0x0 is focused\n"
+  },
+  {
+   "memory": {
+    "window": 218.9,
+    "zygote": 42.3,
+    "renderer": 65.8
+   },
+   "total": 327.0,
+   "gpu": 330.1,
+   "window_mappings": {
+    "libQt6WebEngineCore.so.6": 55.4,
+    "[anonymous]": 53.7,
+    "[heap]": 20.2,
+    "libnvidia-gpucomp.so.620.85.02": 11.1,
+    "libLLVM.so.23.1": 9.7,
+    "libnvidia-eglcore.so.620.85.02": 6.5,
+    "libgallium-26.3.3-arch1.1.so": 4.8,
+    "libQt6Gui.so.6": 4.5,
+    "libQt6Qml.so.6": 4.4,
+    "libQt6Quick.so.6": 4.1,
+    "libnvidia-glvkspirv.so.620.85.02": 3.4,
+    "QtCore.abi3.so": 3.0
+   },
+   "windows": [
+    {
+     "size": [
+      2560,
+      1440
+     ]
+    },
+    {
+     "width": 3840,
+     "height": 2160,
+     "scale": 1.5
+    }
+   ],
+   "before": {
+    "current_mb": 3320,
+    "some_avg10": 0.08,
+    "some_total_us": 5758266086
+   },
+   "after": {
+    "current_mb": 3454,
+    "some_avg10": 0.02,
+    "some_total_us": 5758285165
+   },
+   "stderr": "qt.qpa.wayland.textinput: virtual void QtWaylandClient::QWaylandTextInputv3::disableSurface(wl_surface*) Trying to disable 0x55681c5059a0 but 0x0 is focused\n"
+  }
+ ]
+}
