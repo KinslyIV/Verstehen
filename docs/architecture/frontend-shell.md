@@ -362,15 +362,20 @@ with `absolute` and a `translate`, so revealing it never resizes the content (te
 resize). The pointer within 3 px of the window's top edge (found from `pointermove` coordinates
 in the capture phase, so the content under it still gets every event, and never while a button is
 held) reveals it after 150 ms; leaving hides it after 250 ms, so moving between the two halves does
-not flicker. Keyboard focus entering the bar reveals it at once.
+not flicker. Each `TopBar` releases its pointer keys when it unmounts (closing the right panel
+with the pointer on its bar). A frame under the pointer gets the moves instead of the page: on
+`pointerover` of an `<iframe>` whose top reaches the edge, a fixed `EDGE_PX` strip is shown over
+its top (`top-bar-frame-edge`) and reveals the bar; with no such frame nothing is intercepted.
+Keyboard focus entering the bar reveals it at once (mouse or script focus does not).
 It stays open while keyboard or text-field focus is inside, a menu it opened is open
 (`aria-haspopup` with `aria-expanded`), or an alert is shown; a `MutationObserver` re-checks when a
-menu closes. `TopBar` also renders the notices (`topNotices`) under the bar's slot, so they stay in
-the layout and visible while the bar is hidden; the revealed main bar is translated down by the
-notices' height and floats below them. The content area and each right-panel tab are `isolate`d,
+menu closes. `TopBar` also renders the notices (`topNotices`) ordered above the bar's slot, so they
+stay in the layout and visible while the bar is hidden; the slot sits below them and the bar slides
+inside an `overflow-hidden` box of its own height there, so it never paints over a notice. The content area and each right-panel tab are `isolate`d,
 so nothing inside them (the Chains overlay is `z-40`) can stack above the bar. The pin button
 hides when the main bar is under 24 rem wide, and pressing it from the keyboard keeps the bar
-until focus leaves.
+until focus leaves. The text-selection toolbar renders through a `Portal` under `document.body`,
+above the bar.
 
 ## PDF area selection
 

@@ -71,7 +71,9 @@ export class TopBar {
 		else this.schedule(() => (this.revealed = true), REVEAL_DELAY_MS);
 	}
 
+	/** Keyboard focus (or a field) entering a bar reveals it; the focus a mouse or a script leaves does not. */
 	focusIn(): void {
+		if (!this.held()) return this.settle();
 		this.cancel();
 		this.revealed = true;
 	}

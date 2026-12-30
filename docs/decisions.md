@@ -23,30 +23,35 @@ alternative, and the consequence, until the user reviews them at the end of the 
 - The pin button is hidden when the main bar is narrower than 24 rem (a wide right panel over a
   Code session), where it overlapped the Code controls. The Settings switch always works.
   Alternative: always show it. Consequence: a very narrow main area cannot be unpinned from the bar.
-- A revealed main bar floats below the notices (Reconnecting, plugin failure), never over them,
-  and nothing in the layout moves on reveal or hide. The right panel has no notices, so its bar
+- A revealed main bar floats below the notices (Reconnecting, plugin failure), never over them
+  (its slide is clipped to its own height, below the notices), and nothing in the layout moves on
+  reveal or hide. The right panel has no notices, so its bar
   shows at the very top. Alternative: cover the notice, or push it down, which resizes the content.
 - The top edge is found from pointer coordinates (within 3 px of the window's top, over a bar's
   width) instead of an element, so no click or drag meant for a terminal, a PDF or the panel
-  separator is swallowed. It never reveals while a button is held. A web page in an iframe (a
-  plugin view) does not report the pointer, so it cannot reveal the bar from inside it.
+  separator is swallowed. It never reveals while a button is held. A frame under the pointer
+  (an inline demo, a plugin view) gets the moves instead of the page, so while the pointer is over
+  a frame whose top reaches the window's top, a 3 px host-owned strip over its top reveals the bar
+  (it covers the frame's top 3 px meanwhile). No script is injected into frames.
 - The content area and each right-panel tab are their own stacking contexts below the bar, so a
   full-width overlay such as the graph's Chains view (`z-40`) cannot cover it. Dialogs and menus
-  that portal to the page stay above. The two `fixed z-50` elements rendered inside the content
-  (the plugin context menu and the text-selection toolbar) now sit under a revealed bar where they
-  overlap it. Alternative: no stacking context and a bar above `z-40` but below `z-50`.
+  that portal to the page stay above; the plugin context menu is mounted under `document.body`, and
+  the text-selection toolbar now is too (bits-ui `Portal`), so neither is trapped under the bar.
+  Alternative: no stacking context and a bar above `z-40` but below `z-50`.
 - Keyboard focus holds the bar open only for focus a keyboard or a text field gave; the focus a
   mouse click leaves on a button does not. An open menu, a field being edited and an alert in the
   bar also hold it. Alternative: any focus holds. Consequence: after clicking the pin the bar hides
   at once instead of staying until focus moves.
 - Turning auto-hide on hides the bars at once, even with the pointer on them, unless keyboard
   focus is in a bar (pressing the pin with Enter or Space), which then stays until focus leaves.
+  Focus that a mouse click or a script gives a control in a bar neither reveals nor holds it.
 - Copy hands the clipboard a promise of the PNG inside the click (`ClipboardItem` with a promise),
   so no early write is needed. If the area changes while it renders, the write is refused and
   nothing is copied. Alternative: render first, then write. Consequence: browsers that need the
   gesture to be fresh would refuse a slow crop.
 - Copy shows **Copied** for 2 s on the button; the rectangle stays. A crop that cannot render shows
-  the Ask message, a refused write shows "The picture could not be copied. Try again."
+  the Ask message, a write the browser refuses (`NotAllowedError`) says the browser or system did
+  not allow copying, and any other failure shows "The picture could not be copied. Try again."
 
 **Local agents ([plan](plans/external-agents.md)).** Native integrations use a narrower MCP
 tool list so an inactive native chat cannot submit itself through the generic import tool.

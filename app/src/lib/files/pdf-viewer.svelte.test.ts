@@ -606,10 +606,11 @@ test('without_an_image_clipboard_copy_is_hidden_and_the_toggle_needs_a_drawing_p
 });
 
 /** Replaces the clipboard write; each picture it is given is read when the crop has rendered. */
-function captureClipboard(outcome: 'accept' | 'refuse' = 'accept') {
+function captureClipboard(outcome: 'accept' | 'refuse' | 'fail' = 'accept') {
 	const written: Blob[] = [];
 	const write = vi.spyOn(navigator.clipboard, 'write').mockImplementation(async (items) => {
 		if (outcome === 'refuse') throw new DOMException('Denied', 'NotAllowedError');
+		if (outcome === 'fail') throw new Error('Disk full');
 		written.push(await items[0].getType('image/png'));
 	});
 	return { written, write };
@@ -660,15 +661,26 @@ test('copy_starts_the_clipboard_write_within_the_click_before_the_crop_is_render
 	expect(written).toHaveLength(1);
 });
 
-test('a_refused_clipboard_write_shows_why_and_keeps_the_rectangle', async () => {
+test('a_clipboard_write_the_browser_does_not_allow_says_so_and_keeps_the_rectangle', async () => {
 	captureClipboard('refuse');
 	await mountSelecting();
 	await drag({ x: 40, y: 70 }, { x: 250, y: 110 });
 	await page.getByTestId('pdf-area-copy').click();
 	await expect
 		.element(page.getByRole('alert'))
-		.toHaveTextContent('The picture could not be copied. Try again.');
+		.toHaveTextContent('Your browser or system did not allow copying the picture.');
 	await expect.element(page.getByTestId('pdf-area-copy')).toHaveTextContent('Copy');
+	expect(rectangle()).not.toBeNull();
+});
+
+test('another_clipboard_failure_keeps_the_generic_message', async () => {
+	captureClipboard('fail');
+	await mountSelecting();
+	await drag({ x: 40, y: 70 }, { x: 250, y: 110 });
+	await page.getByTestId('pdf-area-copy').click();
+	await expect
+		.element(page.getByRole('alert'))
+		.toHaveTextContent('The picture could not be copied. Try again.');
 	expect(rectangle()).not.toBeNull();
 });
 
@@ -689,7 +701,7 @@ test('a_crop_failing_after_the_clipboard_refused_the_write_is_not_an_unhandled_r
 		await page.getByTestId('pdf-area-copy').click();
 		await expect
 			.element(page.getByRole('alert'))
-			.toHaveTextContent('The picture could not be copied. Try again.');
+			.toHaveTextContent('Your browser or system did not allow copying the picture.');
 		await new Promise((resolve) => setTimeout(resolve, 500));
 		expect(unhandled).not.toHaveBeenCalled();
 	} finally {

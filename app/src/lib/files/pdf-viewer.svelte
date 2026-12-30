@@ -87,6 +87,7 @@
 	const SEARCH_DELAY_MS = 250;
 	const AREA_FAILED = 'That area could not be captured. Try again.';
 	const COPY_FAILED = 'The picture could not be copied. Try again.';
+	const COPY_DENIED = 'Your browser or system did not allow copying the picture.';
 
 	type RenderedPage = {
 		scale: number;
@@ -525,8 +526,12 @@
 		picture.catch(() => {});
 		try {
 			await copyPicture(picture);
-		} catch {
-			if (area === target) return cropFailed ? AREA_FAILED : COPY_FAILED;
+		} catch (error) {
+			if (area !== target) return;
+			if (cropFailed) return AREA_FAILED;
+			return error instanceof DOMException && error.name === 'NotAllowedError'
+				? COPY_DENIED
+				: COPY_FAILED;
 		}
 	}
 

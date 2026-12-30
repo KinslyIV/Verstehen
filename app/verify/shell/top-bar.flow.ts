@@ -15,7 +15,7 @@ test.use({
 const bars = (page: Page) => page.getByTestId('top-bar');
 const hiddenBars = (page: Page) => page.locator('[data-testid="top-bar"][data-hidden]');
 /** The area under the main top bar: the last child of the bar's column. */
-const content = (page: Page) => bars(page).first().locator('xpath=../../../*[last()]');
+const content = (page: Page) => bars(page).first().locator('xpath=../../../../*[last()]');
 const box = async (locator: ReturnType<Page['locator']>) => (await locator.boundingBox())!;
 
 /** Every bar is hidden: both halves hide together. */

@@ -172,8 +172,32 @@ test('auto_hide_is_off_by_default_and_the_choice_is_kept_per_device', () => {
 
 test('turning_auto_hide_on_hides_a_revealed_bar_at_once', async () => {
 	const topBar = new TopBar();
-	topBar.focusIn();
+	topBar.pointerOver(edge, true);
+	await vi.advanceTimersByTimeAsync(REVEAL_DELAY_MS);
 	expect(topBar.revealed).toBe(true);
 	topBar.set(true);
+	expect(topBar.revealed).toBe(false);
+});
+
+test('focus_a_mouse_or_script_leaves_in_a_bar_does_not_reveal_it_or_keep_it_open', async () => {
+	const topBar = new TopBar();
+	const { button } = attachedBar(topBar);
+	topBar.pointerOver(edge, true);
+	await vi.advanceTimersByTimeAsync(REVEAL_DELAY_MS);
+	await userEvent.click(button);
+	topBar.pointerOver(edge, false);
+	topBar.focusIn();
+	await vi.advanceTimersByTimeAsync(HIDE_DELAY_MS);
+	expect(topBar.revealed).toBe(false);
+});
+
+test('a_pointer_key_released_on_teardown_no_longer_holds_the_bars_open', async () => {
+	const topBar = new TopBar();
+	topBar.pointerOver(edge, true);
+	topBar.pointerOver(header, true);
+	await vi.advanceTimersByTimeAsync(REVEAL_DELAY_MS);
+	topBar.pointerOver(edge, false);
+	topBar.pointerOver(header, false);
+	await vi.advanceTimersByTimeAsync(HIDE_DELAY_MS);
 	expect(topBar.revealed).toBe(false);
 });
