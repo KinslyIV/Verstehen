@@ -223,19 +223,22 @@ cards in a preview dialog and displays source selection only when restart needs 
 - **Late content holds its space:** while an image loads, `image-placeholder.svelte` takes the
   image's size (the image card's stored size, or the figure SVG's own size), and a diagram whose
   renderer is already loaded draws in its first frame, so nothing pushes the text when it arrives.
-- **Newest rows first:** when a lesson opens, `session-thread.svelte` mounts every row but wraps
-  each entry in a `DeferredRow`; the scroller items of all but the last 12 entries mount empty,
-  and their content renders 6 entries per painted frame. The row count never changes, so the
-  scroller's prepend and append logic stays out of it, and an off-screen row keeps its
-  placeholder size while its content renders, so the scroll position does not move.
+- **Newest rows first:** each shown entry sits in a `DeferredRow`, and `TranscriptFill`
+  (`lib/session/transcript-fill.svelte.ts`) decides which have content. The last 12 entries at
+  opening and everything appended since mount filled; older ones are 10rem placeholders, filled
+  those nearest the view first, `FILL_BUDGET_MS` worth (at least one) per painted frame, pausing
+  while the learner scrolls. Scrolling never mounts or empties a row. Each fill holds the row being
+  read in place, with native scroll anchoring off so it is corrected only once. Idle drawing
+  (`measureRows`) and the memory cleanup run after filling.
 - **Older messages** (experiment): `session-thread.svelte` shows the entries from `shownStart`
   (`lib/session/transcript-window.ts`) on: the newest `OPEN_ROWS`, back to the start of that
   exchange (a typed message, an answered question or a practice action), and further for a pending
   question, active or linked problem, or undecided proposal. The start only moves earlier, so
   appending never removes a row and nothing mounts or unmounts on scroll. **Load previous
-  messages** adds `LOAD_ROWS` rows, draws them at their real size (`drawRows`) and corrects the
-  scroll position so what is on screen stays put. A minimap tick or plan step older than the start
-  loads back to it first. The request, plan, summaries, coverage and minimap keep the whole history.
+  messages** adds `LOAD_ROWS` rows as placeholders, fills and draws (`drawRows`) about a screenful
+  nearest the view, and leaves the rest to the filling above. A minimap tick or plan step older
+  than the start loads back to it first; one into a placeholder fills a screenful at the target and
+  scrolls instantly. The request, plan, summaries, coverage and minimap keep the whole history.
 - **Settings → Tools on the desktop:** the Demo browser section is hidden when `/api/health` says
   `desktop: true`, because the desktop checks demos in its own engine ([jobs](jobs.md)).
 - **Settings → Models:** the slot pickers, then a refresh button with a status line (updated, which

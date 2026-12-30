@@ -18,8 +18,9 @@ See [storage](architecture/store.md#learnharness-import-and-export).
 ## Where we are
 
 - **Experiment (`exp/load-previous`, not merged):** a long lesson opens on its newest messages with
-  **Load previous messages** above ([frontend shell](architecture/frontend-shell.md)). Whether it
-  ships depends on the laptop measurements, which are next.
+  **Load previous messages** above ([frontend shell](architecture/frontend-shell.md)). The first
+  laptop measurements were good; fixes for the jump freeze, press freeze and memory they found are
+  on the branch and need measuring there before it ships.
 
 - Long lessons are smoother: following a reply no longer stops by itself when a message holds wide
   code or math, an older long reply keeps its height, and the memory cleanup waits for a pause in
