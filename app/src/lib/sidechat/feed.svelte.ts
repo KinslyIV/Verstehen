@@ -1,4 +1,5 @@
 import { ABORTED } from '#lib/abort.js';
+import { scheduleCleanup } from '#lib/layout/idle-cleanup.js';
 import {
 	ApiError,
 	askSideChat,
@@ -558,6 +559,7 @@ export class SideChatFeed {
 		} else if (event.type === 'done') {
 			this.live = withoutKey(this.live, threadId);
 			this.errors = withoutKey(this.errors, threadId);
+			scheduleCleanup();
 		} else if (event.type === 'error') {
 			this.live = withoutKey(this.live, threadId);
 			this.errors = { ...this.errors, [threadId]: event.error ?? 'The side answer failed.' };

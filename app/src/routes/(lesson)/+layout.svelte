@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { scheduleCleanup } from '#lib/layout/idle-cleanup.js';
 	import SessionList from '#lib/components/session-list.svelte';
 	import SyncBadge from '#lib/components/sync-badge.svelte';
 	import RenameSession from '#lib/components/rename-session.svelte';
@@ -162,6 +163,12 @@
 	const shownPhoneTab = $derived(
 		phone && !noPanel && phoneTab && tabs.some((tab) => tab.value === phoneTab) ? phoneTab : null
 	);
+
+	/** A closed or replaced panel leaves garbage that only a turn's end or a navigation would collect. */
+	$effect(() => {
+		void [panelOpen, shownTab, shownMainTab, shownPhoneTab];
+		scheduleCleanup();
+	});
 	const shownPhoneLabel = $derived(tabs.find((tab) => tab.value === shownPhoneTab)?.label);
 	const pluginViewName = $derived(
 		plugins.runtimes.get(page.params.id ?? '')?.views.find((view) => view.id === page.params.view)
