@@ -114,7 +114,9 @@ def test_stdio_starts_private_backend_and_serves_mcp_from_a_project(tmp_path: Pa
     replies = [json.loads(line) for line in completed.stdout.splitlines()]
     assert [reply["id"] for reply in replies] == [1, 2, 3], replies
     assert "capabilities" in replies[0]["result"], replies
-    assert len(replies[1]["result"]["tools"]) == 6
+    tools = replies[1]["result"]["tools"]
+    assert len(tools) == 7
+    assert "show_demo" in [tool["name"] for tool in tools]
     assert not replies[2]["result"]["isError"]
 
 

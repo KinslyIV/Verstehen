@@ -204,25 +204,49 @@ database.
   (`html`), a newer rejected or unchecked `draft` with its `draft_error`, and a private `link_token`. Saving
   runs under a lock per session and title. Demos never sync and never reach extraction or transcripts, and
   they cascade with the session.
+- **One frame policy.** `DEMO_FRAME_POLICY` and `demo_frame_document()` in `jobs/workers/headless.py` define it
+  once: the demo's document starts with `<!doctype html>` and a meta CSP (inline script and style, `https:`
+  scripts, styles, fonts, images and `connect-src`, no `unsafe-eval`, no `http:`, no nested web frames or
+  workers, `base-uri` and `form-action` none). The Demos tab, the browser link and the check all show that
+  same document in a frame with `sandbox="allow-scripts"` (opaque origin: `localStorage` throws, no access to
+  the app). The detail route returns it as `html`.
 - **Check.** `CodeDemoService` runs the same `DemoRunner` as lesson demos (`job_runner.demo_runner_provider`):
-  the open window on the desktop, Chromium elsewhere. A pass replaces `html` and clears the draft. A failure
+  the open window on the desktop, Chromium elsewhere. For a Code demo the runner is called with
+  `sandboxed=True`: it hosts the framed document in the same sandboxed iframe, so `new Function`, an `http:`
+  resource or `localStorage` fail the check as they would fail on display, and errors and failed requests
+  inside the frame are still reported ([jobs](jobs.md)). A pass replaces `html` and clears the draft. A failure
   keeps `html`, stores the draft and returns the errors to the agent. When no runner can run (no window, no
-  browser) the demo is saved unchecked; the window checks it when it next lists the session's demos
-  (`POST …/demos/{id}/check`), and a failed deferred check never replaces the working copy.
+  browser) the demo is saved unchecked and the tab says it has not been checked yet. The service retries the
+  waiting demos (`start_pending_checks`, a background loop that stops at the first demo no engine can run)
+  when the backend starts, when a window attaches to it (`Windows.on_attach`), when settings are saved and when
+  the Chromium download finishes; never because the learner visits the session. A failed deferred check never
+  replaces the working copy.
+- **Limit.** `CodeDemosStore.save` counts the session's demos inside its own transaction and raises
+  `TooManyDemos` before inserting a 51st title, so concurrent calls cannot pass 50; updates are unaffected.
 - **Routes** (cookie required, like every Code route): `GET /api/code/sessions/{id}/demos` (newest first),
-  `GET …/demos/{demo_id}` (the checked copy), `POST …/demos/{demo_id}/check`. A change publishes the
+  `GET …/demos/{demo_id}` (the checked copy as a framed document). A change publishes the
   `code-demos-changed` notification. An external agent's demo also publishes `chats-changed`.
 - **Browser link** (`GET /demos/{token}`, outside `/api`, registered before the SPA): the token is
   `secrets.token_urlsafe(32)` (256 bits), looked up in the store and confirmed with `hmac.compare_digest`.
-  An unknown token, a non-loopback `Host`, server mode, or a missing Code token is the same plain 404. The page
-  is a wrapper holding the checked copy (or the unchecked draft) in `<iframe sandbox="allow-scripts" srcdoc>`
-  without `allow-same-origin`, with `Referrer-Policy: no-referrer`, `Cache-Control: no-store`, `nosniff`, and its
-  own CSP. It sets no cookie and grants no other route. The response stays open (a blank line every 20 s) while
-  the token exists, so `ActivityMiddleware` counts an open request and the idle shutdown waits; deleting the
-  session ends the stream. `HideDemoLinks` in `logs.py` replaces the token in `uvicorn.access` records.
+  An unknown token, a non-loopback `Host`, server mode, or a missing Code token is the same plain 404. The
+  response is a complete page that finishes loading: an `<iframe sandbox="allow-scripts">`, the framed document
+  as JSON, and a script that makes a blob document from it and loads the blob in the frame. A `blob:` frame has
+  its own URL, so the demo (or a CDN script) cannot read the token from `location`, `document.baseURI`,
+  `document.referrer` or performance entries (a `srcdoc` frame inherits the page URL and did leak it). The page
+  has `Referrer-Policy: no-referrer`, `Cache-Control: no-store`, `nosniff`, `frame-ancestors 'none'` and a CSP
+  of its own; the blob frame inherits it intersected with the demo's meta CSP, so the demo itself can reach
+  `https:` only and never the app's origin. It sets no cookie and grants no other route.
+- **Link hold.** After load the page's own script holds a second request, `GET /demos/{token}/hold` (same
+  access rules, a streamed plain-text body). `ActivityMiddleware` counts it as an open request, so an idle
+  backend stays up while a demo is open. The hold checks the store every 2 s: when the demo is gone it sends
+  `gone` and the page removes the frame and says "This demo was deleted."; a 404 means the same. A normal stop
+  does not remove anything: `VerstehenServer.shutdown` calls `CodeDemoService.close()`, which ends every hold
+  at once without `gone`, and the page retries every 3 s. `HideDemoLinks` in `logs.py` replaces the token in
+  `uvicorn.access` records.
 - **Frontend.** The Demos tab (`CodeDemosController`, `DemosPanel`) shows the selected demo's checked copy in
   `jobs/demo-frame.svelte`, the frame the lesson demo card also uses, with a chooser, a "failed check" banner
-  and a "checking" banner. An arrival (a checked demo that is new or changed after the first read) selects the
+  and a "not checked yet" banner (the backend does the checking; the tab never asks for one). Detail requests
+  are gated, so a response that finishes late never replaces a newer demo. An arrival (a checked demo that is new or changed after the first read) selects the
   demo; the lesson layout opens a closed panel on **Demos** or, when the panel is open elsewhere, dots the tab
   (cleared when Demos is in front). It never moves keyboard focus.
 
@@ -238,8 +262,8 @@ All under `/api/code`, `/api/terminal`, `/api/terminals`:
 | `GET /api/code/recent-folders`, `POST /api/code/pick-folder` | recent folders; the native dialog (`null` on cancel, 503 without a picker) |
 | `POST /api/code/mcp`, `POST /api/code/agent-turn` | agent routes: a running agent pane's bearer token (401 otherwise) instead of the cookie; other methods on the MCP route are 405 |
 | `POST /api/code/external/mcp`, `POST /api/code/external/hook` | local stdio and native hook requests using the private backend client token |
-| `GET /api/code/sessions/{id}/demos`, `GET …/demos/{demo_id}`, `POST …/demos/{demo_id}/check` | the session's demos newest first, one demo's checked copy, and the check an unchecked demo waits for (cookie) |
-| `GET /demos/{token}` | a demo's browser link: no cookie, read-only, plain 404 for anything else (see Demos from Code agents) |
+| `GET /api/code/sessions/{id}/demos`, `GET …/demos/{demo_id}` | the session's demos newest first and one demo's checked copy as a framed document (cookie) |
+| `GET /demos/{token}`, `GET /demos/{token}/hold` | a demo's browser link and its hold request: no cookie, read-only, plain 404 for anything else (see Demos from Code agents) |
 | `GET /api/terminal/agents` | `Shell` plus each installed agent |
 | `GET /api/terminals/{id}/ws` | the WebSocket: optional `cols` and `rows` query parameters resize the PTY before taking the scrollback snapshot (both must be integers from 1 to 1000); binary frames carry output and input; JSON `{type: "resize", cols, rows}` in; `{type: "replay-start", cols, rows, undelivered}` (the size of the first output, and whether never-delivered output follows), the already-delivered scrollback as binary frames with `{type: "replay-size", cols, rows}` before each part written at a new size, `{type: "replay-end"}`, then never-delivered output in the same form, `{type: "replay-settled"}` (only when there was some), and live output and `{type: "exit", code}` out |
 | `GET /api/terminal/fonts`, `GET /api/terminal/font-file?family=&style=` | installed monospace families; one font file |
@@ -365,7 +389,7 @@ lag, delivered offset, reconcile, access refusals, WebSocket round trip, fonts),
 fixture font `app/src/lib/code/fixtures/verstehen-ligature-test.ttf` was generated for this repo
 (AGPL). Frontend lifecycle tests live in `live-xterm.svelte.test.ts`. The `code-session`,
 `code-session-files`, and `code-terminal-settings` flows cover switching sessions, the Files panel,
-and terminal accessibility settings; `code-demos` covers `show_demo` through a fake agent, the Demos tab, a failed check and its fix, and the browser link ([feature map](../feature-map.md#code-sessions)). Backend demo tests are in `backend/tests/terminal/test_code_demos.py`; the fake agent runs `demo <file>` as a `show_demo` call.
+and terminal accessibility settings; `code-demos` covers `show_demo` through a fake agent, the Demos tab, a failed check and its fix, `new Function`/`http:`/`localStorage` refusals, a deferred check finished later, the link page (no token inside the frame) and its "deleted" message ([feature map](../feature-map.md#code-sessions)). Backend demo tests are in `backend/tests/terminal/test_code_demos.py` and, in real Chromium, `test_code_demo_link_browser.py`; the fake agent runs `demo <file>` as a `show_demo` call.
 
 ## Traps
 

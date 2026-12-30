@@ -65,6 +65,7 @@ async def write_settings(
             body, partial=restricted or request.method == "PATCH"
         )
         await turn_service.delivery_service.pump_all()
+        state.code_demo_service.start_pending_checks()
         return saved
     except ResolutionError as error:
         return JSONResponse(error.envelope(), status_code=error.status)

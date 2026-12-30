@@ -22,7 +22,17 @@ const SLOPE = page_(
 );
 const AREA = page_('Area', '<p id="out">area = 12</p>');
 const BROKEN_AREA = AREA.replace('</body>', "<script>console.error('area boom')</script></body>");
-const OFFLINE = page_('Offline', '<p id="out">saved without a check</p>');
+const SPY = page_(
+	'Offline',
+	'<p id="out">saved without a check</p><pre id="spy"></pre>' +
+		'<script>let parentRead="readable";try{parent.location.href}catch{parentRead="blocked"}' +
+		'spy.textContent=JSON.stringify({href:location.href,base:document.baseURI,' +
+		'referrer:document.referrer,parent:parentRead,' +
+		'entries:performance.getEntries().map(e=>e.name)})</script>'
+);
+const NEW_FUNCTION = page_('Eval', '<script>new Function("return 1")()</script>');
+const HTTP_SCRIPT = page_('Http', '<script src="http://example.invalid/lib.js"></script>');
+const LOCAL_STORAGE = page_('Storage', '<script>localStorage.getItem("k")</script>');
 
 async function setDemoBrowser(request: Page['request'], path: string) {
 	const settings = await (await request.get('/api/settings')).json();
@@ -131,11 +141,13 @@ test('code-demos', async ({ page, request, browser, dataDirectory }, testInfo) =
 	await writeFile(broken, '#!/bin/sh\nexit 1\n');
 	await chmod(broken, 0o755);
 	await setDemoBrowser(request, broken);
-	const windowCheck = page.waitForResponse((response) => response.url().endsWith('/check'));
-	const offline = await showDemo({ title: 'Offline', html: OFFLINE });
+	const offline = await showDemo({ title: 'Offline', html: SPY });
 	expect(offline.error).toBe(false);
 	expect(offline.text).toContain('not been run');
 	const link = offline.text.match(/http:\/\/\S+\/demos\/[\w-]+/)![0];
+	await page.getByTestId('demo-chooser').click();
+	await page.getByTestId('demo-choice').filter({ hasText: 'Offline' }).click();
+	await expect(page.getByTestId('demo-unchecked')).toBeVisible();
 	await page.screenshot({
 		path: testInfo.outputPath('demos-unchecked.png'),
 		animations: 'disabled'
@@ -143,10 +155,18 @@ test('code-demos', async ({ page, request, browser, dataDirectory }, testInfo) =
 
 	const visitor = await browser.newContext();
 	const linkPage = await visitor.newPage();
-	await linkPage.goto(link, { waitUntil: 'commit' });
+	await linkPage.goto(link);
 	const shown = linkPage.frameLocator('iframe[sandbox]');
 	await expect(shown.locator('#out')).toHaveText('saved without a check');
 	await expect(linkPage.locator('iframe[sandbox]')).toHaveAttribute('sandbox', 'allow-scripts');
+	const spy = JSON.parse((await shown.locator('#spy').textContent())!);
+	const token = link.split('/').pop()!;
+	expect(spy.href).toMatch(/^blob:/);
+	expect(spy.base).toMatch(/^blob:/);
+	expect(spy.referrer).toBe('');
+	expect(spy.parent).toBe('blocked');
+	expect(JSON.stringify(spy)).not.toContain(token);
+	expect(await linkPage.content()).not.toContain(token);
 	expect(await visitor.cookies()).toEqual([]);
 	await linkPage.screenshot({
 		path: testInfo.outputPath('demos-link.png'),
@@ -156,9 +176,38 @@ test('code-demos', async ({ page, request, browser, dataDirectory }, testInfo) =
 	expect((await visitor.request.get(`${origin}/demos/not-a-link`)).status()).toBe(404);
 	expect((await visitor.request.get(`${origin}/api/code/sessions`)).status()).toBe(403);
 
-	expect((await windowCheck).ok()).toBe(true);
+	await useDemoBrowser(request);
+	await expect(page.getByTestId('demo-unchecked')).toHaveCount(0, { timeout: 30_000 });
+	await expect(frame.locator('#out')).toHaveText('saved without a check');
+	await page.screenshot({
+		path: testInfo.outputPath('demos-checked-later.png'),
+		animations: 'disabled'
+	});
+
+	for (const [title, html, needle] of [
+		['Eval', NEW_FUNCTION, 'unsafe-eval'],
+		['Http', HTTP_SCRIPT, 'http://example.invalid/lib.js'],
+		['Storage', LOCAL_STORAGE, 'localStorage']
+	]) {
+		const refused = await showDemo({ title, html });
+		expect(refused.text).toContain(needle);
+		await page.getByTestId('demo-chooser').click();
+		await page.getByTestId('demo-choice').filter({ hasText: title }).click();
+		await expect(page.getByTestId('demo-failed-check')).toContainText(needle);
+	}
+	await page.screenshot({
+		path: testInfo.outputPath('demos-refused.png'),
+		animations: 'disabled'
+	});
+
 	await page.goto('/');
 	expect((await page.request.delete(`/api/sessions/${sessionId}`)).ok()).toBe(true);
+	await expect(linkPage.getByText('This demo was deleted.')).toBeVisible({ timeout: 15_000 });
+	await expect(linkPage.locator('iframe[sandbox]')).toHaveCount(0);
+	await linkPage.screenshot({
+		path: testInfo.outputPath('demos-link-gone.png'),
+		animations: 'disabled'
+	});
 	expect((await visitor.request.get(link)).status()).toBe(404);
 	await visitor.close();
 });

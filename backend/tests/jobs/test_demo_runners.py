@@ -11,7 +11,11 @@ from pathlib import Path
 import pytest
 from playwright.sync_api import sync_playwright
 
-from verstehen.jobs.workers.headless import run_demo, scheme_allowed
+from verstehen.jobs.workers.headless import (
+    demo_frame_document,
+    run_demo,
+    scheme_allowed,
+)
 
 PROBE = Path(__file__).with_name("desktop_demo_probe.py")
 CANCEL_PROBE = Path(__file__).with_name("desktop_demo_cancel_probe.py")
@@ -19,6 +23,12 @@ FIXTURES = json.loads(
     (Path(__file__).parents[1] / "fixtures/workers/demo_runs.json").read_text("utf-8")
 )
 IDS = [fixture["name"] for fixture in FIXTURES]
+FRAME_FIXTURES = json.loads(
+    (Path(__file__).parents[1] / "fixtures/workers/demo_frame_runs.json").read_text(
+        "utf-8"
+    )
+)
+FRAME_IDS = [fixture["name"] for fixture in FRAME_FIXTURES]
 PLAYWRIGHT_REASON = "net::ERR_NAME_NOT_RESOLVED"
 DESKTOP_REASON = "net::ERR_FAILED"
 DESKTOP_ENVIRONMENT = {
@@ -115,6 +125,21 @@ def probe_desktop(
     return json.loads(done.stdout.splitlines()[-1])
 
 
+def frame_verdict(result: dict) -> tuple[bool, str]:
+    """Whether a sandboxed check passed, and every error it gave as one text."""
+    errors = (
+        result["console_errors"] + result["page_errors"] + result["failed_requests"]
+    )
+    return not errors, "\n".join(errors)
+
+
+def assert_framed_verdict(fixture: dict, result: dict) -> None:
+    ok, errors = frame_verdict(result)
+    assert ok is fixture["ok"], errors
+    for needle in fixture["needles"]:
+        assert needle in errors
+
+
 @pytest.fixture(scope="module")
 def desktop_results(server: str) -> dict[str, dict]:
     return probe_desktop(server, FIXTURES)
@@ -141,6 +166,50 @@ def test_desktop_runner_gives_the_fixture_result(
     assert summarize(desktop_results[fixture["name"]]) == expected(
         fixture, DESKTOP_REASON, server
     )
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("fixture", FRAME_FIXTURES, ids=FRAME_IDS)
+def test_playwright_checks_a_code_demo_inside_the_sandboxed_frame(fixture: dict):
+    with sync_playwright() as playwright:
+        executable = playwright.chromium.executable_path
+    result = asyncio.run(
+        run_demo(demo_frame_document(fixture["html"]), executable, None, True)
+    )
+    assert_framed_verdict(fixture, result.model_dump())
+
+
+@pytest.fixture(scope="module")
+def desktop_frame_results() -> dict[str, dict]:
+    done = subprocess.run(
+        [sys.executable, str(PROBE)],
+        input=json.dumps(
+            [
+                {
+                    "name": f["name"],
+                    "html": demo_frame_document(f["html"]),
+                    "probe": None,
+                    "sandboxed": True,
+                }
+                for f in FRAME_FIXTURES
+            ]
+        ),
+        env=DESKTOP_ENVIRONMENT,
+        capture_output=True,
+        text=True,
+        timeout=180,
+        check=False,
+    )
+    assert done.returncode == 0, done.stderr
+    return json.loads(done.stdout.splitlines()[-1])
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("fixture", FRAME_FIXTURES, ids=FRAME_IDS)
+def test_the_desktop_runner_checks_a_code_demo_inside_the_sandboxed_frame(
+    fixture: dict, desktop_frame_results: dict[str, dict]
+):
+    assert_framed_verdict(fixture, desktop_frame_results[fixture["name"]])
 
 
 @pytest.mark.slow

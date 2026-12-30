@@ -9,7 +9,7 @@
 	const selected = $derived(demos.selected);
 
 	const stateLabel = (demo: CodeDemoItem) =>
-		demo.state === 'unchecked' ? 'checking' : demo.state === 'rejected' ? 'failed check' : '';
+		demo.state === 'unchecked' ? 'not checked' : demo.state === 'rejected' ? 'failed check' : '';
 </script>
 
 <div class="flex h-full min-h-0 flex-col" data-testid="demos-panel">
@@ -66,9 +66,12 @@
 		{:else if selected.state === 'unchecked'}
 			<p
 				class="shrink-0 border-b px-3 py-2 text-xs text-muted-foreground"
-				data-testid="demo-checking"
+				data-testid="demo-unchecked"
 			>
-				Checking {demos.html === null ? 'this demo' : 'the latest copy'}…
+				{demos.html === null
+					? 'This demo has not been checked yet'
+					: 'The latest copy has not been checked yet'}. It is checked as soon as a window can run
+				it.
 			</p>
 		{/if}
 		{#if demos.html !== null}

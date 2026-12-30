@@ -164,7 +164,23 @@ merges.
 - **Flaky settings-proposal test (2026-12-30).**
   `test_apply_writes_only_ticked_items_and_dismisses_the_rest` timed out in its 3 s wait for a lesson
   turn in one `make check AREA='terminal jobs session store teaching shell'` run on Pixal. The next
-  identical run passed all 1960 tests and the file passed alone three times. Not investigated.
+  identical run passed all 1960 tests and the file passed alone three times. The test uses the
+  `proposal_context` fixture from `test_chat_proposals.py`. The likely cause is that the first MCP
+  toolset in a process imports fastmcp and `pydantic_ai.mcp` for about 1.5 s inside the turn; the fix
+  is in that fixture, commit `b81914d7` on `t3/top-bar-auto-hide-and-pdf-copy`, and is not duplicated
+  here. Remove this entry once that branch is merged and the test has passed under load.
+- **Load flakes in a scoped `SLOW=1` check (2026-12-30).** One `make check AREA='terminal jobs session
+  store teaching shell' SLOW=1` run on Pixal (929 s) failed `test_an_idle_conversation_is_closed`,
+  `test_dismissing_a_terminal_appearance_proposal_changes_nothing` and
+  `test_terminal_appearance_refuses_values_the_settings_would_reject` (both use `proposal_context`, see the
+  entry above) and `test_the_window_reconnects_to_a_backend_a_client_started` (QRhi/OpenGL context
+  failure in the offscreen probe); all passed alone. `job-demo` failed both its tests once in
+  `make verify FLOW='job-demo code-session-files code-session'` and passed in three later runs. Not investigated.
+- **Lesson demos are checked as top-level pages (2026-12-30).** Only Code demos are checked inside the
+  sandboxed frame with the display policy. A lesson demo that uses `new Function`, an `http:` resource
+  or `localStorage` passes its check and can then fail in the card (the card's frame is sandboxed and
+  its page CSP forbids those). The fix is to pass `sandboxed=True` for lesson demos too and re-record
+  `demo_runs.json`.
 - **Flaky pinned-session test (2026-12-30).**
   `pinning_keeps_the_original_row_and_allows_renaming_from_the_shortcut` ran out of time once in an
   `AREA=shell` run on Pixal at load 5.4 (16 s, then the **Rename** click got 137 ms). It passed

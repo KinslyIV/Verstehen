@@ -355,7 +355,7 @@ def test_short_environment_search_key_is_never_exposed(tmp_path, monkeypatch):
 
 
 def test_desktop_mode_has_no_demo_browser_routes_and_uses_the_injected_runner(tmp_path):
-    async def runner(html, probe=None):
+    async def runner(html, probe=None, sandboxed=False):
         return DemoRunResult()
 
     settings = AppSettings(tmp_path, desktop=True, token="t" * 64)

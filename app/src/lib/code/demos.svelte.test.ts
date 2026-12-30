@@ -1,14 +1,13 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
-import { checkCodeDemo, getCodeDemo, listCodeDemos, type CodeDemoItem } from '#lib/api/client.js';
+import { getCodeDemo, listCodeDemos, type CodeDemoItem } from '#lib/api/client.js';
 import DemosPanel from './demos-panel.svelte';
 import { CODE_DEMOS_CHANGED, CodeDemosController } from './demos.svelte.js';
 
 vi.mock('#lib/api/client.js', async (original) => ({
 	...(await original<typeof import('#lib/api/client.js')>()),
 	listCodeDemos: vi.fn(),
-	getCodeDemo: vi.fn(),
-	checkCodeDemo: vi.fn()
+	getCodeDemo: vi.fn()
 }));
 
 const item = (id: string, state: CodeDemoItem['state'], updated = '1'): CodeDemoItem => ({
@@ -33,7 +32,6 @@ beforeEach(() => {
 		...item(demoId, 'checked'),
 		html: `<p>${demoId}</p>`
 	}));
-	vi.mocked(checkCodeDemo).mockResolvedValue(item('x', 'checked'));
 });
 afterEach(() => {
 	for (const controller of controllers) controller.dispose();
@@ -75,13 +73,16 @@ test('a_rejected_draft_does_not_move_the_selection_or_count_as_an_arrival', asyn
 	expect(demos.arrived).toBe(false);
 });
 
-test('an_unchecked_demo_is_checked_once_in_this_window_then_the_list_is_read_again', async () => {
+test('an_unchecked_demo_waits_without_any_request_from_this_window_and_shows_once_checked', async () => {
 	vi.mocked(listCodeDemos).mockResolvedValueOnce([item('a', 'unchecked')]);
-	vi.mocked(listCodeDemos).mockResolvedValue([item('a', 'checked', '2')]);
+	vi.mocked(getCodeDemo).mockResolvedValueOnce({ ...item('a', 'unchecked'), html: null });
 	const demos = open();
-	await vi.waitFor(() => expect(demos.selected?.state).toBe('checked'));
-	expect(checkCodeDemo).toHaveBeenCalledTimes(1);
-	expect(vi.mocked(checkCodeDemo).mock.calls[0]![1]).toBe('a');
+	await vi.waitFor(() => expect(demos.selected?.state).toBe('unchecked'));
+	expect(demos.html).toBeNull();
+	vi.mocked(listCodeDemos).mockResolvedValue([item('a', 'checked', '2')]);
+	announce('s1');
+	await vi.waitFor(() => expect(demos.html).toBe('<p>a</p>'));
+	expect(demos.arrived).toBe(true);
 });
 
 test('announcements_for_other_sessions_are_ignored_and_dispose_stops_listening', async () => {
@@ -122,4 +123,48 @@ test('choosing_another_demo_clears_the_html_until_its_own_copy_arrives', async (
 	expect(demos.html).toBeNull();
 	release('<p>b</p>');
 	await vi.waitFor(() => expect(demos.html).toBe('<p>b</p>'));
+});
+
+test('detail_responses_finishing_in_reverse_order_never_show_the_older_demo', async () => {
+	vi.mocked(listCodeDemos).mockResolvedValue([item('a', 'checked'), item('b', 'checked')]);
+	const demos = open();
+	await vi.waitFor(() => expect(demos.html).toBe('<p>a</p>'));
+	const released = new Map<string, () => void>();
+	vi.mocked(getCodeDemo).mockImplementation(
+		(_session, demoId) =>
+			new Promise((resolve) =>
+				released.set(demoId, () =>
+					resolve({ ...item(demoId, 'checked'), html: `<p>${demoId}</p>` })
+				)
+			)
+	);
+	demos.select('b');
+	demos.select('a');
+	demos.select('b');
+	released.get('b')!();
+	await vi.waitFor(() => expect(demos.html).toBe('<p>b</p>'));
+	released.get('a')!();
+	await new Promise((resolve) => setTimeout(resolve, 20));
+	expect(demos.html).toBe('<p>b</p>');
+});
+
+test('a_slower_detail_for_the_same_demo_does_not_replace_the_newer_copy', async () => {
+	vi.mocked(listCodeDemos).mockResolvedValue([item('a', 'checked')]);
+	const demos = open();
+	await vi.waitFor(() => expect(demos.html).toBe('<p>a</p>'));
+	const answers: ((html: string) => void)[] = [];
+	vi.mocked(getCodeDemo).mockImplementation(
+		() =>
+			new Promise((resolve) => answers.push((html) => resolve({ ...item('a', 'checked'), html })))
+	);
+	announce('s1');
+	await vi.waitFor(() => expect(answers.length).toBe(1));
+	vi.mocked(listCodeDemos).mockResolvedValue([item('a', 'checked', '2')]);
+	announce('s1');
+	await vi.waitFor(() => expect(answers.length).toBe(2));
+	answers[1]!('<p>newer</p>');
+	await vi.waitFor(() => expect(demos.html).toBe('<p>newer</p>'));
+	answers[0]!('<p>older</p>');
+	await new Promise((resolve) => setTimeout(resolve, 20));
+	expect(demos.html).toBe('<p>newer</p>');
 });

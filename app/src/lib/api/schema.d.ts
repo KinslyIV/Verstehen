@@ -1878,26 +1878,6 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
-	'/api/code/sessions/{session_id}/demos/{demo_id}/check': {
-		parameters: {
-			query?: never;
-			header?: never;
-			path?: never;
-			cookie?: never;
-		};
-		get?: never;
-		put?: never;
-		/**
-		 * Check Demo
-		 * @description Run the check an unchecked demo waits for, in the window that asks.
-		 */
-		post: operations['check_demo_api_code_sessions__session_id__demos__demo_id__check_post'];
-		delete?: never;
-		options?: never;
-		head?: never;
-		patch?: never;
-		trace?: never;
-	};
 	'/api/code/integrations': {
 		parameters: {
 			query?: never;
@@ -13708,47 +13688,6 @@ export interface operations {
 				};
 				content: {
 					'application/json': components['schemas']['DemoDetail'];
-				};
-			};
-			/** @description Not Found */
-			404: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['ApiError'];
-				};
-			};
-			/** @description Validation Error */
-			422: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['HTTPValidationError'];
-				};
-			};
-		};
-	};
-	check_demo_api_code_sessions__session_id__demos__demo_id__check_post: {
-		parameters: {
-			query?: never;
-			header?: never;
-			path: {
-				session_id: string;
-				demo_id: string;
-			};
-			cookie?: never;
-		};
-		requestBody?: never;
-		responses: {
-			/** @description Successful Response */
-			200: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['DemoItem'];
 				};
 			};
 			/** @description Not Found */

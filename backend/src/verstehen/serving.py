@@ -13,7 +13,7 @@ from verstehen.terminal.folder_picker import FilePicker, FolderPicker, NotePicke
 
 
 class VerstehenServer(uvicorn.Server):
-    """Close long-lived streams and terminals before uvicorn waits for connections to drain.
+    """Close long-lived streams, demo link holds and terminals before uvicorn waits for connections.
     Once listening, it tells terminals and Antigravity the port their agents call back on.
     """
 
@@ -38,6 +38,9 @@ class VerstehenServer(uvicorn.Server):
         notifications = getattr(state, "notifications", None)
         if notifications is not None:
             notifications.close()
+        code_demo_service = getattr(state, "code_demo_service", None)
+        if code_demo_service is not None:
+            await code_demo_service.close()
         terminal_service = getattr(state, "terminal_service", None)
         if terminal_service is not None:
             await terminal_service.close_all()

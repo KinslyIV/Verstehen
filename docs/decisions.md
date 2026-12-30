@@ -36,15 +36,23 @@ syntax and requires the learner to trust the hooks. Other clients use `/verstehe
 **Demos from Code agents ([plan](plans/code-demos.md), step 1).** Choices made where the plan was
 silent, each with the alternative:
 
-- A browser link is a single streaming response: the page, then a blank line every 20 seconds
-  while the demo exists. The tab's spinner never stops. The alternative is a script that fetches a
-  hold endpoint, which would need `connect-src 'self'` inside the demo's frame.
+- The link page is complete and finishes loading. Its own script holds a separate request
+  (`GET /demos/{token}/hold`) so an open demo keeps the idle backend alive; the demo's own frame has
+  `connect-src https:` only and cannot reach it. The alternative, one never-ending response, kept the
+  tab's spinner running.
 - The link route is `GET /demos/{token}`, outside `/api`. Everything it refuses (unknown token,
   non-loopback `Host`, server mode, no Code token) is the same plain 404.
 - Limits: 2 MiB per demo, 120 characters per title and 50 demos per session. The 51st is refused
   until a title is reused.
 - Any error from the check engine, including no runner at all, saves the demo as unchecked. The
-  window checks it when it lists the session's demos, not when it attaches.
+  backend retries the waiting demos when it starts, when a window attaches, when settings are saved
+  and when the Chromium download finishes (not when the learner opens the session).
+- The check runs the demo in the same sandboxed frame and policy as the tab and link. Lesson demos
+  keep their top-level check (roadmap gap).
+- **External agents may name any project.** An external agent's `cwd` can create or reach any
+  project's Code session: one local-backend token serves them, and they can already read every
+  session. The consequence is that a misbehaving external agent can put a demo (or a Code session) in a
+  project it was not started in. No per-project authorization is added.
 - A rejected draft is stored beside the last working copy, so `before` and `after` edit the newest text.
 - The link is only returned for an unchecked demo.
 - A demo that arrives while the learner is on another page raises no signal; the tab shows it later.

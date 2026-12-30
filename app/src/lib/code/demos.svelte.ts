@@ -1,11 +1,11 @@
-import { SvelteMap, SvelteSet } from 'svelte/reactivity';
+import { SvelteMap } from 'svelte/reactivity';
 import { ABORTED } from '#lib/abort.js';
-import { checkCodeDemo, getCodeDemo, listCodeDemos, type CodeDemoItem } from '#lib/api/client.js';
+import { getCodeDemo, listCodeDemos, type CodeDemoItem } from '#lib/api/client.js';
 
 export const CODE_DEMOS_CHANGED = 'verstehen:code-demos-changed';
 
 /** One Code session's demos: the list, the selected demo's checked copy, and what is new.
- * An unchecked demo is checked here, in this window, as soon as the list shows it.
+ * The backend checks an unchecked demo as soon as an engine can; this only reads the outcome.
  */
 export class CodeDemosController {
 	demos = $state.raw<CodeDemoItem[]>([]);
@@ -19,10 +19,10 @@ export class CodeDemosController {
 	unseen = $state(false);
 	selected = $derived(this.demos.find((demo) => demo.id === this.selectedId) ?? null);
 	private known = new SvelteMap<string, string>();
-	private checking = new SvelteSet<string>();
 	private reading = false;
 	private again = false;
 	private lifetime = new AbortController();
+	private detailRequest?: AbortController;
 
 	constructor(readonly sessionId: string) {
 		window.addEventListener(CODE_DEMOS_CHANGED, this.onChanged);
@@ -82,33 +82,24 @@ export class CodeDemosController {
 			this.choose(demos.find((demo) => demo.state === 'checked')?.id ?? demos[0]?.id ?? null);
 		}
 		void this.loadHtml();
-		for (const demo of demos) if (demo.state === 'unchecked') void this.check(demo);
 	}
 
 	private async loadHtml(): Promise<void> {
 		const id = this.selectedId;
+		this.detailRequest?.abort(ABORTED);
 		if (!id) {
 			this.html = null;
 			return;
 		}
+		const request = new AbortController();
+		this.detailRequest = request;
+		const signal = AbortSignal.any([request.signal, this.lifetime.signal]);
 		try {
-			const detail = await getCodeDemo(this.sessionId, id, this.lifetime.signal);
-			if (this.selectedId === id) this.html = detail.html;
+			const detail = await getCodeDemo(this.sessionId, id, signal);
+			if (!signal.aborted && this.selectedId === id) this.html = detail.html;
 		} catch {
 			/* The next change announcement loads again. */
 		}
-	}
-
-	private async check(demo: CodeDemoItem): Promise<void> {
-		const key = `${demo.id}:${demo.updated_at}`;
-		if (this.checking.has(key)) return;
-		this.checking.add(key);
-		try {
-			await checkCodeDemo(this.sessionId, demo.id); // The check outlives this view.
-		} catch {
-			return; // It stays unchecked until a window can run it.
-		}
-		void this.refresh();
 	}
 
 	dispose(): void {

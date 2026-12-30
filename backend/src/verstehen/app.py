@@ -280,7 +280,12 @@ def create_app(
                 credentials_store, on_invalidated=catalog_store.forget
             )
             state.browser_download_service = browser_download_service = (
-                None if settings.desktop else BrowserDownloadService(settings.data_dir)
+                None
+                if settings.desktop
+                else BrowserDownloadService(
+                    settings.data_dir,
+                    lambda: state.code_demo_service.start_pending_checks(),
+                )
             )
             callback_port = CallbackPort()
             chatgpt_sign_in_service = ChatGPTSignInService(
@@ -755,10 +760,10 @@ def create_app(
             shutdown.push_async_callback(cancel_task, settled_watcher)
             external_conversations = ExternalConversationService(database)
 
-            async def check_demo(html: str) -> DemoRunResult | None:
+            async def check_demo(document: str) -> DemoRunResult | None:
                 settings_now = await settings_store.read()
                 runner = job_runner.demo_runner_provider(settings_now.demo_browser)
-                return None if runner is None else await runner(html, None)
+                return None if runner is None else await runner(document, None, True)
 
             state.code_demo_service = code_demo_service = CodeDemoService(
                 CodeDemosStore(database),
@@ -767,6 +772,8 @@ def create_app(
                 lambda: terminal_service.api_url,
                 external_conversations.project_session,
             )
+            shutdown.push_async_callback(code_demo_service.close)
+            code_demo_service.start_pending_checks()
             knowledge_server = partial(
                 knowledge_mcp_server,
                 read_sessions=sessions_store.list,

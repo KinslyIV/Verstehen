@@ -101,6 +101,8 @@ class Windows:
     def __init__(self) -> None:
         self._links: dict[str, WindowLink] = {}
         self.note_picker = WindowNotePicker(self)
+        # Called from the thread that attaches the window.
+        self.on_attach: Callable[[], None] = lambda: None
 
     @property
     def count(self) -> int:
@@ -108,6 +110,7 @@ class Windows:
 
     def attach(self, link: WindowLink) -> None:
         self._links[link.id] = link
+        self.on_attach()
 
     def detach(self, link: WindowLink) -> None:
         self._links.pop(link.id, None)
@@ -122,9 +125,11 @@ class Windows:
             raise WindowError("No Verstehen window is open.")
         return await link.call(call)
 
-    async def demo_runner(self, html: str, probe: str | None = None) -> DemoRunResult:
+    async def demo_runner(
+        self, html: str, probe: str | None = None, sandboxed: bool = False
+    ) -> DemoRunResult:
         return DemoRunResult.model_validate(
-            await self.call(DemoRun(html=html, probe=probe))
+            await self.call(DemoRun(html=html, probe=probe, sandboxed=sandboxed))
         )
 
     async def folder_picker(self) -> str | None:

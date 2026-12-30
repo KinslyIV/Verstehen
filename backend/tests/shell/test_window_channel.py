@@ -29,7 +29,9 @@ class Window:
         self.cancelled = False
         self.closing = False
 
-    async def demo_runner(self, html: str, probe: str | None = None) -> DemoRunResult:
+    async def demo_runner(
+        self, html: str, probe: str | None = None, sandboxed: bool = False
+    ) -> DemoRunResult:
         if html == "wait":
             self.started.set()
             try:

@@ -1262,18 +1262,6 @@ export async function getCodeDemo(
 ): Promise<CodeDemoDetail> {
 	return requestJson(`${codeSessionPath(id)}/demos/${encodeURIComponent(demoId)}`, { signal });
 }
-/** Runs the check an unchecked demo waits for, in this window. */
-export async function checkCodeDemo(
-	id: string,
-	demoId: string,
-	signal?: AbortSignal
-): Promise<CodeDemoItem> {
-	return requestJson(`${codeSessionPath(id)}/demos/${encodeURIComponent(demoId)}/check`, {
-		method: 'POST',
-		json: {},
-		signal
-	});
-}
 export async function listTerminalAgents(signal?: AbortSignal): Promise<TerminalAgent[]> {
 	return (await requestJson<{ agents: TerminalAgent[] }>('/api/terminal/agents', { signal }))
 		.agents;

@@ -132,9 +132,16 @@ native MuPDF errors to their built-in Python base type without importing the lib
   `backend/tests/fixtures/workers/demo_runs.json` (a clean demo, console and uncaught errors,
   blocked schemes, failed requests including fetch and XHR in any frame, HTTP error statuses, probe
   values, a demo over 2 MB, and more); `test_demo_runners.py` runs every fixture against both.
-- **Code demos reuse the runner.** `CodeDemoService` ([terminal](terminal.md#demos-from-code-agents)) checks an
-  agent's `show_demo` with the same `DemoRunnerProvider`; a runner that cannot run, such as the desktop with no
-  window open, leaves the demo unchecked until a window checks it.
+- **Code demos reuse the runner, in a frame.** `CodeDemoService` ([terminal](terminal.md#demos-from-code-agents))
+  checks an agent's `show_demo` with the same `DemoRunnerProvider` and `sandboxed=True` (`DemoRunner`,
+  `DemoRun.sandboxed` on the window channel). The runner loads `demo_frame_document(html)` (meta CSP from
+  `DEMO_FRAME_POLICY`) inside `<iframe sandbox="allow-scripts">`, the same frame and policy the Demos tab and the
+  browser link use, so `new Function`, `http:` resources and `localStorage` fail the check; errors and failed
+  requests inside the frame are reported by both runners (`demo_frame_runs.json`, run against both). Playwright
+  launches with `SANDBOXED_FRAME_ARGS` (full Chromium aborts on sandboxed frames when site isolation is off).
+  The probe is not available in this mode. A runner that cannot run, such as the desktop with no window open,
+  leaves the demo unchecked until the service retries it. **Lesson demos are still checked as top-level pages**
+  (see the roadmap gap).
 - **The Qt demo runner** (`desktop/demo_runner.py`) runs on the window process's Qt thread while
   jobs run in the [backend process](frontend-shell.md#desktop-processes), which asks over their
   private socket (with no window open, the check fails and says so). In the window a queued signal starts the check, and an asyncio future carries the

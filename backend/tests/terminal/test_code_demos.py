@@ -1,11 +1,17 @@
 import asyncio
+import json
 import logging
+import socket
 import subprocess
+import time
+import urllib.request
+from collections.abc import Callable
 from html import unescape
 from pathlib import Path
 from typing import Any
 
 import pytest
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from backend.tests.terminal.test_code_agent_routes import (
@@ -21,10 +27,20 @@ from backend.tests.terminal.test_code_agent_routes import (
 from backend.tests.terminal.test_code_agent_routes import client as client
 from verstehen.app import create_app
 from verstehen.config import TOKEN_COOKIE, Settings
-from verstehen.jobs.workers.headless import DemoRunResult
+from verstehen.jobs.workers.browser import BrowserDownloadService
+from verstehen.jobs.workers.headless import (
+    DEMO_FRAME_POLICY,
+    DemoRunResult,
+    demo_frame_document,
+)
 from verstehen.local.lifetime import Activity, ActivityMiddleware
+from verstehen.local.server import check_demos_when_a_window_attaches
+from verstehen.local.window_link import WindowLink, Windows
 from verstehen.logs import HideDemoLinks
+from verstehen.serving import VerstehenServer, uvicorn_config
 from verstehen.session.code_demos import MAX_DEMO_BYTES, MAX_DEMOS_PER_SESSION
+from verstehen.store.code_demos import TooManyDemos
+from verstehen.teaching.chat.demo_tool import DemoRefused
 
 COOKIE = {"Cookie": f"{TOKEN_COOKIE}={DESKTOP_TOKEN}"}
 GOOD = "<!doctype html><title>t</title><p id=out>slope = 2</p>"
@@ -83,11 +99,20 @@ def demos_of(client: Backend, session_id: str) -> list[dict[str, Any]]:
 
 
 def detail_of(client: Backend, session_id: str, demo_id: str) -> dict[str, Any]:
+    """The detail with `html` as the agent wrote it; the tab is served it behind the frame policy."""
     response = client.get(
         f"/api/code/sessions/{session_id}/demos/{demo_id}", headers=COOKIE
     )
     assert response.status_code == 200
-    return response.json()
+    detail = response.json()
+    if detail["html"] is not None:
+        assert detail["html"].startswith(demo_frame_document(""))
+        detail["html"] = detail["html"].removeprefix(demo_frame_document(""))
+    return detail
+
+
+def run_waiting_checks(client: Backend) -> None:
+    client.run(client.app.state.code_demo_service.check_all_pending)
 
 
 class OpenRequest:
@@ -120,11 +145,11 @@ class OpenRequest:
 
     async def send(self, message: dict[str, Any]) -> None:
         self.messages.append(message)
-        if message["type"] == "http.response.body" and message.get("body"):
+        if message["type"] == "http.response.start":
             self.arrived.set()
 
     async def open(self) -> None:
-        """Return once the answer has begun, or has ended."""
+        """Return once the answer's headers are in, or it has ended."""
         self.task = asyncio.create_task(self.app(self.scope, self.receive, self.send))
         arrived = asyncio.create_task(self.arrived.wait())
         await asyncio.wait(
@@ -166,6 +191,13 @@ def visit(client: Backend, path: str, host: str = "127.0.0.1:8765") -> OpenReque
         return request
 
     return client.run(scenario)
+
+
+def demo_json(page: str) -> str:
+    """The demo document the wrapper page carries for its script, as the JSON text."""
+    marker = '<script type="application/json" id="demo">'
+    start = page.index(marker) + len(marker)
+    return page[start : page.index("</script>", start)].replace("\\u003c", "<")
 
 
 def link_of(text: str) -> str:
@@ -221,7 +253,8 @@ def test_an_embedded_agents_demo_goes_to_its_own_session_and_shows_in_the_tab(
 
     assert not result["isError"]
     assert "passed its check" in answer(result)
-    assert window.checked == [GOOD]
+    assert window.checked == [demo_frame_document(GOOD)]
+    assert DEMO_FRAME_POLICY in window.checked[0]
     (item,) = demos_of(client, session_id)
     assert (item["title"], item["state"], item["error"]) == ("Slope", "checked", None)
     assert detail_of(client, session_id, item["id"])["html"] == GOOD
@@ -340,7 +373,7 @@ def test_without_a_window_the_demo_is_saved_unchecked_and_the_agent_gets_a_priva
     assert "slope = 2" in unescape(page.text)
 
 
-def test_the_check_runs_when_a_window_next_opens_and_a_failure_keeps_the_old_copy(
+def test_waiting_demos_are_checked_when_the_engine_is_back_and_a_failure_keeps_the_old_copy(
     client: Backend, tmp_path: Path, window: Window
 ):
     session_id, _ = open_pane(client, tmp_path)
@@ -351,24 +384,20 @@ def test_the_check_runs_when_a_window_next_opens_and_a_failure_keeps_the_old_cop
     by_title = {item["title"]: item for item in demos_of(client, session_id)}
     assert by_title["Slope"]["state"] == "unchecked"
 
-    path = f"/api/code/sessions/{session_id}/demos/{by_title['Slope']['id']}/check"
-    still_closed = client.post(path, headers=COOKIE)
-    assert still_closed.json()["state"] == "unchecked"
+    run_waiting_checks(client)
+    assert {i["state"] for i in demos_of(client, session_id)} == {"unchecked"}
 
     window.open = True
-    passed = client.post(path, headers=COOKIE)
-    assert passed.json()["state"] == "checked"
-    assert detail_of(client, session_id, by_title["Slope"]["id"])["html"].endswith(
+    run_waiting_checks(client)
+
+    after = {item["title"]: item for item in demos_of(client, session_id)}
+    assert after["Slope"]["state"] == "checked"
+    assert detail_of(client, session_id, after["Slope"]["id"])["html"].endswith(
         "v2 -->"
     )
-
-    broken = client.post(
-        f"/api/code/sessions/{session_id}/demos/{by_title['Broken one']['id']}/check",
-        headers=COOKIE,
-    )
-    assert broken.json()["state"] == "rejected"
-    assert "boom" in broken.json()["error"]
-    assert detail_of(client, session_id, by_title["Broken one"]["id"])["html"] is None
+    assert after["Broken one"]["state"] == "rejected"
+    assert "boom" in after["Broken one"]["error"]
+    assert detail_of(client, session_id, after["Broken one"]["id"])["html"] is None
 
 
 def test_a_failed_deferred_check_never_replaces_the_last_working_copy(
@@ -379,13 +408,69 @@ def test_a_failed_deferred_check_never_replaces_the_last_working_copy(
     window.open = False
     show(client, html=BROKEN)
     window.open = True
-    (item,) = demos_of(client, session_id)
-    client.post(
-        f"/api/code/sessions/{session_id}/demos/{item['id']}/check", headers=COOKIE
-    )
+    run_waiting_checks(client)
     (item,) = demos_of(client, session_id)
     assert item["state"] == "rejected"
     assert detail_of(client, session_id, item["id"])["html"] == GOOD
+
+
+def wait_for(condition: Callable[[], bool]) -> None:
+    for _ in range(200):
+        if condition():
+            return
+        time.sleep(0.02)
+    raise AssertionError("The condition never held.")
+
+
+def test_the_background_recheck_runs_when_started_and_stops_at_an_engine_that_is_missing(
+    client: Backend, tmp_path: Path, window: Window
+):
+    session_id, _ = open_pane(client, tmp_path)
+    window.open = False
+    show(client, title="One", html=GOOD)
+    show(client, title="Two", html=GOOD)
+    service = client.app.state.code_demo_service
+
+    async def start() -> None:
+        service.start_pending_checks()
+        await service._rechecking
+
+    client.run(start)
+    assert window.checked == []
+    assert {d["state"] for d in demos_of(client, session_id)} == {"unchecked"}
+
+    window.open = True
+    client.run(start)
+    assert {d["state"] for d in demos_of(client, session_id)} == {"checked"}
+    assert len(window.checked) == 2
+
+
+def test_a_check_that_arrives_while_one_runs_is_not_lost(
+    client: Backend, tmp_path: Path, window: Window
+):
+    session_id, _ = open_pane(client, tmp_path)
+    window.open = False
+    show(client, title="One", html=GOOD)
+    service = client.app.state.code_demo_service
+    started, release = asyncio.Event(), asyncio.Event()
+
+    async def slow(document: str) -> DemoRunResult | None:
+        started.set()
+        await release.wait()
+        raise RuntimeError("No Verstehen window is open.")
+
+    async def scenario() -> None:
+        service.check = slow
+        service.start_pending_checks()
+        await started.wait()
+        service.check = window
+        window.open = True
+        service.start_pending_checks()
+        release.set()
+        await service._rechecking
+
+    client.run(scenario)
+    assert {d["state"] for d in demos_of(client, session_id)} == {"checked"}
 
 
 def test_an_external_agent_names_its_project_directory_and_reuses_one_session(
@@ -526,9 +611,6 @@ def test_a_demo_is_reachable_only_through_its_own_session(
     assert demos_of(client, other) == []
     for response in (
         client.get(f"/api/code/sessions/{other}/demos/{item['id']}", headers=COOKIE),
-        client.post(
-            f"/api/code/sessions/{other}/demos/{item['id']}/check", headers=COOKIE
-        ),
         client.get("/api/code/sessions/missing/demos", headers=COOKIE),
     ):
         assert response.status_code == 404
@@ -545,12 +627,6 @@ def test_the_demo_routes_need_the_window_cookie_and_the_pane_token_is_not_enough
     ):
         assert client.get(path).status_code == 403
         assert client.get(path, headers=pane_headers()).status_code == 403
-    assert (
-        client.post(
-            f"/api/code/sessions/{session_id}/demos/x/check", headers=pane_headers()
-        ).status_code
-        == 403
-    )
 
 
 def private_link(client: Backend, tmp_path: Path) -> tuple[str, str]:
@@ -573,10 +649,14 @@ def test_the_link_page_runs_the_demo_in_a_sandbox_and_sets_nothing_in_the_browse
     assert page.status == 200
     assert 'sandbox="allow-scripts"' in page.text
     assert "allow-same-origin" not in page.text
-    assert "srcdoc=" in page.text
+    assert "srcdoc" not in page.text
+    assert "createObjectURL" in page.text
+    assert token not in page.text
+    assert json.loads(demo_json(page.text)) == demo_frame_document(GOOD)
     assert page.headers["referrer-policy"] == "no-referrer"
     assert page.headers["cache-control"] == "no-store"
     assert "default-src 'none'" in page.headers["content-security-policy"]
+    assert "connect-src 'self' https:" in page.headers["content-security-policy"]
     assert "set-cookie" not in page.headers
     assert not client.http.cookies
     # The page grants no other route.
@@ -611,7 +691,7 @@ def test_a_wrong_or_revoked_link_is_a_plain_404(client: Backend, tmp_path: Path)
     assert visit(client, f"/demos/{token}").status == 404
 
 
-def test_a_demo_with_markup_cannot_break_out_of_its_frame_attribute(
+def test_a_demo_with_markup_cannot_break_out_of_the_link_page(
     client: Backend, tmp_path: Path
 ):
     open_pane(client, tmp_path)
@@ -619,16 +699,14 @@ def test_a_demo_with_markup_cannot_break_out_of_its_frame_attribute(
     service.check = Window()
     service.check.open = False
     client.app.state.terminal_service.set_api_port(8765)
-    text = answer(
-        show(
-            client,
-            title='"><script>alert(1)</script>',
-            html='"><script>alert(1)</script><p title="&amp;">',
-        )
-    )
+    hostile = '</script><script>alert(1)</script><!-- "><img src=x onerror=alert(2)>'
+    text = answer(show(client, title='"><script>alert(1)</script>', html=hostile))
     page = visit(client, f"/demos/{link_of(text).rsplit('/', 1)[1]}")
-    assert "<script>alert(1)</script>" not in page.text
+    assert "<script>alert(1)" not in page.text
+    assert "</script><script>alert" not in page.text
+    assert "<img" not in page.text
     assert page.text.count("<iframe") == 1
+    assert hostile in json.loads(demo_json(page.text))
 
 
 def test_the_link_answers_only_a_loopback_host(client: Backend, tmp_path: Path):
@@ -652,9 +730,7 @@ def test_the_link_does_not_exist_in_server_mode(tmp_path: Path):
         assert http.get("/demos/anything").status_code == 404
 
 
-def test_the_open_link_keeps_the_backend_busy_until_the_browser_leaves(
-    client: Backend, tmp_path: Path
-):
+def test_the_link_page_itself_finishes_loading(client: Backend, tmp_path: Path):
     _, token = private_link(client, tmp_path)
     activity = Activity()
 
@@ -664,36 +740,94 @@ def test_the_open_link_keeps_the_backend_busy_until_the_browser_leaves(
         )
         request.scope["app"] = client.app
         await request.open()
-        await asyncio.sleep(0.05)
-        assert not request.task.done() and activity.in_flight == 1
-        await request.leave()
+        await asyncio.wait_for(request.task, 5)
         assert activity.in_flight == 0
+        assert not request.messages[-1].get("more_body")
 
     client.run(scenario)
 
 
-def test_the_open_link_ends_with_its_demo(
+def open_hold(client: Backend, token: str, activity: Activity) -> OpenRequest:
+    request = OpenRequest(
+        ActivityMiddleware(client.app, activity), f"/demos/{token}/hold"
+    )
+    request.scope["app"] = client.app
+    return request
+
+
+def test_the_hold_keeps_the_backend_busy_until_the_browser_leaves(
+    client: Backend, tmp_path: Path
+):
+    _, token = private_link(client, tmp_path)
+    activity = Activity()
+
+    async def scenario() -> None:
+        request = open_hold(client, token, activity)
+        await request.open()
+        await asyncio.sleep(0.05)
+        assert request.status == 200
+        assert not request.task.done() and activity.in_flight == 1
+        await request.leave()
+        assert activity.in_flight == 0
+        assert request.text == ""
+
+    client.run(scenario)
+
+
+def test_the_hold_says_gone_when_the_session_is_deleted(
     client: Backend, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
     from verstehen.api import code_demos
 
-    monkeypatch.setattr(code_demos, "KEEP_OPEN_SECONDS", 0.05)
+    monkeypatch.setattr(code_demos, "HOLD_POLL_SECONDS", 0.05)
     session_id, token = private_link(client, tmp_path)
     activity = Activity()
 
     async def scenario() -> None:
-        request = OpenRequest(
-            ActivityMiddleware(client.app, activity), f"/demos/{token}"
-        )
-        request.scope["app"] = client.app
+        request = open_hold(client, token, activity)
         await request.open()
         assert activity.in_flight == 1
         async with client.app.state.database.transaction() as connection:
             await connection.execute("DELETE FROM sessions WHERE id = ?", (session_id,))
         await asyncio.wait_for(request.task, 5)
+        assert request.text == "gone"
         assert activity.in_flight == 0
 
     client.run(scenario)
+
+
+def test_stopping_the_backend_ends_a_hold_at_once_without_saying_gone(
+    client: Backend, tmp_path: Path
+):
+    _, token = private_link(client, tmp_path)
+    activity = Activity()
+
+    async def scenario() -> float:
+        request = open_hold(client, token, activity)
+        await request.open()
+        started = asyncio.get_running_loop().time()
+        await client.app.state.code_demo_service.close()
+        await asyncio.wait_for(request.task, 1)
+        assert request.text == ""
+        return asyncio.get_running_loop().time() - started
+
+    assert client.run(scenario) < 1
+    store = client.app.state.code_demo_service.store
+    assert client.run(store.by_link_token, token) is not None
+
+
+def test_the_hold_of_a_wrong_link_or_host_is_a_plain_404(
+    client: Backend, tmp_path: Path
+):
+    _, token = private_link(client, tmp_path)
+    for path, host in (
+        ("/demos/wrong/hold", "127.0.0.1:8765"),
+        (f"/demos/{token}/hold", "example.com"),
+        (f"/demos/{token}x/hold", "127.0.0.1:8765"),
+    ):
+        response = visit(client, path, host)
+        assert response.status == 404 and response.text == "Not found"
+        assert "set-cookie" not in response.headers
 
 
 def test_the_access_log_never_holds_a_demo_link_token():
@@ -709,3 +843,173 @@ def test_the_access_log_never_holds_a_demo_link_token():
     assert HideDemoLinks().filter(record)
     assert "SECRET" not in record.getMessage()
     assert "/demos/…?x=1" in record.getMessage()
+
+
+def test_concurrent_calls_cannot_pass_the_session_limit_but_updates_still_work(
+    client: Backend, tmp_path: Path, window: Window
+):
+    session_id, _ = open_pane(client, tmp_path)
+    for number in range(MAX_DEMOS_PER_SESSION - 3):
+        show(client, title=f"Demo {number}", html=GOOD)
+    service = client.app.state.code_demo_service
+    started = 0
+    everyone_checking = asyncio.Event()
+    release = asyncio.Event()
+
+    async def gated(document: str) -> DemoRunResult | None:
+        nonlocal started
+        started += 1
+        if started == 8:
+            everyone_checking.set()
+        await release.wait()
+        return DemoRunResult()
+
+    async def scenario() -> list[object]:
+        service.check = gated
+        calls = [
+            asyncio.create_task(service.show(session_id, f"New {n}", GOOD, None, None))
+            for n in range(8)
+        ]
+        await everyone_checking.wait()
+        release.set()
+        return await asyncio.gather(*calls, return_exceptions=True)
+
+    results = client.run(scenario)
+
+    assert sum(isinstance(r, DemoRefused) for r in results) == 5
+    assert client.run(service.store.count, session_id) == MAX_DEMOS_PER_SESSION
+    service.check = window
+    assert not show(client, title="Demo 0", html=GOOD + "<!-- again -->")["isError"]
+    assert client.run(service.store.count, session_id) == MAX_DEMOS_PER_SESSION
+
+
+def test_the_store_refuses_a_new_title_at_the_limit_and_keeps_the_session_unchanged(
+    client: Backend, tmp_path: Path
+):
+    session_id, _ = open_pane(client, tmp_path)
+    store = client.app.state.code_demo_service.store
+
+    async def scenario() -> None:
+        for title in ("a", "b"):
+            await store.save(
+                session_id, title, html=GOOD, draft=None, draft_error=None, limit=2
+            )
+        with pytest.raises(TooManyDemos):
+            await store.save(
+                session_id, "c", html=GOOD, draft=None, draft_error=None, limit=2
+            )
+        again = await store.save(
+            session_id, "a", html=BROKEN, draft=None, draft_error=None, limit=2
+        )
+        assert again is not None and again.html == BROKEN
+        assert await store.count(session_id) == 2
+
+    client.run(scenario)
+
+
+def test_attaching_a_window_starts_the_waiting_checks(
+    client: Backend, tmp_path: Path, window: Window
+):
+    session_id, _ = open_pane(client, tmp_path)
+    window.open = False
+    show(client, html=GOOD)
+    (item,) = demos_of(client, session_id)
+    assert item["state"] == "unchecked"
+    windows = Windows()
+
+    async def current_loop() -> asyncio.AbstractEventLoop:
+        return asyncio.get_running_loop()
+
+    check_demos_when_a_window_attaches(windows, client.app, client.run(current_loop))
+    window.open = True
+
+    windows.attach(WindowLink("window", lambda message: None))
+
+    wait_for(lambda: demos_of(client, session_id)[0]["state"] == "checked")
+    assert window.checked[-1] == demo_frame_document(GOOD)
+
+
+def test_a_window_that_attaches_before_the_app_has_started_is_ignored():
+    windows = Windows()
+
+    async def scenario() -> None:
+        check_demos_when_a_window_attaches(
+            windows, FastAPI(), asyncio.get_running_loop()
+        )
+        windows.attach(WindowLink("window", lambda message: None))
+        await asyncio.sleep(0.05)
+
+    asyncio.run(scenario())
+
+
+def test_a_demo_checks_again_when_the_settings_change_or_chromium_arrives(
+    client: Backend, tmp_path: Path, window: Window
+):
+    session_id, _ = open_pane(client, tmp_path)
+    window.open = False
+    show(client, html=GOOD)
+    window.open = True
+
+    saved = client.http.put("/api/settings", json={}, headers=COOKIE)
+    assert saved.status_code == 200
+
+    wait_for(lambda: demos_of(client, session_id)[0]["state"] == "checked")
+
+
+def test_a_finished_chromium_download_starts_the_waiting_checks():
+    called = []
+    service = BrowserDownloadService(Path("/nonexistent"), lambda: called.append(1))
+    service.progress.state = "complete"
+    service.on_downloaded()
+    assert called == [1]
+
+
+def test_stopping_uvicorn_ends_an_open_hold_at_once(tmp_path: Path):
+    """The graceful timeout is five seconds; a hold that waited for it would take that long."""
+    (tmp_path / "data").mkdir()
+    settings = Settings(tmp_path / "data", desktop=True, token=DESKTOP_TOKEN)
+
+    async def scenario() -> float:
+        with socket.socket() as listener:
+            listener.bind(("127.0.0.1", 0))
+            port = listener.getsockname()[1]
+            server = VerstehenServer(uvicorn_config(settings))
+            serving = asyncio.create_task(server.serve(sockets=[listener]))
+            while not server.started:
+                await asyncio.sleep(0.02)
+            app = server.config.app
+            assert isinstance(app, FastAPI)
+            project = tmp_path / "project"
+            project.mkdir()
+            create = urllib.request.Request(
+                f"http://127.0.0.1:{port}/api/code/sessions",
+                data=json.dumps({"folder": str(project)}).encode(),
+                headers={
+                    "Cookie": f"{TOKEN_COOKIE}={DESKTOP_TOKEN}",
+                    "Content-Type": "application/json",
+                },
+            )
+            created = json.loads(
+                await asyncio.to_thread(lambda: urllib.request.urlopen(create).read())
+            )
+            service = app.state.code_demo_service
+            service.check = Window()
+            service.check.open = False
+            app.state.terminal_service.set_api_port(port)
+            await service.show(created["id"], "Slope", GOOD, None, None)
+            token = (await service.store.unchecked())[0].link_token
+            reader, writer = await asyncio.open_connection("127.0.0.1", port)
+            writer.write(
+                f"GET /demos/{token}/hold HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\r\n".encode()
+            )
+            await writer.drain()
+            assert b"200 OK" in await reader.readuntil(b"\r\n")
+            started = asyncio.get_running_loop().time()
+            server.should_exit = True
+            await asyncio.wait_for(serving, 4)
+            elapsed = asyncio.get_running_loop().time() - started
+            assert await reader.read() is not None
+            writer.close()
+            return elapsed
+
+    assert asyncio.run(scenario()) < 3

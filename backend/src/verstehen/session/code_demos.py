@@ -8,11 +8,12 @@ from weakref import WeakValueDictionary
 from verstehen.config import DEMO_LINK_PATH
 from verstehen.jobs.workers.headless import (
     DemoRunResult,
+    demo_frame_document,
     failure_sections,
     failure_summary,
 )
 from verstehen.session.events import Notification, Notifications
-from verstehen.store.code_demos import CodeDemo, CodeDemosStore
+from verstehen.store.code_demos import CodeDemo, CodeDemosStore, TooManyDemos
 from verstehen.teaching.chat.demo_tool import DemoRefused
 
 logger = logging.getLogger(__name__)
@@ -22,7 +23,7 @@ MAX_TITLE_LENGTH = 120
 MAX_DEMOS_PER_SESSION = 50
 
 DemoState = Literal["checked", "unchecked", "rejected"]
-# Runs a demo in a window's engine; raises when no window can.
+# Runs a demo document in a sandboxed frame in a window's engine; raises when none can.
 DemoCheck = Callable[[str], Awaitable[DemoRunResult | None]]
 
 
@@ -30,6 +31,13 @@ def demo_state(demo: CodeDemo) -> DemoState:
     if demo.draft is None:
         return "checked"
     return "unchecked" if demo.draft_error is None else "rejected"
+
+
+def too_many_demos() -> str:
+    return (
+        f"This session already has {MAX_DEMOS_PER_SESSION} demos; "
+        "update one of them instead of adding another."
+    )
 
 
 def edited(source: str, before: str, after: str) -> str:
@@ -68,6 +76,16 @@ class CodeDemoService:
         self._locks: WeakValueDictionary[tuple[str, str], asyncio.Lock] = (
             WeakValueDictionary()
         )
+        self.closing = asyncio.Event()
+        self._rechecking: asyncio.Task[None] | None = None
+        self._recheck_again = False
+
+    async def close(self) -> None:
+        """End every open link hold at once and stop rechecking."""
+        self.closing.set()
+        if self._rechecking is not None:
+            self._rechecking.cancel()
+            await asyncio.gather(self._rechecking, return_exceptions=True)
 
     def link(self, demo: CodeDemo) -> str | None:
         base = self.link_base()
@@ -143,20 +161,40 @@ class CodeDemoService:
     async def list(self, session_id: str) -> list[CodeDemo]:
         return await self.store.list(session_id)
 
-    async def check_pending(self, session_id: str, demo_id: str) -> CodeDemo | None:
-        """Run the check an unchecked demo is waiting for; it stays unchecked if no window can."""
+    def start_pending_checks(self) -> None:
+        """Check every unchecked demo in the background; call it when a check may now be possible."""
+        self._recheck_again = True
+        if self._rechecking is None or self._rechecking.done():
+            self._rechecking = asyncio.get_running_loop().create_task(self._recheck())
+
+    async def _recheck(self) -> None:
+        while self._recheck_again and not self.closing.is_set():
+            self._recheck_again = False
+            try:
+                await self.check_all_pending()
+            except Exception:
+                logger.exception("Checking the waiting demos failed")
+
+    async def check_all_pending(self) -> None:
+        """Check each unchecked demo, stopping at the first that no engine can run yet."""
+        for demo in await self.store.unchecked():
+            if not await self._check_pending(demo.session_id, demo.id):
+                return
+
+    async def _check_pending(self, session_id: str, demo_id: str) -> bool:
+        """Run the check an unchecked demo waits for; False when no engine could."""
         demo = await self.store.get(session_id, demo_id)
         if demo is None:
-            return None
+            return True
         async with self._lock(session_id, demo.title):
             demo = await self.store.get(session_id, demo_id)
             if demo is None or demo_state(demo) != "unchecked":
-                return demo
+                return True
             assert demo.draft is not None
             checked = await self._run_check(demo.draft)
             if checked is None:
-                return demo
-            settled = await self.store.settle(
+                return False
+            await self.store.settle(
                 demo.id,
                 html=demo.draft if checked.ok else demo.html,
                 draft=None if checked.ok else demo.draft,
@@ -165,7 +203,7 @@ class CodeDemoService:
         self.notifications.publish(
             Notification(type="code-demos-changed", session_id=session_id)
         )
-        return settled
+        return True
 
     async def _document(
         self,
@@ -194,10 +232,7 @@ class CodeDemoService:
                 f"The demo is over {MAX_DEMO_BYTES // (1024 * 1024)} MiB; make it smaller."
             )
         if demo is None and await self.store.count(session_id) >= MAX_DEMOS_PER_SESSION:
-            raise DemoRefused(
-                f"This session already has {MAX_DEMOS_PER_SESSION} demos; "
-                "update one of them instead of adding another."
-            )
+            raise DemoRefused(too_many_demos())
         return html
 
     async def _save(
@@ -209,9 +244,17 @@ class CodeDemoService:
         draft: str | None,
         draft_error: str | None,
     ) -> CodeDemo:
-        saved = await self.store.save(
-            session_id, title, html=html, draft=draft, draft_error=draft_error
-        )
+        try:
+            saved = await self.store.save(
+                session_id,
+                title,
+                html=html,
+                draft=draft,
+                draft_error=draft_error,
+                limit=MAX_DEMOS_PER_SESSION,
+            )
+        except TooManyDemos:
+            raise DemoRefused(too_many_demos()) from None
         if saved is None:
             raise DemoRefused("This Code session no longer exists.")
         return saved
@@ -219,7 +262,7 @@ class CodeDemoService:
     async def _run_check(self, html: str) -> DemoRunResult | None:
         """The check's result, or None when no window can run it."""
         try:
-            return await self.check(html)
+            return await self.check(demo_frame_document(html))
         except Exception as error:
             logger.info("A demo could not be checked: %s", error)
             return None

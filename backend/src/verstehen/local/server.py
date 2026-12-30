@@ -99,6 +99,23 @@ class LocalServer(VerstehenServer):
         await super().shutdown(sockets=sockets)
 
 
+def check_demos_when_a_window_attaches(
+    windows: Windows, app: FastAPI, loop: asyncio.AbstractEventLoop
+) -> None:
+    """A window is the engine that checks Code demos saved while none was open.
+    A window that attaches before the app has started is covered by the check at startup.
+    """
+
+    def start() -> None:
+        if service := getattr(app.state, "code_demo_service", None):
+            service.start_pending_checks()
+
+    def on_attach() -> None:
+        loop.call_soon_threadsafe(start)
+
+    windows.on_attach = on_attach
+
+
 async def window_failure(_request: Request, error: Exception) -> JSONResponse:
     return JSONResponse({"error": str(error)}, status_code=503)
 
@@ -128,6 +145,7 @@ async def serve(control: Control, lock: int, previous_port: int) -> None:
     app.add_exception_handler(WindowError, window_failure)
     app.add_middleware(ActivityMiddleware, activity=activity)
     loop = asyncio.get_running_loop()
+    check_demos_when_a_window_attaches(windows, app, loop)
     closing: set[asyncio.Task[None]] = set()
     idle: asyncio.Task[None] | None = None
 

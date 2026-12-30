@@ -59,6 +59,10 @@ def demo_from_row(row: Sequence[Any]) -> CodeDemo:
     )
 
 
+class TooManyDemos(Exception):
+    """The session already holds the most demos a new title may add to."""
+
+
 class CodeDemosStore:
     """Keep the demos of each Code session on this device; deleting the session deletes them."""
 
@@ -94,6 +98,15 @@ class CodeDemosStore:
             return None
         return demo_from_row(row)
 
+    async def unchecked(self) -> list[CodeDemo]:
+        """Every demo still waiting for its first check, oldest first."""
+        async with self.database.read() as connection:
+            async with connection.execute(
+                f"SELECT {COLUMNS} FROM code_demos "
+                "WHERE draft IS NOT NULL AND draft_error IS NULL ORDER BY rowid"
+            ) as cursor:
+                return [demo_from_row(row) for row in await cursor.fetchall()]
+
     async def list(self, session_id: str) -> list[CodeDemo]:
         """The session's demos, the newest first."""
         async with self.database.read() as connection:
@@ -121,9 +134,10 @@ class CodeDemosStore:
         html: str | None,
         draft: str | None,
         draft_error: str | None,
+        limit: int,
     ) -> CodeDemo | None:
         """Create the demo or update the one with this title, which keeps its place in the list.
-        None when the session no longer exists.
+        None when the session no longer exists; `TooManyDemos` when a new title would pass `limit`.
         """
         async with self.database.transaction() as connection:
             async with connection.execute(
@@ -140,6 +154,13 @@ class CodeDemosStore:
                 row = await cursor.fetchone()
             if row is not None:
                 return demo_from_row(row)
+            async with connection.execute(
+                "SELECT COUNT(*) FROM code_demos WHERE session_id = ?", (session_id,)
+            ) as cursor:
+                counted = await cursor.fetchone()
+            assert counted is not None
+            if counted[0] >= limit:
+                raise TooManyDemos
             demo = CodeDemo(
                 id=uuid4().hex,
                 session_id=session_id,

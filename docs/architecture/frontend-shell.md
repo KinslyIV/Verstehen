@@ -288,7 +288,8 @@ browser-only runs are unrelated and have neither.
   the note dialogs (`window_link.py`); the window answers on a loop thread of its own
   (`native_host.py`), and cancelling either side cancels the other. With several windows, a
   request's `verstehen_window` cookie picks the window that made it, else the newest is asked. With
-  none, a demo check fails and says no window is open.
+  none, a demo check fails and says no window is open. A window attaching makes the backend retry the Code
+  demos that are waiting for a check (`Windows.on_attach`).
 - **Environment.** A backend inherits its starter's environment without the markers of a Claude
   Code session. The first window to attach replaces it with its own, so terminals and provider CLIs
   see what they did when the window started its own server.
