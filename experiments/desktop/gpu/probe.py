@@ -6,16 +6,24 @@ import argparse
 import json
 import os
 import statistics
+import tempfile
 import time
 from contextlib import contextmanager
 from pathlib import Path
 
+import bo_trace
 import gate
 import gpu_memory
+import inspect_page
 import run
+import smooth
 import walk as walking
 
 COMPOSITOR: set[int] = set()
+INSPECT: list[bool] = []
+TRACE: list[Path] = []
+SMOOTH: list[bool] = []
+PORTS: list[int] = []
 FLAGS: list[str] = []
 MB = 1024
 
@@ -36,6 +44,73 @@ class SettledWalk(walking.Walk):
     def stage(self, name: str, quiet: float = 10):
         with super().stage(name, max(quiet, 10)):
             yield
+        if INSPECT:
+            self.stages[-1]["inspect"] = {
+                "layers": inspect_page.layers(self.page.cdp),
+                "dump": inspect_page.memory_dump(PORTS[-1]),
+            }
+        if TRACE:
+            self.stages[-1]["buffers"] = buffers(TRACE[-1])
+
+
+def renderer_switches(walk) -> list[str]:
+    """What the renderer was started with, to prove a flag reached Chromium."""
+    wanted = (
+        "--enable-features",
+        "--disable-features",
+        "--force-gpu",
+        "--gpu-",
+        "--skia-",
+    )
+    for pid in walk.sampler.app.descendants():
+        # A zygote's child rewrites its title as one space-separated string.
+        words = (
+            Path(f"/proc/{pid}/cmdline")
+            .read_bytes()
+            .decode()
+            .replace("\0", " ")
+            .split()
+        )
+        if "--type=renderer" in words:
+            return [word for word in words if word.startswith(wanted)]
+    return []
+
+
+def short(walk) -> None:
+    walk.facts["renderer_switches"] = renderer_switches(walk)
+    walking.Walk.short(walk)
+    if SMOOTH:
+        smooth.smooth(walk, PORTS[-1])
+
+
+def idle(walk) -> None:
+    """Only the start page: for a quick look at what a flag does before a whole session."""
+    walk.facts["renderer_switches"] = renderer_switches(walk)
+    with walk.stage("idle"):
+        pass
+
+
+SettledWalk.short, SettledWalk.idle = short, idle
+
+
+def buffers(directory: Path) -> list[dict]:
+    """The live buffers grouped by who holds them and their size."""
+    groups: dict[tuple, int] = {}
+    for buffer in bo_trace.live(directory):
+        key = (bo_trace.owner(buffer), buffer["bytes"], buffer["imported"])
+        groups[key] = groups.get(key, 0) + 1
+    return [
+        {"owner": owner, "bytes": size, "imported": imported, "count": count}
+        for (owner, size, imported), count in groups.items()
+    ]
+
+
+connect = run.connect
+
+
+def remember_port(port: int, app):
+    PORTS.append(port)
+    return connect(port, app)
 
 
 variant_type = run.Variant
@@ -104,6 +179,8 @@ def summarize(result: dict) -> dict[str, dict[str, float]]:
             / MB
         )
         stages[stage["name"]] = {key: round(value, 1) for key, value in row.items()}
+    if not stages:
+        raise SystemExit("no stage finished")
     after = median(result["closed_after"])
     stages["closed_after"] = {
         key: round(after[key] - before[key], 1)
@@ -170,8 +247,17 @@ def main() -> None:
     parser.add_argument("--screen", default="4k", choices=run.SCREENS)
     parser.add_argument("--rounds", type=int, default=1)
     parser.add_argument("--flags", default="", help="extra Chromium flags")
+    parser.add_argument("--scenario", default="short", choices=["short", "idle"])
+    parser.add_argument("--inspect", action="store_true", help="dumps and layer trees")
+    parser.add_argument("--smooth", action="store_true", help="flicks, zoom and tabs")
+    parser.add_argument("--trace-bos", type=Path, help="bo_trace.so: list live buffers")
     args = parser.parse_args()
     FLAGS.extend(args.flags.split())
+    if args.inspect:
+        INSPECT.append(True)
+    if args.smooth:
+        SMOOTH.append(True)
+    run.connect = remember_port
     root = int((args.compositor / "hyprland.pid").read_text())
     COMPOSITOR.update(gpu_memory.descendants(root))
     run.GpuSampler, run.Variant, run.Walk = Sampler, variant, SettledWalk
@@ -188,8 +274,17 @@ def main() -> None:
             if raw.exists():
                 continue
             before = closed()
+            if args.trace_bos:
+                TRACE.append(Path(tempfile.mkdtemp(prefix="bo-", dir=run.SCRATCH)))
+                os.environ["BO_TRACE_DIR"] = str(TRACE[-1])
+                os.environ["LD_PRELOAD"] = str(args.trace_bos.resolve())
             result, counts = run.gated(
-                name, Path(checkout).resolve(), "short", args.screen, args.out, tag
+                name,
+                Path(checkout).resolve(),
+                args.scenario,
+                args.screen,
+                args.out,
+                tag,
             )
             result |= {"closed_before": before, "closed_after": closed()}
             result |= {"flags": FLAGS, "gate": gate.state()}
@@ -199,7 +294,12 @@ def main() -> None:
             stages = summarize(result)
             (args.out / f"{tag}.json").write_text(json.dumps(stages, indent=1) + "\n")
             (args.out / f"{tag}.md").write_text(table(stages))
-            print(f"== {tag}\n{table(stages)}timings {result['timings']}", flush=True)
+            gaps = {
+                key: values
+                for key, values in result["timings"].items()
+                if key != "typing_ms"
+            }
+            print(f"== {tag}\n{table(stages)}timings {gaps}\n{result['facts']}")
 
 
 if __name__ == "__main__":

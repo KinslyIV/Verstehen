@@ -1,0 +1,9 @@
+Added {--remote-allow-origins=*} to command-line arguments to avoid web socket connection errors during remote debugging.
+
+DevTools listening on ws://127.0.0.1:39641/devtools/browser/66864c52-9797-4680-8550-962e0eac8010
+Remote debugging server started successfully. Try pointing a Chromium-based browser to http://127.0.0.1:39641
+qt.qpa.wayland.textinput: virtual void QtWaylandClient::QWaylandTextInputv3::disableSurface(wl_surface*) Trying to disable 0x557eeec68390 but 0x0 is focused
+qt.qpa.wayland.textinput: virtual void QtWaylandClient::QWaylandTextInputv3::disableSurface(wl_surface*) Trying to disable 0x557eeec68390 but 0x0 is focused
+qt.qpa.wayland.textinput: virtual void QtWaylandClient::QWaylandTextInputv3::disableSurface(wl_surface*) Trying to disable 0x557eeec68390 but 0x0 is focused
+setLifecycleState: failed to transition from Active to Discarded state: DevTools open
+qt.qpa.wayland.textinput: virtual void QtWaylandClient::QWaylandTextInputv3::disableSurface(wl_surface*) Trying to disable 0x557eeec68390 but 0x0 is focused
