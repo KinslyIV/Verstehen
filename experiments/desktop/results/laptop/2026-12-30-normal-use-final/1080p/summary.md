@@ -167,3 +167,94 @@
 | typing_median_ms | 11.6 | 11.4 | 11.2 | 10.8 | 10.8 | 10.8 |
 | typing_max_ms | 36.5 | 38.1 | 38.0 | 32.0 | 33.6 | 50.6 |
 | load average at launch | 2.3 | 1.9 | 0.6 | 0.7 | 1.3 | 0.6 |
+
+## short
+
+| measure | dev r1 | combined r1 | dev r2 | combined r2 | dev r3 | combined r3 |
+|---|---|---|---|---|---|---|
+| idle window settled | 246.3 | 242.8 | 249.6 | 244.1 | 251.1 | 246.8 |
+| idle server settled | 132.3 | 105.6 | 132.6 | 105.6 | 132.4 | 105.7 |
+| idle renderer settled | 129.9 | 106.7 | 123.6 | 106.8 | 124.8 | 101.8 |
+| idle helpers settled | 37.4 | 38.4 | 37.5 | 38.5 | 37.8 | 37.8 |
+| idle total settled | 545.9 | 493.5 | 543.2 | 495.0 | 546.1 | 492.1 |
+| idle gpu settled | 162.5 | 162.5 | 152.0 | 158.4 | 164.5 | 152.0 |
+| idle ram settled | 708.5 | 656.0 | 695.2 | 653.4 | 710.5 | 644.1 |
+| idle nodes | 1645.0 | 1651.0 | 1645.0 | 1651.0 | 1645.0 | 1651.0 |
+| idle total peak | 549.8 | 496.3 | 546.7 | 498.2 | 549.8 | 495.7 |
+| idle gpu peak | 164.5 | 162.5 | 156.0 | 164.5 | 164.5 | 156.0 |
+| idle ram peak | 714.4 | 658.8 | 702.7 | 662.7 | 714.3 | 651.7 |
+| lesson window settled | 249.2 | 244.5 | 252.5 | 245.6 | 254.0 | 248.6 |
+| lesson server settled | 132.5 | 106.0 | 132.8 | 106.0 | 132.8 | 106.1 |
+| lesson renderer settled | 184.4 | 156.2 | 175.2 | 155.8 | 175.8 | 154.3 |
+| lesson helpers settled | 37.4 | 38.4 | 37.5 | 38.5 | 37.7 | 37.8 |
+| lesson total settled | 603.6 | 545.1 | 597.9 | 545.9 | 600.3 | 546.9 |
+| lesson gpu settled | 206.0 | 162.0 | 209.6 | 164.3 | 219.8 | 173.0 |
+| lesson ram settled | 809.6 | 707.1 | 807.5 | 710.2 | 820.1 | 719.9 |
+| lesson nodes | 13202.0 | 13331.0 | 13202.0 | 13331.0 | 13202.0 | 13331.0 |
+| lesson total peak | 623.1 | 563.9 | 617.7 | 563.5 | 620.0 | 565.7 |
+| lesson gpu peak | 237.5 | 180.6 | 239.9 | 183.5 | 252.4 | 199.5 |
+| lesson ram peak | 852.7 | 738.3 | 850.8 | 742.4 | 866.4 | 758.1 |
+| side_chat window settled | 251.1 | 245.5 | 254.4 | 246.7 | 255.8 | 249.7 |
+| side_chat server settled | 132.5 | 106.1 | 132.8 | 106.0 | 132.8 | 106.2 |
+| side_chat renderer settled | 176.3 | 152.6 | 166.7 | 153.1 | 167.3 | 150.5 |
+| side_chat helpers settled | 37.4 | 38.4 | 37.5 | 38.5 | 37.7 | 37.8 |
+| side_chat total settled | 597.3 | 542.6 | 591.5 | 544.4 | 593.7 | 544.2 |
+| side_chat gpu settled | 219.5 | 195.4 | 221.6 | 197.4 | 227.1 | 193.1 |
+| side_chat ram settled | 816.7 | 738.1 | 813.1 | 741.9 | 820.8 | 737.3 |
+| side_chat nodes | 15666.0 | 15511.0 | 15666.0 | 15505.0 | 15666.0 | 15505.0 |
+| side_chat total peak | 597.3 | 548.4 | 591.5 | 544.6 | 593.7 | 544.6 |
+| side_chat gpu peak | 233.6 | 203.5 | 223.7 | 205.5 | 233.2 | 203.2 |
+| side_chat ram peak | 830.9 | 746.5 | 815.2 | 750.2 | 826.9 | 747.7 |
+| streamed window settled | 254.4 | 248.5 | 257.8 | 246.0 | 258.9 | 252.0 |
+| streamed server settled | 136.7 | 110.3 | 136.9 | 110.2 | 137.0 | 110.2 |
+| streamed renderer settled | 178.5 | 156.7 | 169.6 | 155.1 | 167.8 | 155.2 |
+| streamed helpers settled | 37.4 | 38.4 | 37.5 | 36.7 | 37.7 | 37.4 |
+| streamed total settled | 607.1 | 554.0 | 601.9 | 548.0 | 601.4 | 554.8 |
+| streamed gpu settled | 226.6 | 172.9 | 227.0 | 174.9 | 228.0 | 177.0 |
+| streamed ram settled | 833.7 | 726.9 | 828.9 | 723.0 | 829.3 | 731.8 |
+| streamed nodes | 16922.0 | 17703.0 | 16922.0 | 17703.0 | 16922.0 | 17700.0 |
+| streamed total peak | 688.3 | 636.8 | 682.5 | 613.2 | 680.7 | 623.9 |
+| streamed gpu peak | 249.5 | 259.8 | 242.4 | 265.5 | 245.4 | 265.7 |
+| streamed ram peak | 937.8 | 896.5 | 924.8 | 878.7 | 926.1 | 889.6 |
+| pdf_open window settled | 255.7 | 249.3 | 259.0 | 247.7 | 260.1 | 252.9 |
+| pdf_open server settled | 136.7 | 110.3 | 136.9 | 110.2 | 137.0 | 110.2 |
+| pdf_open renderer settled | 223.8 | 198.7 | 215.2 | 195.3 | 213.7 | 196.3 |
+| pdf_open helpers settled | 37.4 | 38.4 | 37.5 | 36.7 | 37.7 | 37.4 |
+| pdf_open total settled | 653.8 | 596.7 | 648.6 | 589.9 | 648.6 | 596.9 |
+| pdf_open gpu settled | 283.8 | 183.3 | 279.7 | 183.6 | 280.4 | 183.4 |
+| pdf_open ram settled | 937.6 | 780.0 | 928.3 | 773.5 | 928.9 | 780.2 |
+| pdf_open nodes | 17925.0 | 18706.0 | 17925.0 | 18706.0 | 17925.0 | 18703.0 |
+| pdf_open total peak | 655.9 | 607.6 | 652.7 | 600.9 | 652.6 | 609.3 |
+| pdf_open gpu peak | 295.8 | 195.3 | 295.7 | 197.7 | 296.5 | 197.4 |
+| pdf_open ram peak | 951.7 | 803.0 | 948.4 | 798.6 | 949.1 | 806.7 |
+| pdf_closed window settled | 255.8 | 249.3 | 259.1 | 247.4 | 260.1 | 253.0 |
+| pdf_closed server settled | 136.7 | 110.3 | 136.9 | 110.2 | 137.0 | 110.2 |
+| pdf_closed renderer settled | 179.8 | 162.1 | 171.2 | 158.2 | 170.2 | 159.7 |
+| pdf_closed helpers settled | 37.4 | 38.4 | 37.5 | 36.7 | 37.7 | 37.4 |
+| pdf_closed total settled | 609.7 | 560.1 | 604.8 | 552.6 | 605.1 | 560.3 |
+| pdf_closed gpu settled | 254.9 | 178.5 | 252.6 | 183.6 | 253.0 | 181.4 |
+| pdf_closed ram settled | 864.6 | 738.6 | 857.4 | 736.2 | 858.0 | 741.8 |
+| pdf_closed nodes | 15935.0 | 16105.0 | 15935.0 | 16105.0 | 15935.0 | 16102.0 |
+| pdf_closed total peak | 653.8 | 596.7 | 648.7 | 589.9 | 648.6 | 596.9 |
+| pdf_closed gpu peak | 291.4 | 205.0 | 289.1 | 208.1 | 289.4 | 207.9 |
+| pdf_closed ram peak | 931.3 | 790.7 | 923.9 | 786.7 | 924.5 | 793.4 |
+| after_forced_gc window settled | 255.7 | 249.3 | 259.1 | 247.3 | 260.1 | 253.0 |
+| after_forced_gc server settled | 136.7 | 110.3 | 136.9 | 110.2 | 137.0 | 110.2 |
+| after_forced_gc renderer settled | 175.9 | 158.1 | 167.4 | 154.1 | 167.4 | 156.9 |
+| after_forced_gc helpers settled | 37.4 | 38.4 | 37.5 | 36.7 | 37.7 | 37.4 |
+| after_forced_gc total settled | 605.8 | 556.1 | 600.9 | 548.4 | 602.2 | 557.5 |
+| after_forced_gc gpu settled | 209.9 | 163.3 | 207.5 | 177.9 | 207.9 | 172.8 |
+| after_forced_gc ram settled | 815.7 | 719.4 | 808.4 | 726.3 | 810.1 | 730.3 |
+| after_forced_gc nodes | 15935.0 | 16105.0 | 15935.0 | 16105.0 | 15935.0 | 16102.0 |
+| after_forced_gc total peak | 608.8 | 559.5 | 603.8 | 552.0 | 605.2 | 560.7 |
+| after_forced_gc gpu peak | 209.9 | 172.8 | 207.5 | 177.9 | 207.9 | 172.8 |
+| after_forced_gc ram peak | 818.6 | 732.2 | 811.4 | 729.9 | 813.1 | 733.5 |
+| startup_ms | 4241.0 | 3475.0 | 4981.0 | 2841.0 | 3361.0 | 3475.0 |
+| lesson_open_ms | 531.2 | 530.5 | 663.8 | 476.9 | 510.2 | 463.2 |
+| scroll_max_frame_gap_ms | 33.4 | 33.4 | 50.0 | 33.4 | 33.4 | 50.0 |
+| first_text_ms | 266.7 | 296.7 | 279.9 | 285.7 | 225.5 | 226.7 |
+| stream_max_frame_gap_ms | 33.3 | 66.7 | 33.4 | 33.4 | 52.9 | 33.4 |
+| pdf_open_ms | 831.4 | 784.0 | 781.1 | 828.4 | 788.7 | 775.8 |
+| typing_median_ms | 9.4 | 10.1 | 8.7 | 9.3 | 10.2 | 9.0 |
+| typing_max_ms | 30.2 | 22.8 | 21.1 | 22.6 | 23.0 | 28.7 |
+| load average at launch | 1.1 | 3.5 | 3.7 | 2.2 | 2.6 | 2.1 |
