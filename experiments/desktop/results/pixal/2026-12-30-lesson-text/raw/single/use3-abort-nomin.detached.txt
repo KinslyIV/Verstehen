@@ -1,0 +1,167 @@
+attached 8068, detached 1095, not in the earlier snapshot 903
+
+### 703 nodes: #value <- Slice$1 | sliceMap <- Container | #container <- Ctx | ctx <- system / Context | run <- plugin | toggleLatexCommand <- system / Context | 0 <- Array
+kinds: [('Text', 425), ('SVGPathElement', 91), ('SVGSVGElement', 31), ('SVGCircleElement', 16), ('SVGRectElement', 13)]
+    native steps below the first holder: 0
+    internal:16 / part of key (Crepe @1042097) -> value (HTMLDivElement @882559) pair in WeakMap (table @1145697) <- object Crepe
+    property:#value <- object Slice$1
+    internal:24 <- array 
+    internal:table <- object Map
+    property:sliceMap <- object Container
+    property:#container <- object Ctx
+    context:ctx <- object system / Context
+    internal:context <- closure 
+    property:run <- closure plugin
+    context:toggleLatexCommand <- object system / Context
+    internal:previous <- object system / Context
+    internal:context <- closure 
+    element:0 <- object Array
+    property:__VUE_INSTANCE_SETTERS__ <- object Window / http://127.0.0.1:49255
+    shortcut:2 <- synthetic 
+    root: ['internal:context <- ', 'element:0 <- Array', 'property:__VUE_INSTANCE_SETTERS__ <- Window / http://127.0.0.1:49255', 'shortcut:2 <- ']
+
+### 36 nodes: text_1 <- system / Context | onai <- Object | $$props <- system / Context | load <- Object | 143 <- Array | languages <- LanguageLoader | languageLoader <- system / Context
+kinds: [('Text', 20), ('SVGPathElement', 5), ('<button data-slot="button" class="focus-', 3), ('SVGSVGElement', 3), ('<span class="@max-sm:sr-only">', 3)]
+    native steps below the first holder: 0
+    context:text_1 <- object system / Context
+    internal:context <- closure openAi
+    property:onai <- object Object
+    context:$$props <- object system / Context
+    internal:context <- closure load
+    property:load <- object Object
+    element:143 <- object Array
+    property:languages <- object LanguageLoader
+    context:languageLoader <- object system / Context
+    internal:context <- closure 
+    property:view <- closure plugin
+    element:0 <- object Array
+    context:codeBlockComponent <- object system / Context
+    internal:previous <- object system / Context
+    internal:context <- closure 
+    element:0 <- object Array
+    property:__VUE_INSTANCE_SETTERS__ <- object Window / http://127.0.0.1:49255
+    shortcut:2 <- synthetic 
+    root: ['internal:context <- ', 'element:0 <- Array', 'property:__VUE_INSTANCE_SETTERS__ <- Window / http://127.0.0.1:49255', 'shortcut:2 <- ']
+
+### 6 nodes: dom <- EditorView | linkPreviewTooltipView <- system / Context | view <- Object | spec <- Plugin | prosePlugin <- system / Context | 4 <- Array | linkTooltipPlugin <- system / Context
+kinds: [('Text', 2), ('<div contenteditable="true" translate="n', 1), ('<div contenteditable="false" class="pros', 1), ('<p>', 1), ('<h1 id="study-nslopes-are-rates-of-the-l', 1)]
+    native steps below the first holder: 0
+    property:dom <- object EditorView
+    internal:10 / part of key (LinkPreviewTooltip @1021083) -> value (EditorView @1020781) pair in WeakMap (table @1080979) <- object LinkPreviewTooltip
+    context:linkPreviewTooltipView <- object system / Context
+    internal:context <- closure view
+    property:view <- object Object
+    property:spec <- object Plugin
+    context:prosePlugin <- object system / Context
+    internal:context <- closure plugin
+    element:4 <- object Array
+    context:linkTooltipPlugin <- object system / Context
+    internal:previous <- object system / Context
+    internal:context <- closure 
+    element:0 <- object Array
+    property:__VUE_INSTANCE_SETTERS__ <- object Window / http://127.0.0.1:49255
+    shortcut:2 <- synthetic 
+    root: ['internal:context <- ', 'element:0 <- Array', 'property:__VUE_INSTANCE_SETTERS__ <- Window / http://127.0.0.1:49255', 'shortcut:2 <- ']
+
+### 3 nodes: 30 <- C++ Persistent roots | 4 <- 
+kinds: [('<div contenteditable="true" role="textbo', 1), ('<p data-placeholder="Ask, answer, or ste', 1), ('<br class="ProseMirror-trailingBreak">', 1)]
+    native steps below the first holder: 0
+    element:30 <- synthetic C++ Persistent roots
+    element:4 <- synthetic 
+    root: ['element:30 <- C++ Persistent roots', 'element:4 <- ']
+
+### 3 nodes: node <- system / Context | root_6 <- system / Context | icon <- Object | 2 <- Array | baseTabs <- system / Context | saveNotesForClose <- Window / http://127.0.0.1:49255 | 2 <- 
+kinds: [('SVGSVGElement', 2), ('<template>', 1)]
+    native steps below the first holder: 0
+    context:node <- object system / Context
+    internal:context <- closure 
+    context:root_6 <- object system / Context
+    internal:context <- closure Message_circle_question_mark
+    property:icon <- object Object
+    element:2 <- object Array
+    context:baseTabs <- object system / Context
+    internal:previous <- object system / Context
+    internal:context <- closure 
+    property:saveNotesForClose <- object Window / http://127.0.0.1:49255
+    shortcut:2 <- synthetic 
+    root: ['internal:previous <- system / Context', 'internal:context <- ', 'property:saveNotesForClose <- Window / http://127.0.0.1:49255', 'shortcut:2 <- ']
+
+### 3 nodes: node <- system / Context | root_4 <- system / Context | icon <- Object | 2 <- Array | baseTabs <- system / Context | saveNotesForClose <- Window / http://127.0.0.1:49255 | 2 <- 
+kinds: [('SVGPathElement', 1), ('SVGSVGElement', 1), ('<template>', 1)]
+    native steps below the first holder: 0
+    context:node <- object system / Context
+    internal:context <- closure 
+    context:root_4 <- object system / Context
+    internal:context <- closure Message_circle_question_mark
+    property:icon <- object Object
+    element:2 <- object Array
+    context:baseTabs <- object system / Context
+    internal:previous <- object system / Context
+    internal:context <- closure 
+    property:saveNotesForClose <- object Window / http://127.0.0.1:49255
+    shortcut:2 <- synthetic 
+    root: ['internal:previous <- system / Context', 'internal:context <- ', 'property:saveNotesForClose <- Window / http://127.0.0.1:49255', 'shortcut:2 <- ']
+
+### 3 nodes: node <- system / Context | root_1$2 <- system / Context | icon <- Object | 2 <- Array | baseTabs <- system / Context | saveNotesForClose <- Window / http://127.0.0.1:49255 | 2 <- 
+kinds: [('SVGTextElement', 1), ('SVGSVGElement', 1), ('<template>', 1)]
+    native steps below the first holder: 0
+    context:node <- object system / Context
+    internal:context <- closure 
+    context:root_1$2 <- object system / Context
+    internal:context <- closure Message_circle_question_mark
+    property:icon <- object Object
+    element:2 <- object Array
+    context:baseTabs <- object system / Context
+    internal:previous <- object system / Context
+    internal:context <- closure 
+    property:saveNotesForClose <- object Window / http://127.0.0.1:49255
+    shortcut:2 <- synthetic 
+    root: ['internal:previous <- system / Context', 'internal:context <- ', 'property:saveNotesForClose <- Window / http://127.0.0.1:49255', 'shortcut:2 <- ']
+
+### 3 nodes: node <- system / Context | root$3 <- system / Context | icon <- Object | 2 <- Array | baseTabs <- system / Context | saveNotesForClose <- Window / http://127.0.0.1:49255 | 2 <- 
+kinds: [('SVGRectElement', 1), ('SVGSVGElement', 1), ('<template>', 1)]
+    native steps below the first holder: 0
+    context:node <- object system / Context
+    internal:context <- closure 
+    context:root$3 <- object system / Context
+    internal:context <- closure Message_circle_question_mark
+    property:icon <- object Object
+    element:2 <- object Array
+    context:baseTabs <- object system / Context
+    internal:previous <- object system / Context
+    internal:context <- closure 
+    property:saveNotesForClose <- object Window / http://127.0.0.1:49255
+    shortcut:2 <- synthetic 
+    root: ['internal:previous <- system / Context', 'internal:context <- ', 'property:saveNotesForClose <- Window / http://127.0.0.1:49255', 'shortcut:2 <- ']
+
+### 3 nodes: node <- system / Context | root_2$2 <- system / Context | icon <- Object | 2 <- Array | baseTabs <- system / Context | saveNotesForClose <- Window / http://127.0.0.1:49255 | 2 <- 
+kinds: [('SVGGElement', 1), ('SVGSVGElement', 1), ('<template>', 1)]
+    native steps below the first holder: 0
+    context:node <- object system / Context
+    internal:context <- closure 
+    context:root_2$2 <- object system / Context
+    internal:context <- closure Message_circle_question_mark
+    property:icon <- object Object
+    element:2 <- object Array
+    context:baseTabs <- object system / Context
+    internal:previous <- object system / Context
+    internal:context <- closure 
+    property:saveNotesForClose <- object Window / http://127.0.0.1:49255
+    shortcut:2 <- synthetic 
+    root: ['internal:previous <- system / Context', 'internal:context <- ', 'property:saveNotesForClose <- Window / http://127.0.0.1:49255', 'shortcut:2 <- ']
+
+### 3 nodes: node <- system / Context | root_3$1 <- system / Context | icon <- Object | 2 <- Array | baseTabs <- system / Context | saveNotesForClose <- Window / http://127.0.0.1:49255 | 2 <- 
+kinds: [('SVGMarkerElement', 1), ('SVGSVGElement', 1), ('<template>', 1)]
+    native steps below the first holder: 0
+    context:node <- object system / Context
+    internal:context <- closure 
+    context:root_3$1 <- object system / Context
+    internal:context <- closure Message_circle_question_mark
+    property:icon <- object Object
+    element:2 <- object Array
+    context:baseTabs <- object system / Context
+    internal:previous <- object system / Context
+    internal:context <- closure 
+    property:saveNotesForClose <- object Window / http://127.0.0.1:49255
+    shortcut:2 <- synthetic 
+    root: ['internal:previous <- system / Context', 'internal:context <- ', 'property:saveNotesForClose <- Window / http://127.0.0.1:49255', 'shortcut:2 <- ']

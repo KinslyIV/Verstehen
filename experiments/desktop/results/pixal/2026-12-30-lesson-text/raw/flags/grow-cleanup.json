@@ -1,0 +1,100 @@
+{
+ "mode": "cleanup",
+ "spa": "/tmp/lt/builds/triggers",
+ "without": "",
+ "js_flags": "--heap-growing-percent=30",
+ "points": {
+  "idle": {
+   "total_mb": 536.3,
+   "renderer_mb": 123.6,
+   "heap_used_mb": 13.1,
+   "heap_total_mb": 14.2,
+   "embedder_mb": 4.3,
+   "backing_mb": 5.1,
+   "nodes": 2041,
+   "attached": 1230,
+   "listeners": 139
+  },
+  "0_before": {
+   "total_mb": 641.5,
+   "renderer_mb": 215.2,
+   "heap_used_mb": 68.4,
+   "heap_total_mb": 69.4,
+   "embedder_mb": 21.5,
+   "backing_mb": 6.5,
+   "nodes": 18873,
+   "attached": 11823,
+   "listeners": 298
+  },
+  "0_after": {
+   "total_mb": 631.6,
+   "renderer_mb": 213.0,
+   "heap_used_mb": 68.5,
+   "heap_total_mb": 69.4,
+   "embedder_mb": 21.5,
+   "backing_mb": 6.5,
+   "nodes": 18873,
+   "attached": 11823,
+   "listeners": 298
+  },
+  "1_before": {
+   "total_mb": 769.0,
+   "renderer_mb": 344.6,
+   "heap_used_mb": 156.9,
+   "heap_total_mb": 157.7,
+   "embedder_mb": 52.3,
+   "backing_mb": 7.3,
+   "nodes": 57570,
+   "attached": 11823,
+   "listeners": 788
+  },
+  "1_after": {
+   "total_mb": 761.9,
+   "renderer_mb": 343.0,
+   "heap_used_mb": 156.9,
+   "heap_total_mb": 157.7,
+   "embedder_mb": 52.3,
+   "backing_mb": 7.3,
+   "nodes": 57570,
+   "attached": 11823,
+   "listeners": 788
+  },
+  "2_before": {
+   "total_mb": 888.3,
+   "renderer_mb": 463.9,
+   "heap_used_mb": 234.8,
+   "heap_total_mb": 235.7,
+   "embedder_mb": 82.2,
+   "backing_mb": 8.0,
+   "nodes": 95966,
+   "attached": 11823,
+   "listeners": 1278
+  },
+  "2_after": {
+   "total_mb": 881.2,
+   "renderer_mb": 462.2,
+   "heap_used_mb": 234.9,
+   "heap_total_mb": 235.7,
+   "embedder_mb": 82.2,
+   "backing_mb": 8.0,
+   "nodes": 95966,
+   "attached": 11823,
+   "listeners": 1278
+  }
+ },
+ "timings": {
+  "lesson_open_ms": [
+   655.7,
+   439.9,
+   394.5,
+   437.7,
+   363.6,
+   439.5,
+   397,
+   370.8,
+   371.9
+  ]
+ },
+ "facts": {},
+ "page_errors": []
+}

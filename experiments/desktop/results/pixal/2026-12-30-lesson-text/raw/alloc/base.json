@@ -1,0 +1,25 @@
+{
+ "mode": "alloc",
+ "spa": "/tmp/lt/builds/abort-map",
+ "without": "",
+ "points": {
+  "idle": {
+   "total_mb": 545.1,
+   "renderer_mb": 133.3,
+   "heap_used_mb": 14.0,
+   "heap_total_mb": 15.0,
+   "embedder_mb": 4.3,
+   "backing_mb": 10.8,
+   "nodes": 2041,
+   "attached": 1230,
+   "listeners": 139
+  }
+ },
+ "timings": {
+  "lesson_open_ms": [
+   1823.8
+  ]
+ },
+ "facts": {},
+ "page_errors": []
+}

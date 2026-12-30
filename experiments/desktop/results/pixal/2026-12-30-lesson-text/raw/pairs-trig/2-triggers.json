@@ -1,0 +1,176 @@
+{
+ "mode": "panels",
+ "spa": "/tmp/lt/builds/triggers",
+ "without": "",
+ "js_flags": "",
+ "points": {
+  "opened_at_once": {
+   "total_mb": 624.4,
+   "renderer_mb": 197.1,
+   "heap_used_mb": 68.3,
+   "heap_total_mb": 69.7,
+   "embedder_mb": 18.0,
+   "backing_mb": 6.5,
+   "nodes": 18855,
+   "attached": 11823,
+   "listeners": 292
+  },
+  "open_peak": {
+   "total_mb": 647.8,
+   "renderer_mb": 222.2
+  },
+  "open_quiet": {
+   "total_mb": 576.3,
+   "renderer_mb": 157.7,
+   "heap_used_mb": 19.5,
+   "heap_total_mb": 20.2,
+   "embedder_mb": 8.0,
+   "backing_mb": 6.2,
+   "nodes": 12663,
+   "attached": 11823,
+   "listeners": 217
+  },
+  "0_Plan_open": {
+   "total_mb": 613.9,
+   "renderer_mb": 186.7,
+   "heap_used_mb": 23.5,
+   "heap_total_mb": 25.2,
+   "embedder_mb": 9.0,
+   "backing_mb": 8.3,
+   "nodes": 15449,
+   "attached": 13995,
+   "listeners": 280
+  },
+  "0_Plan_closed": {
+   "total_mb": 584.6,
+   "renderer_mb": 166.7,
+   "heap_used_mb": 22.0,
+   "heap_total_mb": 23.2,
+   "embedder_mb": 8.4,
+   "backing_mb": 8.3,
+   "nodes": 13093,
+   "attached": 11829,
+   "listeners": 230
+  },
+  "1_Jobs_open": {
+   "total_mb": 607.0,
+   "renderer_mb": 183.7,
+   "heap_used_mb": 23.6,
+   "heap_total_mb": 24.2,
+   "embedder_mb": 9.0,
+   "backing_mb": 8.3,
+   "nodes": 15259,
+   "attached": 13991,
+   "listeners": 280
+  },
+  "1_Jobs_closed": {
+   "total_mb": 585.4,
+   "renderer_mb": 167.3,
+   "heap_used_mb": 22.2,
+   "heap_total_mb": 23.2,
+   "embedder_mb": 8.5,
+   "backing_mb": 8.3,
+   "nodes": 13090,
+   "attached": 11829,
+   "listeners": 230
+  },
+  "2_Side_open": {
+   "total_mb": 604.0,
+   "renderer_mb": 182.0,
+   "heap_used_mb": 23.8,
+   "heap_total_mb": 24.7,
+   "embedder_mb": 9.6,
+   "backing_mb": 8.3,
+   "nodes": 15261,
+   "attached": 13991,
+   "listeners": 280
+  },
+  "2_Side_closed": {
+   "total_mb": 585.5,
+   "renderer_mb": 167.4,
+   "heap_used_mb": 22.4,
+   "heap_total_mb": 23.4,
+   "embedder_mb": 8.7,
+   "backing_mb": 8.3,
+   "nodes": 13090,
+   "attached": 11829,
+   "listeners": 230
+  },
+  "3_Side_open": {
+   "total_mb": 606.0,
+   "renderer_mb": 183.6,
+   "heap_used_mb": 23.9,
+   "heap_total_mb": 24.7,
+   "embedder_mb": 9.7,
+   "backing_mb": 8.3,
+   "nodes": 15261,
+   "attached": 13991,
+   "listeners": 280
+  },
+  "3_Side_closed": {
+   "total_mb": 585.2,
+   "renderer_mb": 167.0,
+   "heap_used_mb": 22.3,
+   "heap_total_mb": 23.4,
+   "embedder_mb": 8.7,
+   "backing_mb": 8.3,
+   "nodes": 13093,
+   "attached": 11829,
+   "listeners": 230
+  },
+  "4_Plan_open": {
+   "total_mb": 607.9,
+   "renderer_mb": 184.3,
+   "heap_used_mb": 24.0,
+   "heap_total_mb": 24.7,
+   "embedder_mb": 9.4,
+   "backing_mb": 8.3,
+   "nodes": 15259,
+   "attached": 13991,
+   "listeners": 280
+  },
+  "4_Plan_closed": {
+   "total_mb": 586.4,
+   "renderer_mb": 168.3,
+   "heap_used_mb": 22.4,
+   "heap_total_mb": 23.4,
+   "embedder_mb": 8.8,
+   "backing_mb": 8.3,
+   "nodes": 13093,
+   "attached": 11829,
+   "listeners": 230
+  },
+  "side_answered": {
+   "total_mb": 593.9,
+   "renderer_mb": 172.5,
+   "heap_used_mb": 25.0,
+   "heap_total_mb": 25.9,
+   "embedder_mb": 10.0,
+   "backing_mb": 8.3,
+   "nodes": 15547,
+   "attached": 14265,
+   "listeners": 281
+  },
+  "after_gc": {
+   "total_mb": 591.6,
+   "renderer_mb": 170.2,
+   "heap_used_mb": 25.0,
+   "heap_total_mb": 25.7,
+   "embedder_mb": 10.0,
+   "backing_mb": 8.3,
+   "nodes": 15547,
+   "attached": 14265,
+   "listeners": 281
+  }
+ },
+ "timings": {
+  "lesson_open_ms": [
+   707.3
+  ],
+  "open_max_frame_gap_ms": [
+   383.2
+  ]
+ },
+ "facts": {},
+ "page_errors": []
+}

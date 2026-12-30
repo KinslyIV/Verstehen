@@ -1,0 +1,94 @@
+{
+ "mode": "split",
+ "spa": "/tmp/lt/builds/prose",
+ "without": "",
+ "js_flags": "",
+ "points": {
+  "idle": {
+   "total_mb": 538.6,
+   "renderer_mb": 125.7,
+   "heap_used_mb": 13.1,
+   "heap_total_mb": 14.7,
+   "embedder_mb": 4.3,
+   "backing_mb": 5.1,
+   "nodes": 2041,
+   "attached": 1230,
+   "listeners": 139
+  },
+  "opened_at_once": {
+   "total_mb": 626.9,
+   "renderer_mb": 199.2,
+   "heap_used_mb": 66.6,
+   "heap_total_mb": 67.7,
+   "embedder_mb": 18.0,
+   "backing_mb": 6.5,
+   "nodes": 16906,
+   "attached": 10331,
+   "listeners": 292
+  },
+  "open_peak": {
+   "total_mb": 645.4,
+   "renderer_mb": 219.8
+  },
+  "open_quiet": {
+   "total_mb": 573.7,
+   "renderer_mb": 154.9,
+   "heap_used_mb": 18.4,
+   "heap_total_mb": 18.9,
+   "embedder_mb": 7.9,
+   "backing_mb": 6.2,
+   "nodes": 11171,
+   "attached": 10331,
+   "listeners": 217
+  },
+  "open_gc": {
+   "total_mb": 573.2,
+   "renderer_mb": 154.4,
+   "heap_used_mb": 18.4,
+   "heap_total_mb": 18.9,
+   "embedder_mb": 7.7,
+   "backing_mb": 6.2,
+   "nodes": 11171,
+   "attached": 10331,
+   "listeners": 217
+  },
+  "side_open": {
+   "total_mb": 602.7,
+   "renderer_mb": 178.3,
+   "heap_used_mb": 22.3,
+   "heap_total_mb": 23.7,
+   "embedder_mb": 9.3,
+   "backing_mb": 8.3,
+   "nodes": 13783,
+   "attached": 12327,
+   "listeners": 280
+  },
+  "side_gc": {
+   "total_mb": 579.7,
+   "renderer_mb": 161.7,
+   "heap_used_mb": 22.2,
+   "heap_total_mb": 22.9,
+   "embedder_mb": 9.3,
+   "backing_mb": 8.3,
+   "nodes": 13783,
+   "attached": 12327,
+   "listeners": 280
+  }
+ },
+ "timings": {
+  "lesson_open_ms": [
+   673.7
+  ],
+  "open_max_frame_gap_ms": [
+   366.7
+  ]
+ },
+ "facts": {
+  "highlighting": {
+   "wasm": "WebAssembly.compile(): Refused to compile or instantiate WebAssembly module because 'unsafe-eval' is not an allowed source of script in the following Content Security Policy directive: \"script-src 'self' 'unsafe-inline' https:\"",
+   "blocks": 3,
+   "colored": 54
+  }
+ },
+ "page_errors": []
+}
