@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 from collections.abc import AsyncGenerator, Callable
 from contextlib import aclosing, asynccontextmanager
-from typing import Any, ClassVar
+from typing import ClassVar
 
 import httpx2
 from claude_agent_sdk import ClaudeAgentOptions, Message
@@ -18,14 +18,8 @@ from pydantic_ai.models import (
     StreamedResponse,
     check_allow_model_requests,
 )
-from pydantic_ai.models._tool_choice import resolve_tool_choice, support_tool_forcing
 from pydantic_ai.native_tools import AbstractNativeTool
-from pydantic_ai.profiles import (
-    ModelProfile,
-    ToolAdditionMode,
-    ToolDeferralMode,
-    merge_profile,
-)
+from pydantic_ai.profiles import ModelProfile, merge_profile
 from pydantic_ai.profiles.anthropic import (
     ANTHROPIC_THINKING_BUDGET_MAP,
     anthropic_model_profile,
@@ -58,13 +52,12 @@ class ClaudeCodeModel(Model):
             "frequency_penalty",
             "logit_bias",
             "max_retries",
+            "parallel_tool_calls",
             "presence_penalty",
             "seed",
             "service_tier",
         }
     )
-    supported_tool_addition_modes: ClassVar[frozenset[ToolAdditionMode]] = frozenset()
-    supported_tool_deferral_modes: ClassVar[frozenset[ToolDeferralMode]] = frozenset()
 
     def __init__(
         self,
@@ -135,35 +128,13 @@ class ClaudeCodeModel(Model):
             model_settings, model_request_parameters
         )
 
-    def _tools(
-        self, settings: ModelSettings, parameters: ModelRequestParameters
-    ) -> dict[str, Any]:
+    def _tools(self, parameters: ModelRequestParameters) -> dict[str, object]:
         """The request's `tools` and `tool_choice`."""
-        tools = parameters.declared_tool_defs
-        resolved = resolve_tool_choice(settings, parameters)
-        names = None
-        if isinstance(resolved, tuple):
-            resolved, names = resolved
-        forced = resolved == "required" and support_tool_forcing(
-            self.model_name,
-            settings,
-            "Extended thinking doesn't support forcing tool use. Disable thinking or use "
-            "`tool_choice='auto'`."
-            if parameters.thinking
-            else None,
-        )
-        choice: dict[str, Any] = {"type": resolved}
-        if resolved == "required":
-            choice = {"type": "any" if forced else "auto"}
-        if names is not None:
-            if forced and len(names) == 1:
-                choice = {"type": "tool", "name": next(iter(names))}
-            else:
-                tools = {name: tool for name, tool in tools.items() if name in names}
+        tools = parameters.declared_tool_defs.values()
         if not tools:
             return {}
-        if "parallel_tool_calls" in settings and choice["type"] != "none":
-            choice["disable_parallel_tool_use"] = not settings["parallel_tool_calls"]
+        # Structured output has to call a tool, but thinking rejects a forced choice.
+        forced = not parameters.allow_text_output and not parameters.thinking
         return {
             "tools": [
                 {
@@ -171,9 +142,9 @@ class ClaudeCodeModel(Model):
                     "description": tool.description or "",
                     "input_schema": tool.parameters_json_schema,
                 }
-                for tool in tools.values()
+                for tool in tools
             ],
-            "tool_choice": choice,
+            "tool_choice": {"type": "any" if forced else "auto"},
         }
 
     def _body(
@@ -199,7 +170,7 @@ class ClaudeCodeModel(Model):
             "max_tokens": settings.get(
                 "max_tokens", max(MAX_TOKENS, budget + TOKENS_AFTER_THINKING)
             ),
-            **self._tools(settings, parameters),
+            **self._tools(parameters),
         }
         if prompt:
             body["system"] = prompt

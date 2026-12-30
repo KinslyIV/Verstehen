@@ -10,12 +10,10 @@ from pydantic_ai._thinking_part import (
     REDACTED_THINKING_PART_IDS,
     render_replayed_thinking,
 )
-from pydantic_ai._utils import guard_tool_call_id
 from pydantic_ai.exceptions import UserError
 from pydantic_ai.messages import (
     ERROR_OUTCOMES,
     BinaryContent,
-    CachePoint,
     ModelMessage,
     ModelRequest,
     ModelResponse,
@@ -60,7 +58,7 @@ def _user_blocks(part: UserPromptPart) -> list[Block]:
             text = item if isinstance(item, str) else item.content
             if text:
                 blocks.append(_text(text))
-        elif not isinstance(item, CachePoint):
+        else:
             blocks.append(_file(item))
     return blocks
 
@@ -72,7 +70,7 @@ def _tool_result(part: ToolReturnPart) -> Block:
     ]
     return {
         "type": "tool_result",
-        "tool_use_id": guard_tool_call_id(part),
+        "tool_use_id": part.tool_call_id,
         "content": content or "",
         "is_error": part.outcome in ERROR_OUTCOMES,
     }
@@ -90,7 +88,7 @@ def _assistant_turns(model: Model, response: ModelResponse) -> list[Block]:
             blocks.append(
                 {
                     "type": "tool_use",
-                    "id": guard_tool_call_id(part),
+                    "id": part.tool_call_id,
                     "name": part.tool_name,
                     "input": part.args_as_dict(),
                 }

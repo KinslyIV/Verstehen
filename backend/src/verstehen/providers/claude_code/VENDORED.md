@@ -38,11 +38,13 @@ Local patches to upstream files:
 11. `model.py` subclasses Pydantic AI's `Model`, not `AnthropicModel`, and `_transport.py` takes
     the request body and yields the stream events as plain dicts, without the Anthropic client or
     a fake HTTP exchange. A lesson no longer loads the `anthropic` SDK (about 45 MB and 1 s).
+12. `_request.py`: only replayed `tool_use` blocks are renamed. Verstehen writes no
+    `tool_reference`, `tool_addition`, or `tool_removal` blocks and never forces one named tool.
 
 `_messages.py`, `_response.py`, and `_schema.py` are app-owned: history to the wire format,
 stream events to a `ModelResponse`, and tool schemas. They cover what Verstehen sends. A file by
-URL or upload raises `NotImplementedError`, and cache markers and `anthropic_*` settings are
-ignored.
+URL or upload, or a cache marker, raises `NotImplementedError`, and `tool_choice`,
+`parallel_tool_calls`, and `anthropic_*` settings are ignored.
 
 App-owned files (not upstream): `adapter.py`, `binary.py`, and `context.py`.
 The adapter always supplies the discovered absolute CLI path and every lockdown option itself:
