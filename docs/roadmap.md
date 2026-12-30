@@ -177,8 +177,10 @@ merges.
 - **Three flows over the 30 s limit under load (2026-12-30).** Running eight flows in one
   `make verify` on Pixal at load 6 to 8, `graph-canvas`, `settings` and `shell-layout` hit the 30 s
   test timeout; the other nine passed. Run again alone, all passed (`settings` in 24 s against 15 s
-  an hour earlier, `shell-layout` in 20 s against 11 s). The top-bar change touched their
-  layout, and I did not measure them on `dev`, so a cost from the change is not ruled out.
+  an hour earlier, `shell-layout` in 20 s against 11 s). Alternating `dev` and
+  the top-bar branch at load 4 to 6 showed no difference: `settings` 21.5 and 16.4 s on `dev`
+  against 16.6 and 16.2 s, `shell-layout` 12.3 and 12.8 s against 12.7 and 13.2 s. So the load is
+  the likely cause. `graph-canvas` was not compared.
 - **Flaky pinned-session test (2026-12-30).**
   `pinning_keeps_the_original_row_and_allows_renaming_from_the_shortcut` ran out of time once in an
   `AREA=shell` run on Pixal at load 5.4 (16 s, then the **Rename** click got 137 ms). It passed
