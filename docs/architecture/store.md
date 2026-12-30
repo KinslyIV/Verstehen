@@ -111,7 +111,8 @@ Files outside SQLite: images at `<data dir>/images/<sha256>.<ext>` (`show_image`
 a `read` attachment can also be GIF or WebP; learner uploads are normalized PNG or JPEG, see
 *Learner message images* below), credentials in
 `<data dir>/credentials.json`, prompt overrides in `<data dir>/prompts/`, the log at
-`<data dir>/logs/verstehen.log` (up to 5 MiB, plus three rotated backups), and downloaded demo
+`<data dir>/logs/verstehen.log` (up to 5 MiB, plus three rotated backups; the desktop window's own
+log is `desktop.log` beside it, the same size), and downloaded demo
 browsers in `<data dir>/browsers/`.
 
 ## Syllabus coverage

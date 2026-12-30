@@ -12,11 +12,16 @@ notebooks stay local while paired records and images use normal sync.
 See [storage](architecture/store.md#learnharness-import-and-export).
 
 > One page: where the project is, the next step, and open questions. History lives in git and the
-> PRs. Last update: 2026-12-28 (syllabus coverage refresh after a done block, saved answer drafts,
+> PRs. Last update: 2026-12-29 (the desktop's server in its own process, syllabus coverage refresh after
+> a done block, saved answer drafts,
 > Codex idle stop, Marimo Visualizer).
 
 ## Where we are
 
+- The desktop runs its server in a child process: a server that dies leaves the window open with
+  **Reload**, and the window and server log to `desktop.log` and `verstehen.log`
+  ([desktop processes](architecture/frontend-shell.md#desktop-processes)). Not yet checked by hand
+  on the laptop, and not built or run on macOS.
 - Long lessons are smoother: following a reply no longer stops by itself when a message holds wide
   code or math, an older long reply keeps its height, and the memory cleanup waits for a pause in
   the learner's input ([frontend shell](architecture/frontend-shell.md)).
