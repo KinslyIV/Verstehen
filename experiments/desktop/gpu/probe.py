@@ -12,6 +12,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 import bo_trace
+import extras
 import gate
 import gpu_memory
 import inspect_page
@@ -22,6 +23,9 @@ import walk as walking
 COMPOSITOR: set[int] = set()
 INSPECT: list[bool] = []
 TRACE: list[Path] = []
+CSS: list[str] = []
+TRIALS: list[str] = []
+EXTRA: dict[str, list[str]] = {}
 SMOOTH: list[bool] = []
 PORTS: list[int] = []
 FLAGS: list[str] = []
@@ -78,7 +82,11 @@ def renderer_switches(walk) -> list[str]:
 
 def short(walk) -> None:
     walk.facts["renderer_switches"] = renderer_switches(walk)
+    for css in [*CSS, *(Path(p).read_text() for p in EXTRA.get("css", []))]:
+        extras.add_stylesheet(walk, css)
     walking.Walk.short(walk)
+    for trial in TRIALS:
+        extras.TRIALS[trial](walk)
     if SMOOTH:
         smooth.smooth(walk, PORTS[-1])
 
@@ -90,7 +98,12 @@ def idle(walk) -> None:
         pass
 
 
+def check_on_screen(walk, name: str) -> None:
+    smooth.check_picture(smooth.shoot(walk, name))
+
+
 SettledWalk.short, SettledWalk.idle = short, idle
+SettledWalk.check_on_screen = check_on_screen
 
 
 def buffers(directory: Path) -> list[dict]:
@@ -118,8 +131,21 @@ variant_type = run.Variant
 
 def variant(name: str, command: list[str], env: dict[str, str]):
     own = env["QTWEBENGINE_CHROMIUM_FLAGS"]
-    env["QTWEBENGINE_CHROMIUM_FLAGS"] = " ".join([own, *FLAGS])
+    env["QTWEBENGINE_CHROMIUM_FLAGS"] = " ".join([own, *FLAGS, *EXTRA.get("flags", [])])
+    for spa in EXTRA.get("spa", []):
+        env["VERSTEHEN_SPA_DIR"] = str(Path(spa).resolve())
     return variant_type(name, command, env)
+
+
+def extras_of(build: str, chosen: list[str]) -> dict[str, list[str]]:
+    """This build's own --set NAME:KEY=VALUE values: flags, spa or css."""
+    found: dict[str, list[str]] = {}
+    for item in chosen:
+        name, _, setting = item.partition(":")
+        key, _, value = setting.partition("=")
+        if name == build:
+            found.setdefault(key, []).append(value)
+    return found
 
 
 def closed() -> list[dict]:
@@ -248,6 +274,9 @@ def main() -> None:
     parser.add_argument("--rounds", type=int, default=1)
     parser.add_argument("--flags", default="", help="extra Chromium flags")
     parser.add_argument("--scenario", default="short", choices=["short", "idle"])
+    parser.add_argument("--css", help="a stylesheet file to try without rebuilding")
+    parser.add_argument("--then", nargs="+", default=[], choices=extras.TRIALS)
+    parser.add_argument("--set", action="append", default=[], dest="chosen")
     parser.add_argument("--inspect", action="store_true", help="dumps and layer trees")
     parser.add_argument("--smooth", action="store_true", help="flicks, zoom and tabs")
     parser.add_argument("--trace-bos", type=Path, help="bo_trace.so: list live buffers")
@@ -258,6 +287,10 @@ def main() -> None:
     if args.smooth:
         SMOOTH.append(True)
     run.connect = remember_port
+    if args.css:
+        CSS.append(Path(args.css).read_text())
+    TRIALS.extend(args.then)
+    extras.ROOT.append(args.compositor)
     root = int((args.compositor / "hyprland.pid").read_text())
     COMPOSITOR.update(gpu_memory.descendants(root))
     run.GpuSampler, run.Variant, run.Walk = Sampler, variant, SettledWalk
@@ -273,6 +306,8 @@ def main() -> None:
             raw = args.out / "raw" / f"{tag}.json"
             if raw.exists():
                 continue
+            EXTRA.clear()
+            EXTRA.update(extras_of(name, args.chosen))
             before = closed()
             if args.trace_bos:
                 TRACE.append(Path(tempfile.mkdtemp(prefix="bo-", dir=run.SCRATCH)))
@@ -287,7 +322,7 @@ def main() -> None:
                 tag,
             )
             result |= {"closed_before": before, "closed_after": closed()}
-            result |= {"flags": FLAGS, "gate": gate.state()}
+            result |= {"flags": FLAGS, "set": EXTRA, "gate": gate.state()}
             if not counts:
                 raise SystemExit(f"{tag}: saw memory pressure: {result['pressure']}")
             raw.write_text(json.dumps(result).replace(str(Path.home()), "~") + "\n")

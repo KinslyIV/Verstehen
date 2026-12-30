@@ -71,6 +71,16 @@ BLANK_PAGES = """(() => {
 })()"""
 
 
+def check_picture(shot: subprocess.Popen) -> None:
+    """A screenshot of nothing means the window was not on screen: nothing measured then counts."""
+    shot.wait(20)
+    colours = subprocess.check_output(
+        ["magick", shot.args[-1], "-format", "%k", "info:"], text=True
+    )
+    if int(colours) < 50:
+        raise RuntimeError(f"{shot.args[-1]} shows no window")
+
+
 def flick(walk, name: str, selector: str, port: int) -> None:
     box = walk.page.point(selector)
     shots = []
@@ -95,7 +105,19 @@ def flick(walk, name: str, selector: str, port: int) -> None:
     if blank:
         walk.facts["pdf_blank_steps"] = f"{sum(map(bool, blank))} of {len(blank)}"
     for shot in shots:
-        shot.wait(20)
+        check_picture(shot)
+
+
+def read_pdf(walk) -> None:
+    """Reading speed, not a flick: a blank page seen here is one a learner waits for."""
+    box = walk.page.point('[data-testid="pdf-scroller"]')
+    blank = []
+    for direction in (1, -1):
+        for _ in range(30):
+            walk.page.wheel(box["x"], box["y"], 400 * direction)
+            time.sleep(0.1)
+            blank.append(walk.page.evaluate(BLANK_PAGES))
+    walk.facts["pdf_read_blank_steps"] = f"{sum(map(bool, blank))} of {len(blank)}"
 
 
 def zoom(walk, port: int) -> None:
@@ -124,6 +146,7 @@ def smooth(walk, port: int) -> None:
     walk.open_pdf()
     walk.prove_pdf("smooth-pdf")
     flick(walk, "pdf_flick", '[data-testid="pdf-scroller"]', port)
+    read_pdf(walk)
     zoom(walk, port)
     trace = FrameTrace(port)
     for tab in ("Plan", "Notes", "Side chat", "Files", "Plan", "Files"):

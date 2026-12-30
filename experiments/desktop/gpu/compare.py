@@ -38,6 +38,7 @@ def smoothness(raw: dict) -> dict[str, str]:
         ),
         "missing: flick/pdf/zoom/tabs": "/".join(str(v) for v in missing.values()),
         "blank PDF": facts.get("pdf_blank_steps", "-"),
+        "blank PDF reading": facts.get("pdf_read_blank_steps", "-"),
     }
 
 
