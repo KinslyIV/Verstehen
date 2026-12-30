@@ -24,7 +24,8 @@
   "device_gtt": 349.3,
   "app_dmabuf": 63.8,
   "app_mapped_pss": 0.0,
-  "pss": 498.3
+  "pss": 498.3,
+  "app_peak": 401.0
  },
  "lesson": {
   "app_resident_vram": 4.8,
@@ -51,7 +52,8 @@
   "device_gtt": 504.5,
   "app_dmabuf": 63.8,
   "app_mapped_pss": 0.0,
-  "pss": 544.4
+  "pss": 544.4,
+  "app_peak": 609.4
  },
  "side_chat": {
   "app_resident_vram": 18.3,
@@ -78,7 +80,8 @@
   "device_gtt": 603.5,
   "app_dmabuf": 63.8,
   "app_mapped_pss": 0.0,
-  "pss": 546.5
+  "pss": 546.5,
+  "app_peak": 707.7
  },
  "streamed": {
   "app_resident_vram": 29.0,
@@ -105,7 +108,8 @@
   "device_gtt": 468.5,
   "app_dmabuf": 63.8,
   "app_mapped_pss": 0.0,
-  "pss": 560.1
+  "pss": 560.1,
+  "app_peak": 644.6
  },
  "pdf_open": {
   "app_resident_vram": 29.4,
@@ -132,7 +136,8 @@
   "device_gtt": 718.1,
   "app_dmabuf": 63.8,
   "app_mapped_pss": 0.0,
-  "pss": 635.5
+  "pss": 635.5,
+  "app_peak": 849.4
  },
  "pdf_closed": {
   "app_resident_vram": 19.5,
@@ -159,7 +164,8 @@
   "device_gtt": 405.7,
   "app_dmabuf": 63.8,
   "app_mapped_pss": 0.0,
-  "pss": 562.3
+  "pss": 562.3,
+  "app_peak": 772.5
  },
  "after_forced_gc": {
   "app_resident_vram": 19.5,
@@ -186,7 +192,8 @@
   "device_gtt": 493.4,
   "app_dmabuf": 63.8,
   "app_mapped_pss": 0.0,
-  "pss": 559.6
+  "pss": 559.6,
+  "app_peak": 492.7
  },
  "closed_after": {
   "compositor_vram": -0.0,
