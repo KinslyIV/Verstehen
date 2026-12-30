@@ -158,6 +158,9 @@ are known gaps until a milestone ports them or a decision records the difference
 Open problems found along the way. Each is fixed or decided before the milestone that touches it
 merges.
 
+- **Flaky fallback-cancel test (2026-12-30).**
+  `test_a_question_stays_answerable_when_the_fallback_cancel_fails[--cancel-error]` timed out once
+  in a scoped run on Pixal at load 9.5. It passed alone and in the next run. Not investigated.
 - **Headless start under load (2026-12-30).** `test_model_calls_keep_handshake_output_clean_*`
   in `test_sidecar.py` missed its 15 s handshake once, with Pixal thermally throttled and a second
   check running. An idle start takes 2.6 s, the same before and after the desktop split.

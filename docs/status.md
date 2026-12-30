@@ -18,6 +18,10 @@ See [storage](architecture/store.md#learnharness-import-and-export).
 
 ## Where we are
 
+- A long lesson opens on its newest messages with **Load previous messages** above
+  ([frontend shell](architecture/frontend-shell.md)). On the laptop, a 150-exchange lesson is fully
+  loaded in under 2 s instead of over 9 s, with about 140 MB less memory. A jump to the oldest
+  message takes about 0.24 s, and a fast swipe right after it can show blanks for up to 0.8 s.
 - The desktop runs its server in a child process: a server that dies leaves the window open with
   **Reload**, and the window and server log to `desktop.log` and `verstehen.log`
   ([desktop processes](architecture/frontend-shell.md#desktop-processes)). Not yet checked by hand
