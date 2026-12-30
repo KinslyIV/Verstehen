@@ -116,6 +116,37 @@ assert "openai" not in sys.modules
     _run_python(code, tmp_path)
 
 
+def test_enabling_mcp_servers_defers_the_mcp_client_until_a_connection(
+    tmp_path: Path,
+):
+    code = f"""
+import asyncio
+import sys
+from pathlib import Path
+
+from verstehen.plugins.core import CORE_PLUGINS
+from verstehen.plugins.service import PluginService
+from verstehen.store.plugins import PluginsStore
+
+async def scenario():
+    data = Path({str(tmp_path)!r})
+    service = PluginService(
+        PluginsStore(data), data / "plugins", "0.2.0", True,
+        lambda: None, lambda *_: None, core_plugins=CORE_PLUGINS,
+    )
+    await service.discover()
+    await service.set_enabled("mcp-servers", True)
+    await service.settled()
+    assert isinstance(await service.call("mcp-servers", "get_servers", None), dict)
+    await service.close()
+
+asyncio.run(scenario())
+loaded = [name for name in ("fastmcp", "pydantic_ai.mcp") if name in sys.modules]
+assert not loaded, f"Loaded at plugin activation: {{loaded}}"
+"""
+    _run_python(code, tmp_path)
+
+
 def test_claude_code_adapter_defers_sdk_until_a_model_is_built(tmp_path: Path):
     code = """
 import sys
