@@ -6,7 +6,8 @@ import sys
 from pathlib import Path
 
 CLASSES = {"window": ("main",), "server": ("backend",), "renderer": ("renderer",)}
-COLUMNS = ["window", "server", "renderer", "helpers", "total"]
+# GPU memory is not part of PSS, so it is its own column and not in the total.
+COLUMNS = ["window", "server", "renderer", "helpers", "total", "gpu"]
 
 
 def group(kind: str) -> str:
@@ -21,6 +22,7 @@ def memory(run: dict, sample: dict) -> dict[str, float]:
         mb = (pss + swap) / 1024
         out[group(kind)] += mb
         out["total"] += mb
+    out["gpu"] = sum(sample.get("gpu", {}).values()) / 1024
     return out
 
 
@@ -61,7 +63,9 @@ def per_process(run: dict) -> list[str]:
                 command = marker + command.split(marker, 1)[1]
         cells = [f"{v[pid]:.1f}" if pid in v else "" for v in values]
         lines.append(
-            f"| {pid} | {proc['class']} | `{command[:60]}` | " + " | ".join(cells) + " |"
+            f"| {pid} | {proc['class']} | `{command[:60]}` | "
+            + " | ".join(cells)
+            + " |"
         )
     return lines
 
@@ -70,18 +74,21 @@ def run_table(run: dict) -> str:
     lines = [
         f"# {run['build']} {run['scenario']} round {run['round']}",
         "",
-        f"Commit {run['commit']}, screen {run['screen']}. PSS + SwapPss in MB.",
+        f"Commit {run['commit']}, screen {run['screen']}. PSS + SwapPss in MB; "
+        "GPU memory (DRM fdinfo) is separate from the total.",
+        "",
+        f"Slice pressure: {run['pressure']}. Load {run['load']:.1f}.",
         "",
         "| stage | "
         + " | ".join(f"{c} settled" for c in COLUMNS)
-        + " | total peak | renderer peak | nodes | JS heap |",
-        "|---|" + "---|" * (len(COLUMNS) + 4),
+        + " | total peak | renderer peak | nodes | attached nodes | JS heap |",
+        "|---|" + "---|" * (len(COLUMNS) + 5),
     ]
     for stage in run["stages"]:
         peak, settled = stage_values(run, stage)
         cells = [f"{settled[c]:.1f}" for c in COLUMNS]
         cells += [f"{peak['total']:.1f}", f"{peak['renderer']:.1f}"]
-        cells += [str(stage["nodes"]), str(stage["js_mb"])]
+        cells += [str(stage[k]) for k in ("nodes", "attached", "js_mb")]
         lines.append(f"| {stage['name']} | " + " | ".join(cells) + " |")
     lines += ["", "## Settled, per process", "", *per_process(run), ""]
     lines += ["## Latency", ""]
@@ -119,6 +126,7 @@ def summary(runs: list[dict]) -> str:
                     rows.setdefault(f"{stage['name']} {c} settled", {})[column] = (
                         settled[c]
                     )
+                rows.setdefault(f"{stage['name']} nodes", {})[column] = stage["nodes"]
                 rows.setdefault(f"{stage['name']} total peak", {})[column] = peak[
                     "total"
                 ]

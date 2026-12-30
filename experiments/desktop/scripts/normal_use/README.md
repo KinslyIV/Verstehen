@@ -9,15 +9,16 @@ model, and writes raw JSON and per-process tables after every run.
 ```sh
 git worktree add --detach ../bench-dev e35fcf90
 cd ../bench-dev
-flock /tmp/verstehen-heavy.lock sh -c \
-    'uv sync --project backend --locked && npm ci --prefix app && npm run build --prefix app'
+python3 path/to/normal_use/gate.py uv sync --project backend --locked
+python3 path/to/normal_use/gate.py npm ci --prefix app
+python3 path/to/normal_use/gate.py npm run build --prefix app
 ```
 
 ## Run
 
 ```sh
 cd experiments/desktop/scripts/headless_hyprland
-r=$(mktemp -d /tmp/bh.XXXX)
+r=$(mktemp -d /tmp/bh.XXXX)   # sockets need a short path; keeps a few MB
 ./up.sh "$r"                # for 4K: BENCH_MODE=3840x2160@60 BENCH_SCALE=1.5 ./up.sh "$r"
 ./on.sh "$r" /path/to/bench-dev/backend/.venv/bin/python \
     experiments/desktop/scripts/normal_use/run.py \
@@ -28,7 +29,10 @@ r=$(mktemp -d /tmp/bh.XXXX)
 
 - Any number of `name=checkout` builds. Their order rotates each round.
 - `--rounds 3`, `--scenarios short long`, `--screen 1080p|4k` (checked against what the app sees).
-- Each launch takes `/tmp/verstehen-heavy.lock` on its own, so other work can run between them.
+- Each launch waits for `app-t3code.slice` to hold under 4 GiB with `some avg10` under 10, then
+  takes `/tmp/verstehen-heavy.lock` on its own. After 10 minutes of waiting the batch stops. A run
+  that saw pressure goes to `rejected/` and is repeated. Data dirs and logs are under
+  `~/bench-artifacts/tmp`, because `/tmp` is RAM.
 - A run that fails is retried; three identical failures stop the batch.
 - A run whose `raw/*.json` exists is skipped, so the same command resumes a batch.
 
@@ -38,10 +42,13 @@ r=$(mktemp -d /tmp/bh.XXXX)
   stream one reply, open a 24-page PDF, close it.
 - **long** (about five minutes): eight replies, side chats in two lessons, three lessons and the
   panel tabs, two edits of a note, a PDF opened, scrolled and closed. `checkpoint_N` returns to the
-  same view (first lesson, panel closed), so the difference between checkpoints is growth.
+  same view (a lesson that never gets a reply, panel closed), so the difference between checkpoints
+  is what the app retained. The first lesson itself gains three replies.
 
 ## Reading the numbers
 
+- **gpu** is the app's resident DRM memory from `fdinfo`, each client once. On the AMD APU it is
+  system RAM that PSS leaves out, so add it to the total for the RAM the app really uses.
 - Memory is PSS + SwapPss. **window** is the Qt process, **server** its server child
   (`-m verstehen.desktop.server` from a checkout; a packaged build shows
   `--desktop-server-child`), **renderer** the page, **helpers** everything else (zygotes, utility

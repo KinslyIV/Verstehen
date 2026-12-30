@@ -24,6 +24,13 @@ TREE = '[data-testid="file-tree"] button'
 NOTES_TREE = '[data-testid="notes-tree"] button'
 SIDE_INPUT = '[data-testid="side-thread-input"]'
 QUIET = 8
+# Nodes in the page now; Performance's `Nodes` also counts detached ones still in memory.
+ATTACHED = """(() => {
+  const walker = document.createTreeWalker(document, NodeFilter.SHOW_ALL);
+  let count = 0;
+  while (walker.nextNode()) count++;
+  return count;
+})()"""
 LONG_SECONDS = 300
 # Both builds add a canvas, then a text layer, to each page they render.
 PDF_PAINTED = f"""(() => {{
@@ -45,6 +52,7 @@ class Walk:
         self.timings: dict[str, list[float]] = {}
         self.facts: dict = {}
         self.replies = self.side_replies = 0
+        self.lesson = ""
 
     @contextmanager
     def stage(self, name: str, quiet: float = QUIET):
@@ -65,6 +73,7 @@ class Walk:
                 "end": settled[-1],
                 "settled": settled,
                 "nodes": int(metrics.get("Nodes", 0)),
+                "attached": self.page.evaluate(ATTACHED),
                 "js_mb": round(metrics.get("JSHeapUsedSize", 0) / 2**20, 1),
             }
         )
@@ -98,6 +107,9 @@ class Walk:
         (self.shots / f"{name}.png").write_bytes(base64.b64decode(data))
 
     def open_lesson(self, key: str) -> None:
+        if key == self.lesson:
+            self.to_newest()
+            return
         lesson = self.manifest["lessons"][key]
         ms = self.page.timed(
             text_shown(lesson["marker"]),
@@ -105,6 +117,7 @@ class Walk:
             f"lesson {key} visible",
         )
         self.time("lesson_open_ms", ms)
+        self.lesson = key
 
     def scroll(self) -> None:
         box = self.page.point(THREAD_SELECTOR)
@@ -159,6 +172,7 @@ class Walk:
 
         self.frames("stream", stream)
         self.page.wait_for(gone('[data-testid="working-indicator"]'), "turn ended", 60)
+        self.manifest["lessons"][self.lesson]["marker"] = end
 
     def side_question(self) -> None:
         self.side_replies += 1
@@ -258,10 +272,10 @@ class Walk:
         self.forced_gc()
 
     def checkpoint(self, number: int) -> None:
-        """The same view every time, so the difference between two is growth."""
+        """A lesson nobody replies to, panel closed: the difference between two is retention."""
         with self.stage(f"checkpoint_{number}"):
             self.close_panel()
-            self.open_lesson("a")
+            self.open_lesson("r")
 
     def read(self, seconds: float = 8) -> None:
         deadline = time.monotonic() + seconds
@@ -271,7 +285,10 @@ class Walk:
             self.page.wheel(box["x"], box["y"], 300 * direction)
             direction = -direction
             time.sleep(1)
-        # Back to the newest message, where a learner types from.
+        self.to_newest()
+
+    def to_newest(self) -> None:
+        """Back to the newest message, where a learner types from."""
         self.page.evaluate(f"{THREAD}.scrollTop = {THREAD}.scrollHeight")
 
     def long(self) -> None:
@@ -282,7 +299,10 @@ class Walk:
         self.scroll()
         self.checkpoint(0)
 
-        with self.stage("block_1_replies_side_chat", quiet=0):
+        self.open_lesson("a")
+        with self.stage(
+            "block_1_replies_side_chat",
+        ):
             self.send_reply()
             self.read()
             self.side_question()
@@ -296,7 +316,9 @@ class Walk:
             self.read()
         self.checkpoint(1)
 
-        with self.stage("block_2_second_lesson_note", quiet=0):
+        with self.stage(
+            "block_2_second_lesson_note",
+        ):
             self.open_lesson("b")
             self.read()
             self.send_reply()
@@ -308,6 +330,7 @@ class Walk:
         self.checkpoint(2)
 
         with self.stage("block_3_pdf", quiet=4):
+            self.open_lesson("a")
             self.open_pdf()
             self.prove_pdf("pdf-open")
             time.sleep(8)
@@ -316,7 +339,9 @@ class Walk:
         self.close_pdf()
         self.checkpoint(3)
 
-        with self.stage("block_4_third_lesson", quiet=0):
+        with self.stage(
+            "block_4_third_lesson",
+        ):
             self.open_lesson("c")
             self.read()
             self.send_reply()
@@ -329,7 +354,10 @@ class Walk:
             self.send_reply()
         self.checkpoint(4)
 
-        with self.stage("block_5_return", quiet=0):
+        with self.stage(
+            "block_5_return",
+        ):
+            self.open_lesson("a")
             self.send_reply()
             self.read()
             while time.monotonic() - started < LONG_SECONDS - 45:

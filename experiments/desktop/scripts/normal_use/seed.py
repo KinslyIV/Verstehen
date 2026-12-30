@@ -10,6 +10,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from bench import seed as bench
+
 from verstehen.store.database import DATABASE_FILE, open_database
 from verstehen.store.entries import AssistantEntry, EntriesStore, TextPart, UserEntry
 from verstehen.store.migrate import migrate
@@ -23,8 +24,13 @@ from verstehen.store.side_chats import (
     SideThread,
 )
 
-# Title, key and exchanges. A is the lesson of the short scenario.
-LESSONS = [("Derivatives", "a", 20), ("Integrals", "b", 12), ("Series", "c", 12)]
+# Title, key and exchanges. A is the lesson of the short scenario; R never gets a reply.
+LESSONS = [
+    ("Derivatives", "a", 20),
+    ("Integrals", "b", 12),
+    ("Series", "c", 12),
+    ("Limits", "r", 20),
+]
 REPLIES, SIDE_REPLIES = 10, 10
 
 

@@ -1,13 +1,13 @@
 """Usage (under on.sh): run.py --out DIR name=checkout... See README.md."""
 
 import argparse
-import fcntl
 import json
 import os
 import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import traceback
 from pathlib import Path
@@ -15,7 +15,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[1]))
 
-import tables  # noqa: E402
+import gate  # noqa: E402
 from bench.cdp import CDP, CDPError, http_json  # noqa: E402
 from bench.contention import Machine  # noqa: E402
 from bench.launcher import (  # noqa: E402
@@ -30,8 +30,52 @@ from bench.sampler import Sampler  # noqa: E402
 from bench.scenarios import COMPOSER, visible  # noqa: E402
 from walk import Walk  # noqa: E402
 
-LOCK = "/tmp/verstehen-heavy.lock"
+# /tmp is RAM on this laptop: data dirs, logs and Chromium's scratch files go on disk.
+SCRATCH = Path.home() / "bench-artifacts" / "tmp"
 SCREENS = {"1080p": (1920, 1080, 1.0), "4k": (3840, 2160, 1.5)}
+
+
+def gpu_kib(pid: str) -> dict[str, int]:
+    """Each DRM client's resident GPU memory, which PSS does not count (system RAM on an APU)."""
+    clients = {}
+    try:
+        descriptors = list(Path(f"/proc/{pid}/fdinfo").iterdir())
+    except OSError:
+        return clients
+    for descriptor in descriptors:
+        try:
+            lines = descriptor.read_text().splitlines()
+        except OSError:
+            continue
+        fields = dict(line.split(":", 1) for line in lines if ":" in line)
+        if client := fields.get("drm-client-id"):
+            clients[client.strip()] = sum(
+                int(value.split()[0]) * (1024 if "MiB" in value else 1)
+                for key, value in fields.items()
+                if key in ("drm-resident-vram", "drm-resident-gtt")
+            )
+    return clients
+
+
+class GpuSampler(Sampler):
+    """Adds GPU memory and the slice's pressure to each sample; a client counts once."""
+
+    def __init__(self, app: App, origin: float) -> None:
+        super().__init__(app, origin)
+        self._extra = threading.Lock()
+
+    def take(self, label: str | None = None) -> dict:
+        sample = super().take(label)
+        with self._extra:
+            seen: set[str] = set()
+            sample["gpu"] = {}
+            for pid in sample["procs"]:
+                mine = {c: kib for c, kib in gpu_kib(pid).items() if c not in seen}
+                seen |= mine.keys()
+                if mine:
+                    sample["gpu"][pid] = sum(mine.values())
+            sample["pressure"] = gate.state()
+        return sample
 
 
 def connect(port: int, app: App) -> Page:
@@ -50,7 +94,7 @@ def connect(port: int, app: App) -> Page:
 
 
 def launch(name: str, checkout: Path, scenario: str, screen: str, out: Path, tag: str):
-    workspace = Path(tempfile.mkdtemp(prefix="verstehen-normal-"))
+    workspace = Path(tempfile.mkdtemp(prefix="verstehen-normal-", dir=SCRATCH))
     python = checkout / "backend" / ".venv" / "bin" / "python"
     home = workspace / "home"
     home.mkdir()
@@ -90,7 +134,7 @@ def launch(name: str, checkout: Path, scenario: str, screen: str, out: Path, tag
     load = os.getloadavg()[0]
     started = time.monotonic()
     app.start()
-    sampler = Sampler(app, started)
+    sampler = GpuSampler(app, started)
     run: dict = {}
     try:
         page = connect(port, app)
@@ -136,11 +180,14 @@ def launch(name: str, checkout: Path, scenario: str, screen: str, out: Path, tag
     return run
 
 
-def locked(*args) -> dict:
-    """One launch under the lock the laptop's agents share for heavy work."""
-    with open(LOCK, "a") as handle:
-        fcntl.flock(handle, fcntl.LOCK_EX)
-        return launch(*args)
+def gated(*args) -> tuple[dict, bool]:
+    """One launch with room to run; it does not count if it saw memory pressure."""
+    with gate.heavy() as before:
+        run = launch(*args)
+        after = gate.state()
+    worst = max(s["pressure"]["slice_some_avg10"] for s in run["samples"])
+    run["pressure"] = {"before": before, "after": after, "worst_avg10": worst}
+    return run, gate.clear(after) and worst < gate.MAX_AVG10
 
 
 def main() -> None:
@@ -164,6 +211,8 @@ def main() -> None:
         for name, path in builds.items()
     }
     (args.out / "raw").mkdir(parents=True, exist_ok=True)
+    SCRATCH.mkdir(parents=True, exist_ok=True)
+    os.environ["TMPDIR"] = str(SCRATCH)
     become_subreaper()
     names, failures = list(builds), []
     for number in range(1, args.rounds + 1):
@@ -176,14 +225,16 @@ def main() -> None:
                     print(f"{tag}: waiting for the lock and launching", flush=True)
                     began = time.monotonic()
                     try:
-                        run = locked(
+                        run, counts = gated(
                             name, builds[name], scenario, args.screen, args.out, tag
                         )
                     except Exception as error:
                         traceback.print_exc()
                         failures.append(f"{type(error).__name__}: {error}"[:80])
                         if failures.count(failures[-1]) >= 3:
-                            raise SystemExit(f"three identical failures: {failures[-1]}")
+                            raise SystemExit(
+                                f"three identical failures: {failures[-1]}"
+                            )
                         continue
                     run |= {
                         "build": name,
@@ -193,6 +244,14 @@ def main() -> None:
                         "round": number,
                     }
                     text = json.dumps(run).replace(str(Path.home()), "~")
+                    if not counts:
+                        rejected = (
+                            args.out / "rejected" / f"{tag}-{time.time():.0f}.json"
+                        )
+                        rejected.parent.mkdir(exist_ok=True)
+                        rejected.write_text(text + "\n")
+                        print(f"{tag}: saw pressure, not counted: {run['pressure']}")
+                        continue
                     raw.write_text(text + "\n")
                     subprocess.run(
                         [sys.executable, str(HERE / "tables.py"), str(args.out)],
