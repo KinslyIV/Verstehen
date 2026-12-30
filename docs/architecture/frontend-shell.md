@@ -283,13 +283,6 @@ mode; `--server` and browser-only runs are unrelated and have no window.
 - **Shutdown.** Closing the window (after notes are saved) sends the child SIGTERM and kills it after
   10 s. The child is in its own process group, so Ctrl+C in a terminal reaches only the window. A
   child whose socket closes, because the window was killed, stops itself the same way.
-- **NVIDIA's EGL driver** (Linux, `egl.py`). On a hybrid machine the window also loads NVIDIA's
-  libraries although Mesa draws. It loads Mesa's alone only when all of this holds: a Wayland
-  session; both vendor files installed; no driver already chosen (`__EGL_VENDOR_LIBRARY_*`,
-  `__GLX_VENDOR_LIBRARY_NAME`, `__NV_PRIME_RENDER_OFFLOAD`, `GBM_BACKEND`); every connected screen
-  on a Mesa driver; and the compositor's main GPU (linux-dmabuf feedback, `compositor_gpu.py`) on a
-  Mesa driver. The variable is set only while libglvnd loads, so no child process inherits it.
-  `desktop.log` says which case applied.
 
 ## Workspace controls
 
