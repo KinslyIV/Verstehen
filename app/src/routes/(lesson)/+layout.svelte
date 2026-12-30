@@ -4,7 +4,7 @@
 	import SyncBadge from '#lib/components/sync-badge.svelte';
 	import RenameSession from '#lib/components/rename-session.svelte';
 	import SettingsDialog from '#lib/components/settings-dialog.svelte';
-	import { onDestroy, onMount, tick, type Snippet } from 'svelte';
+	import { onDestroy, onMount, tick, untrack, type Snippet } from 'svelte';
 	import { afterNavigate, beforeNavigate, goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
@@ -14,6 +14,7 @@
 		ChevronDown,
 		ClipboardCheck,
 		Cpu,
+		FlaskConical,
 		FolderOpen,
 		ListChecks,
 		MessageCircleQuestion,
@@ -37,6 +38,7 @@
 	import { Tabs } from 'bits-ui';
 	import type { SessionNotesController } from '#lib/files/notes.svelte.js';
 	import type { SessionFilesController } from '#lib/files/store.svelte.js';
+	import DemosPanel from '#lib/code/demos-panel.svelte';
 	import JobsPanel from '#lib/jobs/jobs-panel.svelte';
 	import SideChatPanel from '#lib/sidechat/side-chat-panel.svelte';
 	import { hasOpenOverlay } from '#lib/questions/keyboard.js';
@@ -71,6 +73,7 @@
 	];
 	const filesTab = { value: 'files', label: 'Files', icon: FolderOpen };
 	const notesTab = { value: 'notes', label: 'Notes', icon: NotebookPen };
+	const demosTab = { value: 'demos', label: 'Demos', icon: FlaskConical };
 	let activeTab = $state('plan');
 	/** Tool currently shown in the main pane on desktop/tablet (`null` shows the page). */
 	let mainTab = $state<string | null>(null);
@@ -139,7 +142,7 @@
 				: []
 			: isCodeSession
 				? sessionFiles
-					? [filesTab, notesTab]
+					? [filesTab, notesTab, demosTab]
 					: []
 				: sessionFiles
 					? [...baseTabs, filesTab, notesTab]
@@ -168,6 +171,24 @@
 	$effect(() => {
 		void [panelOpen, shownTab, shownMainTab, shownPhoneTab];
 		scheduleCleanup();
+	});
+	const demosVisible = $derived(
+		shownMainTab === 'demos' ||
+			shownPhoneTab === 'demos' ||
+			(panelOpen && !phone && shownTab === 'demos')
+	);
+	/** A new demo opens a closed panel on its tab; otherwise the tab gets a dot. Focus never moves. */
+	$effect(() => {
+		const demos = watched?.demos;
+		if (!demos) return;
+		if (demosVisible) demos.unseen = false;
+		if (!demos.arrived) return;
+		untrack(() => {
+			demos.arrived = false;
+			if (demosVisible) return;
+			if (!phone && !panelOpen) openTab('demos');
+			else demos.unseen = true;
+		});
 	});
 	const shownPhoneLabel = $derived(tabs.find((tab) => tab.value === shownPhoneTab)?.label);
 	const pluginViewName = $derived(
@@ -216,6 +237,7 @@
 	const companionOrder: Record<string, string[]> = {
 		files: ['notes', 'side-chat'],
 		notes: ['files', 'side-chat'],
+		demos: ['files', 'notes'],
 		'side-chat': ['files', 'notes'],
 		plan: ['files', 'notes', 'side-chat'],
 		jobs: ['files', 'notes', 'side-chat']
@@ -538,10 +560,20 @@
 					{/snippet}
 				</LazyView>
 			{/if}
+		{:else if value === 'demos'}
+			{#if watched?.demos}<DemosPanel demos={watched.demos} />{/if}
 		{:else if value === 'side-chat' && watched}
 			<SideChatPanel feed={watched.side} acceptsImages={watched.acceptsImages} />
 		{/if}
 	</div>
+{/snippet}
+{#snippet demosDot()}
+	<span
+		class="absolute top-1 right-1 size-1.5 rounded-full bg-primary"
+		role="status"
+		aria-label="New demo"
+		data-testid="demos-dot"
+	></span>
 {/snippet}
 {#snippet panelToggle()}
 	<Button
@@ -755,11 +787,15 @@
 										<Button
 											variant={shownPhoneTab === value ? 'secondary' : 'ghost'}
 											size="icon"
+											class="relative"
 											aria-label={label}
 											aria-pressed={shownPhoneTab === value}
 											onclick={() => showPhoneTab(shownPhoneTab === value ? null : value)}
 										>
 											<Icon class="size-4" />
+											{#if value === 'demos' && watched?.demos?.unseen}
+												{@render demosDot()}
+											{/if}
 										</Button>
 									{/each}
 								</div>
@@ -901,7 +937,7 @@
 											{value}
 											title={label}
 											aria-label={label}
-											class="flex h-8 min-w-7 flex-auto items-center justify-center gap-1.5 rounded-md px-1 text-[13px] font-medium whitespace-nowrap text-muted-foreground hover:bg-muted hover:text-foreground data-[state=active]:bg-accent data-[state=active]:text-foreground @lg/panel:flex-none @lg/panel:px-2.5 coarse:h-11 coarse:min-w-10"
+											class="relative flex h-8 min-w-7 flex-auto items-center justify-center gap-1.5 rounded-md px-1 text-[13px] font-medium whitespace-nowrap text-muted-foreground hover:bg-muted hover:text-foreground data-[state=active]:bg-accent data-[state=active]:text-foreground @lg/panel:flex-none @lg/panel:px-2.5 coarse:h-11 coarse:min-w-10"
 										>
 											<Icon
 												class={cn(
@@ -920,6 +956,9 @@
 											>
 												{label}
 											</span>
+											{#if value === 'demos' && watched?.demos?.unseen}
+												{@render demosDot()}
+											{/if}
 										</Tabs.Trigger>
 									{/each}
 								</Tabs.List>

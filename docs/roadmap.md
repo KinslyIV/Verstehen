@@ -161,6 +161,10 @@ merges.
 - **One closed note editor stays in memory (2026-12-30).** Milkdown keeps the last editor it
   made, about 700 DOM nodes. It does not add up: a second and third pass keep the same number.
 
+- **Flaky settings-proposal test (2026-12-30).**
+  `test_apply_writes_only_ticked_items_and_dismisses_the_rest` timed out in its 3 s wait for a lesson
+  turn in one `make check AREA='terminal jobs session store teaching shell'` run on Pixal. The next
+  identical run passed all 1960 tests and the file passed alone three times. Not investigated.
 - **Flaky pinned-session test (2026-12-30).**
   `pinning_keeps_the_original_row_and_allows_renaming_from_the_shortcut` ran out of time once in an
   `AREA=shell` run on Pixal at load 5.4 (16 s, then the **Rename** click got 137 ms). It passed

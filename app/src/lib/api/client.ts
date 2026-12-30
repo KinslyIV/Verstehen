@@ -81,6 +81,8 @@ export type PromptSegments = components['schemas']['PromptSegments'];
 export type PluginInfo = components['schemas']['PluginInfo'];
 export type PluginList = components['schemas']['PluginList'];
 export type CodeSessionDetail = components['schemas']['CodeSessionDetail'];
+export type CodeDemoItem = components['schemas']['DemoItem'];
+export type CodeDemoDetail = components['schemas']['DemoDetail'];
 export type TerminalAgent = components['schemas']['TerminalAgent'];
 export type PaneKind = TerminalAgent['kind'];
 export type ReconciledLayout = components['schemas']['ReconciledLayout'];
@@ -1248,6 +1250,29 @@ export async function restoreCodeSession(
 	signal?: AbortSignal
 ): Promise<ReconciledLayout> {
 	return requestJson(`${codeSessionPath(id)}/restore`, { method: 'POST', json: {}, signal });
+}
+export async function listCodeDemos(id: string, signal?: AbortSignal): Promise<CodeDemoItem[]> {
+	return (await requestJson<{ demos: CodeDemoItem[] }>(`${codeSessionPath(id)}/demos`, { signal }))
+		.demos;
+}
+export async function getCodeDemo(
+	id: string,
+	demoId: string,
+	signal?: AbortSignal
+): Promise<CodeDemoDetail> {
+	return requestJson(`${codeSessionPath(id)}/demos/${encodeURIComponent(demoId)}`, { signal });
+}
+/** Runs the check an unchecked demo waits for, in this window. */
+export async function checkCodeDemo(
+	id: string,
+	demoId: string,
+	signal?: AbortSignal
+): Promise<CodeDemoItem> {
+	return requestJson(`${codeSessionPath(id)}/demos/${encodeURIComponent(demoId)}/check`, {
+		method: 'POST',
+		json: {},
+		signal
+	});
 }
 export async function listTerminalAgents(signal?: AbortSignal): Promise<TerminalAgent[]> {
 	return (await requestJson<{ agents: TerminalAgent[] }>('/api/terminal/agents', { signal }))

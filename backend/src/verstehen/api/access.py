@@ -129,6 +129,27 @@ def host_allowed(hostname: str, settings: Settings) -> bool:
         return hostname in settings.allowed_hosts
 
 
+def loopback_host(hostname: str) -> bool:
+    if hostname == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(hostname).is_loopback
+    except ValueError:
+        return False
+
+
+def demo_link_allowed(request: Request, settings: Settings) -> bool:
+    """Whether a demo's browser link may be served: where Code sessions exist, to a loopback Host.
+    The link's token is the only credential; the window cookie plays no part.
+    """
+    addressed = addressed_origin(request)
+    return (
+        code_token(settings) is not None
+        and addressed is not None
+        and loopback_host(addressed[0])
+    )
+
+
 def code_request_refusal(
     request: Request, settings: Settings
 ) -> tuple[int, str] | None:

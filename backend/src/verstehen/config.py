@@ -3,6 +3,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 TOKEN_COOKIE = "verstehen_token"
+DEMO_LINK_PATH = "/demos"
 
 
 @dataclass(frozen=True)

@@ -7,6 +7,7 @@ from aiosqlite import Connection
 from pydantic import BaseModel, JsonValue
 
 from verstehen.store.database import Database
+from verstehen.store.external_conversations import ConversationKey
 
 
 class CodeSession(BaseModel):
@@ -75,16 +76,27 @@ class CodeSessionsStore:
             row = await cursor.fetchone()
         return row[0] if row is not None else None
 
+    async def project_session(
+        self, connection: Connection, kind: str, path: str
+    ) -> str | None:
+        async with connection.execute(
+            "SELECT session_id FROM code_projects WHERE kind = ? AND path = ?",
+            (kind, path),
+        ) as cursor:
+            row = await cursor.fetchone()
+        return row[0] if row is not None else None
+
     async def local_folders(
-        self, connection: Connection, agent: str, conversation_id: str
+        self, connection: Connection, key: ConversationKey | None
     ) -> list[tuple[str, str]]:
+        """Local Code sessions and folders, the one that had `key`'s conversation first."""
         async with connection.execute(
             "SELECT c.session_id, c.folder FROM code_sessions c "
             "JOIN sessions s ON s.id = c.session_id WHERE s.kind = 'code' "
             "ORDER BY EXISTS (SELECT 1 FROM code_agent_conversation_history h "
             "WHERE h.session_id = c.session_id AND h.agent = ? AND h.conversation_id = ?) DESC, "
             "s.created_at DESC, s.id",
-            (agent, conversation_id),
+            (key and key.agent, key and key.conversation_id),
         ) as cursor:
             return [(row[0], row[1]) for row in await cursor.fetchall()]
 

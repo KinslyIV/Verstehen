@@ -20,11 +20,12 @@ Backend, `backend/src/verstehen/`:
 | [`api/code.py`](../../backend/src/verstehen/api/code.py), [`api/terminal_ws.py`](../../backend/src/verstehen/api/terminal_ws.py) | Code and terminal routes; the WebSocket |
 | [`api/mcp.py`](../../backend/src/verstehen/api/mcp.py), [`api/code_agent.py`](../../backend/src/verstehen/api/code_agent.py) | the agents' routes: `/api/code/mcp` (stateless streamable-HTTP MCP, tools from [`teaching/chat/knowledge_tools.py`](../../backend/src/verstehen/teaching/chat/knowledge_tools.py)) and `POST /api/code/agent-turn` (the end-of-turn hook); both take the pane's bearer token instead of the window cookie |
 | [`store/code_sessions.py`](../../backend/src/verstehen/store/code_sessions.py) | `CodeSessionsStore`, `CodeAgentConversationsStore` |
+| [`teaching/chat/demo_tool.py`](../../backend/src/verstehen/teaching/chat/demo_tool.py), [`session/code_demos.py`](../../backend/src/verstehen/session/code_demos.py), [`store/code_demos.py`](../../backend/src/verstehen/store/code_demos.py), [`api/code_demos.py`](../../backend/src/verstehen/api/code_demos.py) | the `show_demo` tool and its contract, `CodeDemoService` (resolve the session, build, check, save), `CodeDemosStore`, and the demo routes and browser link page (see Demos from Code agents) |
 
 Frontend, `app/src/lib/code/`: `code-page.svelte` (tabs, split, one top bar), `terminal-pane.svelte`
 (the pane view), `layout.ts` (tab and pane reducer), `live-terminals.svelte.ts` (session layouts
 and the xterm cache), `live-xterm.svelte.ts` (xterm.js and its socket), `reconnect.ts`, `focus.ts`,
-`theme.ts`, `terminal-settings.svelte.ts`, `ligatures.ts`. Settings:
+`theme.ts`, `terminal-settings.svelte.ts`, `ligatures.ts`, `demos.svelte.ts` (`CodeDemosController`) with `demos-panel.svelte`. Settings:
 `lib/components/settings-terminal.svelte`. New-session screen:
 `lib/components/new-session.svelte` (`?mode=code`).
 
@@ -185,6 +186,46 @@ Code session, preferring the session that already owns the embedded conversation
 with an empty terminal layout. The project binding, conversation state and prose stay in the local
 database.
 
+### Demos from Code agents
+
+- **`show_demo`** is a tool on both Code MCP servers (`/api/code/mcp` and `/api/code/external/mcp`),
+  added by `knowledge_mcp_server(code_tools=...)` and never offered to the Chat agent. Its description is the
+  runtime contract copied from the lesson demo builder (sandbox, no storage, auto height, labelled controls)
+  plus the failed-check and edit rules. Arguments: `title` (up to 120 characters), `html` (a whole document,
+  up to 2 MiB), or `before` and `after` for one exact edit of the newest copy (`before` must occur exactly
+  once), and `cwd` for external agents. A refusal (bad edit, too large, 50 demos in the session, no project)
+  reaches the agent as its own text (`DemoRefused` becomes the MCP `ToolError`; any other exception message is
+  masked by the MCP server).
+- **Which session.** An embedded pane's token names its Code session (`calling_pane_session`, set by
+  `StatelessMcpEndpoint`); `cwd` is ignored there. An external agent's `cwd` goes through
+  `ExternalConversationService.project_session`, the project grouping of the external activation flow, which
+  may create the Code session. No activation of the conversation is needed.
+- **Storage.** `code_demos` ([store](store.md)): per `(session, title)` the last copy that passed its check
+  (`html`), a newer rejected or unchecked `draft` with its `draft_error`, and a private `link_token`. Saving
+  runs under a lock per session and title. Demos never sync and never reach extraction or transcripts, and
+  they cascade with the session.
+- **Check.** `CodeDemoService` runs the same `DemoRunner` as lesson demos (`job_runner.demo_runner_provider`):
+  the open window on the desktop, Chromium elsewhere. A pass replaces `html` and clears the draft. A failure
+  keeps `html`, stores the draft and returns the errors to the agent. When no runner can run (no window, no
+  browser) the demo is saved unchecked; the window checks it when it next lists the session's demos
+  (`POST …/demos/{id}/check`), and a failed deferred check never replaces the working copy.
+- **Routes** (cookie required, like every Code route): `GET /api/code/sessions/{id}/demos` (newest first),
+  `GET …/demos/{demo_id}` (the checked copy), `POST …/demos/{demo_id}/check`. A change publishes the
+  `code-demos-changed` notification. An external agent's demo also publishes `chats-changed`.
+- **Browser link** (`GET /demos/{token}`, outside `/api`, registered before the SPA): the token is
+  `secrets.token_urlsafe(32)` (256 bits), looked up in the store and confirmed with `hmac.compare_digest`.
+  An unknown token, a non-loopback `Host`, server mode, or a missing Code token is the same plain 404. The page
+  is a wrapper holding the checked copy (or the unchecked draft) in `<iframe sandbox="allow-scripts" srcdoc>`
+  without `allow-same-origin`, with `Referrer-Policy: no-referrer`, `Cache-Control: no-store`, `nosniff`, and its
+  own CSP. It sets no cookie and grants no other route. The response stays open (a blank line every 20 s) while
+  the token exists, so `ActivityMiddleware` counts an open request and the idle shutdown waits; deleting the
+  session ends the stream. `HideDemoLinks` in `logs.py` replaces the token in `uvicorn.access` records.
+- **Frontend.** The Demos tab (`CodeDemosController`, `DemosPanel`) shows the selected demo's checked copy in
+  `jobs/demo-frame.svelte`, the frame the lesson demo card also uses, with a chooser, a "failed check" banner
+  and a "checking" banner. An arrival (a checked demo that is new or changed after the first read) selects the
+  demo; the lesson layout opens a closed panel on **Demos** or, when the panel is open elsewhere, dots the tab
+  (cleared when Demos is in front). It never moves keyboard focus.
+
 ## Routes and access
 
 All under `/api/code`, `/api/terminal`, `/api/terminals`:
@@ -197,6 +238,8 @@ All under `/api/code`, `/api/terminal`, `/api/terminals`:
 | `GET /api/code/recent-folders`, `POST /api/code/pick-folder` | recent folders; the native dialog (`null` on cancel, 503 without a picker) |
 | `POST /api/code/mcp`, `POST /api/code/agent-turn` | agent routes: a running agent pane's bearer token (401 otherwise) instead of the cookie; other methods on the MCP route are 405 |
 | `POST /api/code/external/mcp`, `POST /api/code/external/hook` | local stdio and native hook requests using the private backend client token |
+| `GET /api/code/sessions/{id}/demos`, `GET …/demos/{demo_id}`, `POST …/demos/{demo_id}/check` | the session's demos newest first, one demo's checked copy, and the check an unchecked demo waits for (cookie) |
+| `GET /demos/{token}` | a demo's browser link: no cookie, read-only, plain 404 for anything else (see Demos from Code agents) |
 | `GET /api/terminal/agents` | `Shell` plus each installed agent |
 | `GET /api/terminals/{id}/ws` | the WebSocket: optional `cols` and `rows` query parameters resize the PTY before taking the scrollback snapshot (both must be integers from 1 to 1000); binary frames carry output and input; JSON `{type: "resize", cols, rows}` in; `{type: "replay-start", cols, rows, undelivered}` (the size of the first output, and whether never-delivered output follows), the already-delivered scrollback as binary frames with `{type: "replay-size", cols, rows}` before each part written at a new size, `{type: "replay-end"}`, then never-delivered output in the same form, `{type: "replay-settled"}` (only when there was some), and live output and `{type: "exit", code}` out |
 | `GET /api/terminal/fonts`, `GET /api/terminal/font-file?family=&style=` | installed monospace families; one font file |
@@ -322,7 +365,7 @@ lag, delivered offset, reconcile, access refusals, WebSocket round trip, fonts),
 fixture font `app/src/lib/code/fixtures/verstehen-ligature-test.ttf` was generated for this repo
 (AGPL). Frontend lifecycle tests live in `live-xterm.svelte.test.ts`. The `code-session`,
 `code-session-files`, and `code-terminal-settings` flows cover switching sessions, the Files panel,
-and terminal accessibility settings ([feature map](../feature-map.md#code-sessions)).
+and terminal accessibility settings; `code-demos` covers `show_demo` through a fake agent, the Demos tab, a failed check and its fix, and the browser link ([feature map](../feature-map.md#code-sessions)). Backend demo tests are in `backend/tests/terminal/test_code_demos.py`; the fake agent runs `demo <file>` as a `show_demo` call.
 
 ## Traps
 

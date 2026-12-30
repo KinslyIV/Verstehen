@@ -1,5 +1,5 @@
 import json
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from typing import TYPE_CHECKING, Annotated, Literal
 
 from pydantic import Field
@@ -447,7 +447,9 @@ def knowledge_mcp_server(
     read_entries: Callable[[str], Awaitable[list[Entry]]],
     read_ledger: Callable[[], Awaitable[GraphLedger]],
     derive_graph: Callable[[GraphLedger], tuple[list[GraphNode], list[GraphChain]]],
+    code_tools: Sequence[Tool[None]] = (),
 ) -> MCPServer:
+    """The Code agents' MCP server: the knowledge tools, then the tools only Code agents get."""
     from mcp.server.mcpserver import MCPServer
 
     server = MCPServer("verstehen")
@@ -458,6 +460,6 @@ def knowledge_mcp_server(
         read_ledger=read_ledger,
         derive_graph=derive_graph,
     )
-    for tool in tools:
+    for tool in (*tools, *code_tools):
         server.add_tool(tool.function, name=tool.name, description=tool.description)
     return server

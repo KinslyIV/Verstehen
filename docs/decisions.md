@@ -33,6 +33,23 @@ syntax and requires the learner to trust the hooks. Other clients use `/verstehe
   unrelated conversation text out of the graph dialog. Generic clients must use unique
   conversation ids. Their prose and identifiers remain local, with opaque references in the graph.
 
+**Demos from Code agents ([plan](plans/code-demos.md), step 1).** Choices made where the plan was
+silent, each with the alternative:
+
+- A browser link is a single streaming response: the page, then a blank line every 20 seconds
+  while the demo exists. The tab's spinner never stops. The alternative is a script that fetches a
+  hold endpoint, which would need `connect-src 'self'` inside the demo's frame.
+- The link route is `GET /demos/{token}`, outside `/api`. Everything it refuses (unknown token,
+  non-loopback `Host`, server mode, no Code token) is the same plain 404.
+- Limits: 2 MiB per demo, 120 characters per title and 50 demos per session. The 51st is refused
+  until a title is reused.
+- Any error from the check engine, including no runner at all, saves the demo as unchecked. The
+  window checks it when it lists the session's demos, not when it attaches.
+- A rejected draft is stored beside the last working copy, so `before` and `after` edit the newest text.
+- The link is only returned for an unchecked demo.
+- A demo that arrives while the learner is on another page raises no signal; the tab shows it later.
+- On a phone the Demos tab only gets the dot and never opens by itself.
+
 **Cross-device jobs.** SSH setup authorizes mapping management on the existing laptop pairing
 instead of replacing its token. A laptop connected with a pairing code can still sync and list
 mappings. The phone lists mappings under its existing Connection section. Temporary uploads use
@@ -843,6 +860,9 @@ stale grade.
   counterpart). A project folder with embedded terminals running a shell or a coding agent; Claude
   Code, Codex, and pi panes are Code agents (the appended `code/` prompt, a read-only knowledge-base MCP
   server, end-of-turn hooks, resumed conversations; [terminal](architecture/terminal.md)).
+- **Demos from Code agents ([plan](plans/code-demos.md)):** Verstehen-only. Code agents show HTML
+  demos with `show_demo` in a **Demos** tab. They stay on the device and are never synced, extracted
+  or put in transcripts ([terminal](architecture/terminal.md#demos-from-code-agents)).
 - **Code extraction has no mastery levels:** only ideas explained to or by the learner, with the
   Code extractor prompt; Code is treated like Teaching in the
   graph, and the Code session row syncs as a stub (id, title, kind) while everything else stays on

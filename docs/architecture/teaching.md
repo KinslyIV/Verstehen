@@ -140,7 +140,9 @@ retry counts still belong to the same run. `AgyTurn` owns stopping and persisten
   each launch and listed as **Code** in Settings → Prompts on the desktop app. Their four read-only
   knowledge tools (`list_graph_nodes`, `read_graph_node`, `list_sessions_and_folders`,
   `read_session`) live in `chat/knowledge_tools.py`, shared with the Chat agent and served over MCP at
-  `/api/code/mcp`.
+  `/api/code/mcp`. Code agents also get `show_demo` (`chat/demo_tool.py`, passed to `knowledge_mcp_server`
+  as `code_tools`, never in the Chat agent's tools) and a "Showing demos" section in `code/10-tools.md`;
+  see [terminal](terminal.md#demos-from-code-agents).
 - **Chat sessions** (`kind = "chat"`) skip probing, planning, extraction, and plugin `turn-settled`
   observers (plugin agent hooks that target `chat` apply) and run the
   general chat agent (`teaching/chat/agent.py`): `chat/*.md` plus `CHAT_SHARED_FRAGMENTS` (voice,

@@ -58,6 +58,7 @@ import {
 import { isLeaving } from './leaving-sessions.js';
 import { SessionFilesController } from '#lib/files/store.svelte.js';
 import { SessionNotesController } from '#lib/files/notes.svelte.js';
+import { CodeDemosController } from '#lib/code/demos.svelte.js';
 import type { AttachImagesResult } from '#lib/plugins/types.js';
 import { MAX_REFERENCES, sameReference } from '#lib/references/reference.js';
 import { runPolledRead } from '#lib/graph/serial-read.js';
@@ -217,6 +218,8 @@ export class SessionController {
 	files = $state.raw<SessionFilesController | null>(null);
 	/** The learner's open Markdown notes; desktop clients only, never read by the tutor. */
 	notes = $state.raw<SessionNotesController | null>(null);
+	/** A Code session's demos from its agents; desktop clients only. */
+	demos = $state.raw<CodeDemosController | null>(null);
 	/** The open question's unsubmitted text, mirrored by the dock for side asks. */
 	working = '';
 	/** The open question's live draft, shared with its dock and kept until the question closes. */
@@ -376,6 +379,8 @@ export class SessionController {
 			: null;
 		if (!this.files && clientMode() !== 'remote') this.files = new SessionFilesController(this.id);
 		if (!this.notes && clientMode() !== 'remote') this.notes = new SessionNotesController(this.id);
+		if (!this.demos && record.kind === 'code' && clientMode() !== 'remote')
+			this.demos = new CodeDemosController(this.id);
 		this.saved = entries;
 		if (firstLoad) this.side.leaveDeleted(ids, this.side.openSegment);
 		if (rewound) {
@@ -1302,6 +1307,7 @@ export class SessionController {
 		this.side.dispose();
 		this.files?.dispose();
 		this.notes?.dispose();
+		this.demos?.dispose();
 		this.images.clear();
 		for (const images of Object.values(this.dockImages)) images.clear();
 		this.lifetime.abort(ABORTED);

@@ -62,7 +62,7 @@ def resolve_code_project(cwd: Path) -> CodeProject:
 
 async def project_candidates(
     project: CodeProject,
-    key: ConversationKey,
+    key: ConversationKey | None,
     code_sessions_store: CodeSessionsStore,
 ) -> ProjectCandidates | None:
     async with code_sessions_store.database.read() as connection:
@@ -70,9 +70,7 @@ async def project_candidates(
             connection, project.kind, str(project.path)
         ):
             return None
-        folders = await code_sessions_store.local_folders(
-            connection, key.agent, key.conversation_id
-        )
+        folders = await code_sessions_store.local_folders(connection, key)
     match = await asyncio.to_thread(find_matching_session, project, folders)
     return ProjectCandidates(folders, match)
 
@@ -80,7 +78,7 @@ async def project_candidates(
 async def bind_code_project(
     connection: Connection,
     project: CodeProject,
-    key: ConversationKey,
+    key: ConversationKey | None,
     candidates: ProjectCandidates | None,
     sessions_store: SessionsStore,
     code_sessions_store: CodeSessionsStore,
@@ -94,9 +92,7 @@ async def bind_code_project(
     if (
         candidates is None
         or candidates.folders
-        != await code_sessions_store.local_folders(
-            connection, key.agent, key.conversation_id
-        )
+        != await code_sessions_store.local_folders(connection, key)
     ):
         return None
     session_id = candidates.matching_session

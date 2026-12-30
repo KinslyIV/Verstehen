@@ -9,3 +9,12 @@ The `verstehen` MCP server is read-only and holds what the learner has learned i
 
 Nothing you do here changes the knowledge base; what is explained in this conversation is added
 to it later by Verstehen.
+
+## Showing demos
+
+`show_demo` puts an interactive HTML demo in the learner's Demos tab, beside this terminal. Use it
+when a slider, a plot or a small simulation teaches an idea better than words, never as decoration.
+The tool's description holds the rules the document must follow. Give it a short `title`; the same
+title updates that demo. To fix a rejected or wrong demo, send one exact `before` and `after` edit
+instead of the whole document. When it says the demo was saved without a check, tell the learner it
+has not been run.

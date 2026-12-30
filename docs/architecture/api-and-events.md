@@ -67,7 +67,7 @@ LearnHarness's two-stream model is kept:
 - **Side-chat streams** (`GET …/side-chats/{thread}/stream`): `thread`, `text`, `done`, `error`,
   then `data: [DONE]`.
 - **Notifications** (`GET /api/events`): "something changed, refetch". Types: `turn-started`,
-  `turn-settled`, `chats-changed`, `compaction-changed`, `jobs-changed`, `side-chats-changed`,
+  `turn-settled`, `chats-changed`, `code-demos-changed`, `compaction-changed`, `jobs-changed`, `side-chats-changed`,
   `graph-changed` (with `revision`), `extractions-changed`, `sync-changed`, `sync-status-changed`, `plugins-changed`, and `plugin-message` (with `plugin_id`, `topic`, `data`). The browser-only window event `verstehen:folder-files-changed` (folder id) is fired by the folder files dialog, never by the server.
   The stream starts with a `: ping` comment sent once the subscription is registered, so a client
   sees it accepted before the first event (a server sends response headers with the first chunk)

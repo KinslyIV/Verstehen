@@ -17,6 +17,12 @@ See [storage](architecture/store.md#learnharness-import-and-export).
 
 ## Where we are
 
+- **[Demos from Code agents](plans/code-demos.md), step 1 (HTML demos)** is built: Claude Code,
+  Codex and pi panes, and external agents, call `show_demo` and the demo appears in the Code
+  session's **Demos** tab after a check, with a private browser link when no window can run it.
+  See [terminal](architecture/terminal.md#demos-from-code-agents). The plugin panel API and the
+  Marimo notebooks (step 2) are not started. Not yet checked with a real Claude Code, Codex or pi
+  or on the laptop's desktop window.
 - Claude Code lessons no longer load the `anthropic` SDK
   ([providers](architecture/providers.md)): `ClaudeCodeModel` is a plain Pydantic AI `Model`.
 - A lesson that was left is freed (a bare `abort()` kept its DOM), memory is collected after a side

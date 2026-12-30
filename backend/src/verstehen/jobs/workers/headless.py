@@ -121,14 +121,8 @@ def failure_summary(result: DemoRunResult | None) -> str:
     return summarize_counts(result) + (" — " + " | ".join(details) if details else "")
 
 
-def format_run_result(result: DemoRunResult) -> str:
-    if result.ok:
-        probe = (
-            f" Probe result: {json.dumps(result.probe_result, separators=(',', ':'))}."
-            if result.probed
-            else ""
-        )
-        return f"PASSED: no console errors, no uncaught errors, no failed requests.{probe} If you are satisfied, finish with your notes; otherwise keep improving and re-test."
+def failure_sections(result: DemoRunResult) -> list[str]:
+    """The failed check's summary line and each list of errors, ready to join with newlines."""
     sections = [f"FAILED: {summarize_counts(result)}."]
     for label, values in [
         ("Console errors", result.console_errors),
@@ -139,6 +133,20 @@ def format_run_result(result: DemoRunResult) -> str:
             sections.append(
                 label + ":\n" + "\n".join(f"- {value}" for value in values[:10])
             )
+    return sections
+
+
+def format_run_result(result: DemoRunResult) -> str:
+    if result.ok:
+        probe = (
+            f" Probe result: {json.dumps(result.probe_result, separators=(',', ':'))}."
+            if result.probed
+            else ""
+        )
+        return f"PASSED: no console errors, no uncaught errors, no failed requests.{probe} If you are satisfied, finish with your notes; otherwise keep improving and re-test."
     return "\n".join(
-        [*sections, "Fix the document (write_demo) and re-test (run_demo)."]
+        [
+            *failure_sections(result),
+            "Fix the document (write_demo) and re-test (run_demo).",
+        ]
     )

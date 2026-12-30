@@ -1844,6 +1844,60 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/code/sessions/{session_id}/demos': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** List Demos */
+		get: operations['list_demos_api_code_sessions__session_id__demos_get'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/code/sessions/{session_id}/demos/{demo_id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Get Demo */
+		get: operations['get_demo_api_code_sessions__session_id__demos__demo_id__get'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/code/sessions/{session_id}/demos/{demo_id}/check': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Check Demo
+		 * @description Run the check an unchecked demo waits for, in the window that asks.
+		 */
+		post: operations['check_demo_api_code_sessions__session_id__demos__demo_id__check_post'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/code/integrations': {
 		parameters: {
 			query?: never;
@@ -2942,6 +2996,45 @@ export interface components {
 			/** Source */
 			source?: ('setting' | 'path' | 'downloaded') | null;
 		};
+		/** DemoDetail */
+		DemoDetail: {
+			/** Id */
+			id: string;
+			/** Title */
+			title: string;
+			/**
+			 * State
+			 * @enum {string}
+			 */
+			state: 'checked' | 'unchecked' | 'rejected';
+			/** Error */
+			error: string | null;
+			/** Updated At */
+			updated_at: string;
+			/** Html */
+			html: string | null;
+		};
+		/** DemoItem */
+		DemoItem: {
+			/** Id */
+			id: string;
+			/** Title */
+			title: string;
+			/**
+			 * State
+			 * @enum {string}
+			 */
+			state: 'checked' | 'unchecked' | 'rejected';
+			/** Error */
+			error: string | null;
+			/** Updated At */
+			updated_at: string;
+		};
+		/** DemoList */
+		DemoList: {
+			/** Demos */
+			demos: components['schemas']['DemoItem'][];
+		};
 		/** Device */
 		Device: {
 			/** Id */
@@ -3997,6 +4090,7 @@ export interface components {
 				| 'turn-started'
 				| 'turn-settled'
 				| 'chats-changed'
+				| 'code-demos-changed'
 				| 'compaction-changed'
 				| 'jobs-changed'
 				| 'side-chats-changed'
@@ -13537,6 +13631,128 @@ export interface operations {
 			};
 			/** @description Conflict */
 			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Validation Error */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HTTPValidationError'];
+				};
+			};
+		};
+	};
+	list_demos_api_code_sessions__session_id__demos_get: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				session_id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Successful Response */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['DemoList'];
+				};
+			};
+			/** @description Not Found */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Validation Error */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HTTPValidationError'];
+				};
+			};
+		};
+	};
+	get_demo_api_code_sessions__session_id__demos__demo_id__get: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				session_id: string;
+				demo_id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Successful Response */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['DemoDetail'];
+				};
+			};
+			/** @description Not Found */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Validation Error */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HTTPValidationError'];
+				};
+			};
+		};
+	};
+	check_demo_api_code_sessions__session_id__demos__demo_id__check_post: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				session_id: string;
+				demo_id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Successful Response */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['DemoItem'];
+				};
+			};
+			/** @description Not Found */
+			404: {
 				headers: {
 					[name: string]: unknown;
 				};
