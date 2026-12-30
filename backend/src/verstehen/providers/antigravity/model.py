@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import asyncio
 import base64
 from collections.abc import AsyncIterator, Sequence
@@ -6,9 +8,8 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from types import TracebackType
-from typing import Any, Self
+from typing import TYPE_CHECKING, Any, Self
 
-import mcp_types as types
 from pydantic_ai import RunContext
 from pydantic_ai.exceptions import UserError
 from pydantic_ai.messages import (
@@ -47,10 +48,14 @@ REQUEST_SECONDS = 600.0
 BATCH_WAIT_SECONDS = 5.0
 SYSTEM = "antigravity"
 END = None
+if TYPE_CHECKING:
+    import mcp_types as types
+
+    McpContent = types.TextContent | types.ImageContent
+
 STOP_REASONS = {"end_turn": "stop", "max_tokens": "length"}
 Chunk = tuple[str, str] | None
 ToolEvent = tuple[str, str] | tuple[str, tuple[str, str, dict[str, Any]]] | None
-McpContent = types.TextContent | types.ImageContent
 
 
 def standing_prompts(messages: Sequence[ModelMessage]) -> list[SystemPromptPart]:
@@ -92,6 +97,8 @@ def request_usage(usage: AgyUsage) -> RequestUsage:
 
 
 def append_mcp_items(content: list[McpContent], items: Sequence[object]) -> None:
+    import mcp_types as types
+
     for item in items:
         if isinstance(item, str):
             if item:
@@ -106,6 +113,8 @@ def append_mcp_items(content: list[McpContent], items: Sequence[object]) -> None
 
 
 def tool_return_content(part: ToolReturnPart) -> list[McpContent]:
+    import mcp_types as types
+
     content: list[McpContent] = []
     if part.files:
         append_mcp_items(content, part.content_items(mode="str", wrap_if_error=False))
@@ -191,6 +200,8 @@ class AgyToolRun(AgyListener):
         self.finished = False
 
     def mcp_tools(self) -> list[types.Tool]:
+        import mcp_types as types
+
         return [
             types.Tool(
                 name=tool.name,
@@ -222,6 +233,8 @@ class AgyToolRun(AgyListener):
     async def mcp_call(
         self, name: str, arguments: dict[str, Any]
     ) -> types.CallToolResult:
+        import mcp_types as types
+
         if self.closing or name not in self.tool_names:
             return types.CallToolResult(
                 content=[types.TextContent(type="text", text="Unknown tool.")],
@@ -268,6 +281,8 @@ class AgyToolRun(AgyListener):
     def answer_held(self, messages: Sequence[ModelMessage]) -> bool:
         if not self.held or not messages or not isinstance(messages[-1], ModelRequest):
             return False
+        import mcp_types as types
+
         answers: dict[str, tuple[list[McpContent], bool]] = {}
         last_tool_id: str | None = None
         for part in messages[-1].parts:
@@ -302,15 +317,20 @@ class AgyToolRun(AgyListener):
 
     async def close(self) -> None:
         self.closing = True
-        for future in list(self.held.values()):
-            if not future.done():
-                future.set_result(
-                    types.CallToolResult(
-                        content=[types.TextContent(type="text", text="Run closed.")],
-                        is_error=True,
+        if self.held:
+            import mcp_types as types
+
+            for future in list(self.held.values()):
+                if not future.done():
+                    future.set_result(
+                        types.CallToolResult(
+                            content=[
+                                types.TextContent(type="text", text="Run closed.")
+                            ],
+                            is_error=True,
+                        )
                     )
-                )
-        self.held.clear()
+            self.held.clear()
         if self.prompt_task is not None and not self.prompt_task.done():
             if self.agy is not None:
                 self.agy.kill()

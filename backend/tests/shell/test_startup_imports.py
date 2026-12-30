@@ -16,6 +16,10 @@ HEAVY_MODULES = (
     "acp",
     "anthropic",
     "claude_agent_sdk",
+    "cryptography",
+    "fastmcp",
+    "mcp",
+    "mcp_types",
     "openai",
     "asyncssh",
     "playwright",
@@ -81,6 +85,33 @@ else:
     raise AssertionError("Malformed PDF was accepted")
 
 assert "pymupdf" not in sys.modules
+"""
+    _run_python(code, tmp_path)
+
+
+def test_chatgpt_account_listing_defers_openai_import(tmp_path: Path):
+    code = """
+import sys
+from verstehen.providers.credentials import StoredAccount
+
+account = StoredAccount(
+    id="acc-1",
+    subject="sub-1",
+    client_id="client-1",
+    access_token="tok",
+    refresh_token="ref",
+    scope="openid chatgpt.tokens.use.direct",
+)
+assert account.plan_usage_reason() is None
+assert StoredAccount(
+    id="acc-2",
+    subject="sub-2",
+    client_id="client-1",
+    access_token="tok",
+    refresh_token="ref",
+    scope="openid",
+).plan_usage_reason() is not None
+assert "openai" not in sys.modules
 """
     _run_python(code, tmp_path)
 

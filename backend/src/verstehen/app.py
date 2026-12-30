@@ -37,7 +37,7 @@ from verstehen.api.health import router
 from verstehen.api.images import router as images_router
 from verstehen.api.jobs import router as jobs_router
 from verstehen.api.lh_transfer import router as lh_transfer_router
-from verstehen.api.mcp import StatelessMcpEndpoint
+from verstehen.api.mcp import LazyMcpApp, StatelessMcpEndpoint
 from verstehen.api.plugins import router as plugins_router
 from verstehen.api.prompts import router as prompts_router
 from verstehen.api.proposals import router as proposals_router
@@ -735,24 +735,23 @@ def create_app(
             delivery_service.start_watching(job_runner.reconcile)
             settled_watcher = asyncio.create_task(watch_settled_turns())
             shutdown.push_async_callback(cancel_task, settled_watcher)
-            state.code_mcp = code_mcp = knowledge_mcp_app(
-                path=CODE_MCP_PATH,
-                read_sessions=sessions_store.list,
-                read_session_by_id=sessions_store.get,
-                read_entries=entries_store.list,
-                read_ledger=graph_store.read,
-                derive_graph=nodes_and_chains,
+            state.code_mcp = code_mcp = LazyMcpApp(
+                partial(
+                    knowledge_mcp_app,
+                    path=CODE_MCP_PATH,
+                    read_sessions=sessions_store.list,
+                    read_session_by_id=sessions_store.get,
+                    read_entries=entries_store.list,
+                    read_ledger=graph_store.read,
+                    derive_graph=nodes_and_chains,
+                )
             )
-            state.antigravity_mcp = antigravity_mcp = antigravity_mcp_app()
+            state.antigravity_mcp = antigravity_mcp = LazyMcpApp(antigravity_mcp_app)
             memory_trimmer = asyncio.create_task(trim_memory(database))
             shutdown.push_async_callback(cancel_task, memory_trimmer)
+            shutdown.push_async_callback(code_mcp.close)
+            shutdown.push_async_callback(antigravity_mcp.close)
             await plugin_service.discover()
-            await shutdown.enter_async_context(
-                code_mcp.router.lifespan_context(code_mcp)
-            )
-            await shutdown.enter_async_context(
-                antigravity_mcp.router.lifespan_context(antigravity_mcp)
-            )
             yield
 
     app = FastAPI(lifespan=lifespan)

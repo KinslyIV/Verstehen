@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import asyncio
 import base64
 import contextlib
@@ -6,7 +8,6 @@ from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
-import mcp_types as types
 from pydantic_ai import Agent, RunContext
 from pydantic_ai.capabilities import AbstractCapability, WrapToolExecuteHandler
 from pydantic_ai.exceptions import ToolFailed
@@ -76,6 +77,8 @@ from verstehen.teaching.questions.tools import (
 from verstehen.teaching.questions.validation import QUESTION_SCHEMAS
 
 if TYPE_CHECKING:
+    import mcp_types as types
+
     from verstehen.session.turns import ReplyProgress, TurnService, TurnState
 
 CANCEL_GRACE_SECONDS = 3.0
@@ -134,6 +137,8 @@ def conversation_key(model_id: str, surface: AgentSurface) -> ConversationKey:
 def mcp_result(
     entry: ToolResultEntry, part: ToolReturnPart | None
 ) -> types.CallToolResult:
+    import mcp_types as types
+
     content: list[types.TextContent | types.ImageContent] = [
         types.TextContent(text=entry.text)
     ]
@@ -588,6 +593,8 @@ class AgyTurn(AgyListener):
         self.answer(call, mcp_result(entry, None))
 
     def mcp_tools(self) -> list[types.Tool]:
+        import mcp_types as types
+
         return [
             types.Tool(
                 name=tool.name,
@@ -610,6 +617,8 @@ class AgyTurn(AgyListener):
     async def mcp_call(
         self, name: str, arguments: dict[str, Any]
     ) -> types.CallToolResult:
+        import mcp_types as types
+
         call = self.match(name, arguments)
         if call is None:
             return types.CallToolResult(

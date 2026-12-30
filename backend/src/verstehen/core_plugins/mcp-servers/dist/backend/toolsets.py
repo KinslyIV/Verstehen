@@ -9,7 +9,6 @@ from hashlib import sha256
 from os.path import expanduser
 from typing import Any, Self
 
-from fastmcp.client.transports import StdioTransport
 from pydantic_ai import RunContext
 from pydantic_ai.exceptions import ModelRetry, ToolFailed
 from pydantic_ai.mcp import MCPToolset
@@ -37,6 +36,8 @@ def make_toolset(command: Command) -> MCPToolset[None]:
         raise ValueError(
             "Executable not found. Check the command or enter its full path."
         )
+    from fastmcp.client.transports import StdioTransport
+
     transport = StdioTransport(
         command=path, args=command.args, env=command.env, keep_alive=False
     )

@@ -482,6 +482,7 @@ def expose_page_gc() -> None:
 
 
 M_TRIM_THRESHOLD = -1
+M_MMAP_THRESHOLD = -3
 M_ARENA_MAX = -8
 
 
@@ -511,6 +512,9 @@ def configure_heap_limits() -> None:
     if not _has_glibc_tunable("glibc.malloc.trim_threshold"):
         trim_threshold = os.environ.setdefault("MALLOC_TRIM_THRESHOLD_", "131072")
         _apply_glibc_mallopt(M_TRIM_THRESHOLD, trim_threshold)
+    if not _has_glibc_tunable("glibc.malloc.mmap_threshold"):
+        mmap_threshold = os.environ.setdefault("MALLOC_MMAP_THRESHOLD_", "16384")
+        _apply_glibc_mallopt(M_MMAP_THRESHOLD, mmap_threshold)
 
 
 def log_window_to_file() -> None:

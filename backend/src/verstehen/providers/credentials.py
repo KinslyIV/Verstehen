@@ -16,6 +16,9 @@ if TYPE_CHECKING:
     from pydantic_ai.providers.openai_chatgpt import OpenAIChatGPTCredentials
 
 
+PLAN_USAGE_SCOPE = "chatgpt.tokens.use.direct"
+
+
 class StoredAccount(BaseModel):
     id: str
     subject: str
@@ -39,7 +42,7 @@ class StoredAccount(BaseModel):
         )
 
     def plan_usage_reason(self) -> str | None:
-        if not self.credentials().plan_usage_granted:
+        if PLAN_USAGE_SCOPE not in self.scope.split():
             return "Approve ChatGPT plan usage by signing in again."
         return None
 

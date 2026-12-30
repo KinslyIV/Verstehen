@@ -2,7 +2,6 @@ import json
 from collections.abc import Awaitable, Callable
 from typing import Annotated, Literal
 
-from mcp.server.mcpserver import MCPServer
 from pydantic import Field
 from pydantic_ai import Tool
 from pydantic_ai.exceptions import ToolFailed
@@ -449,6 +448,8 @@ def knowledge_mcp_app(
     derive_graph: Callable[[GraphLedger], tuple[list[GraphNode], list[GraphChain]]],
 ) -> Starlette:
     """The same tools as a stateless streamable-HTTP MCP app serving `path`."""
+    from mcp.server.mcpserver import MCPServer
+
     server = MCPServer("verstehen")
     tools = knowledge_tools(
         read_sessions=read_sessions,

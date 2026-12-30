@@ -390,6 +390,7 @@ def test_heap_defaults_are_linux_only_and_preserve_overrides(monkeypatch, platfo
 
     from verstehen.desktop.shell import (
         M_ARENA_MAX,
+        M_MMAP_THRESHOLD,
         M_TRIM_THRESHOLD,
         configure_heap_limits,
     )
@@ -407,14 +408,25 @@ def test_heap_defaults_are_linux_only_and_preserve_overrides(monkeypatch, platfo
 
     monkeypatch.setattr(sys, "platform", platform)
     monkeypatch.setattr(ctypes, "CDLL", lambda name: FakeLibc())
-    for key in ("MALLOC_ARENA_MAX", "MALLOC_TRIM_THRESHOLD_", "GLIBC_TUNABLES"):
+    for key in (
+        "MALLOC_ARENA_MAX",
+        "MALLOC_TRIM_THRESHOLD_",
+        "MALLOC_MMAP_THRESHOLD_",
+        "GLIBC_TUNABLES",
+    ):
         monkeypatch.delenv(key, raising=False)
     configure_heap_limits()
-    expected = {"MALLOC_ARENA_MAX": "4", "MALLOC_TRIM_THRESHOLD_": "131072"}
+    expected = {
+        "MALLOC_ARENA_MAX": "4",
+        "MALLOC_TRIM_THRESHOLD_": "131072",
+        "MALLOC_MMAP_THRESHOLD_": "16384",
+    }
     for key, value in expected.items():
         assert os.environ.get(key) == (value if platform == "linux" else None)
     assert calls == (
-        [(M_ARENA_MAX, 4), (M_TRIM_THRESHOLD, 131072)] if platform == "linux" else []
+        [(M_ARENA_MAX, 4), (M_TRIM_THRESHOLD, 131072), (M_MMAP_THRESHOLD, 16384)]
+        if platform == "linux"
+        else []
     )
     calls.clear()
     for key in expected:
@@ -429,7 +441,8 @@ def test_heap_defaults_are_linux_only_and_preserve_overrides(monkeypatch, platfo
         configure_heap_limits()
         assert os.environ.get("MALLOC_ARENA_MAX") is None
         assert os.environ.get("MALLOC_TRIM_THRESHOLD_") == "131072"
-        assert calls == [(M_TRIM_THRESHOLD, 131072)]
+        assert os.environ.get("MALLOC_MMAP_THRESHOLD_") == "16384"
+        assert calls == [(M_TRIM_THRESHOLD, 131072), (M_MMAP_THRESHOLD, 16384)]
 
 
 @pytest.mark.slow

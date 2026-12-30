@@ -1,12 +1,67 @@
-from contextlib import nullcontext
+import asyncio
+from collections.abc import Callable
+from contextlib import nullcontext, suppress
 from typing import Literal
 
+from starlette.applications import Starlette
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.types import Receive, Scope, Send
 
 from verstehen.api.access import extract_bearer_token
 from verstehen.session.antigravity_mcp import McpTools, current_tools
+
+
+class LazyMcpApp:
+    """Build and enter a stateless MCP ASGI app on its first request, closing it on shutdown."""
+
+    def __init__(self, factory: Callable[[], Starlette]) -> None:
+        self._factory = factory
+        self._lock = asyncio.Lock()
+        self._stop: asyncio.Event | None = None
+        self._lifespan_task: asyncio.Task[None] | None = None
+        self._app: Starlette | None = None
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        app = self._app
+        if app is None:
+            async with self._lock:
+                if self._app is None:
+                    built = self._factory()
+                    ready = asyncio.Event()
+                    stop = asyncio.Event()
+                    error: list[BaseException] = []
+
+                    async def run_lifespan() -> None:
+                        try:
+                            async with built.router.lifespan_context(built):
+                                ready.set()
+                                await stop.wait()
+                        except BaseException as exc:
+                            error.append(exc)
+                            ready.set()
+
+                    task = asyncio.create_task(run_lifespan())
+                    await ready.wait()
+                    if error:
+                        await task
+                        raise error[0]
+                    self._stop = stop
+                    self._lifespan_task = task
+                    self._app = built
+                app = self._app
+        await app(scope, receive, send)
+
+    async def close(self) -> None:
+        async with self._lock:
+            stop, self._stop = self._stop, None
+            task, self._lifespan_task = self._lifespan_task, None
+            self._app = None
+        if stop is not None:
+            stop.set()
+        if task is not None:
+            with suppress(asyncio.CancelledError):
+                await task
 
 
 class StatelessMcpEndpoint:
