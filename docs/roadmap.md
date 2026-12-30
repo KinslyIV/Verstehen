@@ -161,6 +161,9 @@ merges.
 - **Flaky fallback-cancel test (2026-12-30).**
   `test_a_question_stays_answerable_when_the_fallback_cancel_fails[--cancel-error]` timed out once
   in a scoped run on Pixal at load 9.5. It passed alone and in the next run. Not investigated.
+- **Headless start under load (2026-12-30).** `test_model_calls_keep_handshake_output_clean_*`
+  in `test_sidecar.py` missed its 15 s handshake once, with Pixal thermally throttled and a second
+  check running. An idle start takes 2.6 s, the same before and after the desktop split.
 
 - **0.4.0 release checks (2026-12-24).** A rotated Drawing Pad link could reload an older send
   target before the tablet saved a new choice. Reconnect keeps the active target. On macOS,

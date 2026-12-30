@@ -48,8 +48,10 @@ from verstehen.desktop.folder_picker import (
     DesktopNotePicker,
 )
 from verstehen.desktop.links import navigation_for
-from verstehen.desktop.pages import failure_page, stopped_page
-from verstehen.desktop.server import DesktopServer, ServerStartupError
+from verstehen.desktop.native_host import NativeHost
+from verstehen.desktop.pages import failure_page, server_stopped_page, stopped_page
+from verstehen.desktop.server_process import ServerProcess, ServerStartupError
+from verstehen.logs import configure_logging
 
 WINDOW_SIZE = (1280, 800)
 # One wheel notch scrolls 120 px, as in Chromium; Qt's default of 3 lines gives 60 px.
@@ -89,9 +91,12 @@ class ShellPage(QWebEnginePage):
 
     It may write to the clipboard (Copy buttons) but not read it (no JavaScript paste)."""
 
+    restart_requested = Signal()
+
     def __init__(self, profile: QWebEngineProfile, parent: QObject) -> None:
         super().__init__(profile, parent)
         self.origin: str | None = None
+        self.server_stopped = False
         self._showing_html = False
         self.settings().setAttribute(
             QWebEngineSettings.WebAttribute.JavascriptCanAccessClipboard, True
@@ -115,6 +120,9 @@ class ShellPage(QWebEnginePage):
             return True
         match navigation_for(url.toString(), self.origin, is_main_frame=isMainFrame):
             case "load":
+                if self.server_stopped and isMainFrame:
+                    self.restart_requested.emit()
+                    return False
                 return True
             case "open-externally":
                 open_externally(url)
@@ -146,11 +154,17 @@ class ShellView(QWebEngineView):
         self._silence.setSingleShot(True)
         self._silence.setTimerType(Qt.TimerType.PreciseTimer)
         self._silence.timeout.connect(self._give_up_on_notes)
-        self.starting_overlay: QLabel | None = QLabel("Starting Verstehen…", self)
-        self.starting_overlay.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.starting_overlay.setStyleSheet(
-            "background: #09090b; color: #a1a1aa; font-size: 14px;"
-        )
+        self.starting_overlay: QLabel | None = None
+        self.show_starting_overlay()
+
+    def show_starting_overlay(self) -> None:
+        overlay = QLabel("Starting Verstehen…", self)
+        overlay.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        overlay.setStyleSheet("background: #09090b; color: #a1a1aa; font-size: 14px;")
+        overlay.setGeometry(self.rect())
+        if self.isVisible():
+            overlay.show()
+        self.starting_overlay = overlay
 
     def resizeEvent(self, event: QResizeEvent) -> None:
         super().resizeEvent(event)
@@ -223,7 +237,7 @@ class DevToolsView(QWebEngineView):
 
 
 class DesktopShell(QObject):
-    """The Qt window: it shows the starting screen, starts the server, then loads the app."""
+    """The Qt window: it shows the starting screen, starts the server process, then loads the app."""
 
     server_started = Signal()
     server_failed = Signal(str)
@@ -231,11 +245,11 @@ class DesktopShell(QObject):
 
     def __init__(self, app: QApplication) -> None:
         super().__init__()
-        self._app = app
         app.setWheelScrollLines(WHEEL_SCROLL_LINES)
         self._data_dir = resolve_data_dir(create=False)
-        self._serving = False
         self._closing = False
+        # Set from the moment the server dies until the restarted one has loaded this address.
+        self._return_url: str | None = None
         self.demo_runner = DesktopDemoRunner()
         self.profile = QWebEngineProfile("verstehen", self)
         self.profile.setPersistentStoragePath(str(self._data_dir / "webengine"))
@@ -245,17 +259,14 @@ class DesktopShell(QObject):
         self.folder_picker = DesktopFolderPicker(self.view)
         self.file_picker = DesktopFilePicker(self.view)
         self.note_picker = DesktopNotePicker(self.view)
-        self.server = DesktopServer(
-            on_exit=self.server_exited.emit,
-            demo_runner=self.demo_runner,
-            folder_picker=self.folder_picker,
-            file_picker=self.file_picker,
-            note_picker=self.note_picker,
+        native_host = NativeHost(
+            self.demo_runner, self.folder_picker, self.file_picker, self.note_picker
         )
+        self.server = ServerProcess(native_host, on_exit=self.server_exited.emit)
         self.page = ShellPage(self.profile, self)
         self.page.setBackgroundColor(QColor("#09090b"))
-        self.page.loadFinished.connect(self.view.hide_starting_overlay)
         self.page.renderProcessTerminated.connect(self._renderer_ended)
+        self.page.restart_requested.connect(self._restart_server)
         self.view.setPage(self.page)
         self.view.setWindowTitle("Verstehen")
         self.view.setWindowIcon(window_icon())
@@ -274,7 +285,7 @@ class DesktopShell(QObject):
             self.view.starting_overlay.raise_()
 
     def start_server(self) -> None:
-        """Start the server and wait for health off the Qt thread; the result returns by signal."""
+        """Start the server and wait for it off the Qt thread; the result returns by signal."""
         threading.Thread(target=self._start_and_wait, daemon=True).start()
 
     def _start_and_wait(self) -> None:
@@ -284,16 +295,21 @@ class DesktopShell(QObject):
             self.server.start()
             self.server.wait_until_healthy()
         except ServerStartupError as error:
-            self.server.stop()
+            self.server.stop_child()
             if not self._closing:
                 self.server_failed.emit(str(error))
         else:
             if not self._closing:
                 self.server_started.emit()
 
+    def _origin(self) -> str:
+        return f"http://127.0.0.1:{self.server.port}"
+
     @Slot()
     def _load_app(self) -> None:
-        origin = f"http://127.0.0.1:{self.server.port}"
+        if not self.server.running:
+            return
+        origin = self._origin()
         cookie = QNetworkCookie(TOKEN_COOKIE.encode(), self.server.token.encode())
         cookie.setDomain("127.0.0.1")
         cookie.setPath("/")
@@ -301,13 +317,20 @@ class DesktopShell(QObject):
         cookie.setSameSitePolicy(QNetworkCookie.SameSite.Strict)
         self.profile.cookieStore().setCookie(cookie, QUrl(origin))
         self.page.origin = origin
-        self._serving = True
-        self.page.load(QUrl(f"{origin}/"))
+        url, self._return_url = self._return_url, None
+        # Only this load ends the starting screen; a refused Reload link also finishes a load.
+        self.page.loadFinished.connect(
+            self.view.hide_starting_overlay, Qt.ConnectionType.SingleShotConnection
+        )
+        self.page.load(QUrl(url or f"{origin}/"))
 
     @Slot(str)
     def _show_failure(self, reason: str) -> None:
-        self.view.hide_starting_overlay()
         log_path = self._data_dir / "logs" / "verstehen.log"
+        if self._return_url:
+            self._show_server_stopped(f"It didn't restart: {reason}. See {log_path}")
+            return
+        self.view.hide_starting_overlay()
         self.page.show_html(failure_page(reason, log_path))
 
     @Slot()
@@ -330,8 +353,30 @@ class DesktopShell(QObject):
 
     @Slot()
     def _server_exited(self) -> None:
-        if self._serving and not self._closing:
-            self._app.quit()
+        """Keep the window open and offer a restart that returns to the same address."""
+        if self._closing or self.server.running:
+            return
+        self.page.origin = self._origin()
+        url = self.page.url().toString()
+        if url.startswith(f"{self.page.origin}/"):
+            self._return_url = url
+        self._return_url = self._return_url or f"{self.page.origin}/"
+        self._show_server_stopped("Changes that had not been saved yet may be lost.")
+
+    def _show_server_stopped(self, detail: str) -> None:
+        assert self._return_url is not None
+        self.view.hide_starting_overlay()
+        self.page.server_stopped = True
+        self.page.show_html(server_stopped_page(detail, self._return_url))
+
+    @Slot()
+    def _restart_server(self) -> None:
+        if self._closing or not self.page.server_stopped:
+            return
+        logger.info("Restarting the server")
+        self.page.server_stopped = False
+        self.view.show_starting_overlay()
+        self.start_server()
 
     @Slot(QWebEngineDownloadRequest)
     def _save_download(self, download: QWebEngineDownloadRequest) -> None:
@@ -468,9 +513,18 @@ def configure_heap_limits() -> None:
         _apply_glibc_mallopt(M_TRIM_THRESHOLD, trim_threshold)
 
 
+def log_window_to_file() -> None:
+    """The window's own log: the server process writes and rotates logs/verstehen.log."""
+    try:
+        configure_logging(resolve_data_dir(create=False), "desktop.log")
+    except OSError as error:
+        logger.warning("Cannot write the window's log: %s", error)
+
+
 def run_desktop() -> int:
     """Open the desktop window and run until it closes."""
     os.environ["PYDANTIC_AI_NO_BANNER"] = "1"
+    log_window_to_file()
     configure_heap_limits()
     expose_page_gc()
     register_demo_scheme()

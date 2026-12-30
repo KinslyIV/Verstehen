@@ -155,8 +155,9 @@ All under `/api/code`, `/api/terminal`, `/api/terminals`:
   does a match that is the regular file). `VERSTEHEN_FAKE_FOLDER_PICKER` gives browser-only
   runs a fixed picker.
 - **The Qt folder picker** (`DesktopFolderPicker`) lives on the Qt main thread and opens
-  `QFileDialog.getExistingDirectory` (the portal on Wayland). The server thread awaits it through a
-  queued signal and an asyncio future; calls are serialized, and `abort_all` cancels waiters when the
+  `QFileDialog.getExistingDirectory` (the portal on Wayland). The server process asks for it over
+  the [desktop processes'](frontend-shell.md#desktop-processes) socket; in the window a queued
+  signal and an asyncio future carry the call; calls are serialized, and `abort_all` cancels waiters when the
   window closes. It is the same bridge as `DesktopDemoRunner` ([jobs](jobs.md)).
 
 ## Frontend

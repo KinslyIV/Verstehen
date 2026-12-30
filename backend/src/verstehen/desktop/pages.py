@@ -24,3 +24,12 @@ def stopped_page(url: str) -> str:
         "<p>Changes that had not been saved yet may be lost.</p>"
         f"<a href='{html.escape(url)}'>Reload</a></div>"
     )
+
+
+def server_stopped_page(detail: str, url: str) -> str:
+    """The server process is gone; the window restarts it when the link is followed."""
+    return (
+        f"<style>{PAGE_STYLE}</style><div role='alert'><h1>The server stopped</h1>"
+        f"<p>{html.escape(detail)}</p>"
+        f"<a href='{html.escape(url)}'>Reload</a></div>"
+    )

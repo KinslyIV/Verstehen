@@ -28,7 +28,7 @@ LearnHarness spec: behavior from LH, look from T3 Code ([overview](../learnharne
 | `src/lib/components/ui/` | shadcn-svelte components, generated with its CLI (excluded from the comment check) |
 | `src/lib/components/reasoning.svelte` | the thinking row |
 | `src/lib/api/client.ts` (`openExternal`, `onLinkRefused`) | opening an external link with `window.open`, and the `verstehen:link-refused` window event the desktop shell raises when it declines one |
-| `backend/src/verstehen/desktop/` | the Qt shell that hosts this page on the desktop: window, starting and failure pages, link rules, downloads, DevTools ([architecture](../architecture.md)) |
+| `backend/src/verstehen/desktop/` | the Qt shell that hosts this page on the desktop: window, starting and failure pages, link rules, downloads, DevTools, and the server process behind it ([Desktop processes](#desktop-processes)) |
 | `capacitor.config.ts`, `android/` | the Capacitor Android project around the static build (`webDir: build`, `androidScheme: 'http'`, app id `local.verstehen.app`): manifest, backup rules, and `CleartextGuard` / `GuardedWebViewClient` in `android/app/src/main/java/local/verstehen/app/`; generated parts (copied web assets, builds) are git-ignored |
 
 `obsidian-markdown.ts` configures Crepe so saved notes stay readable in Obsidian (no escapes in
@@ -170,9 +170,9 @@ cards in a preview dialog and displays source selection only when restart needs 
   "Starting Verstehen…" native Qt overlay. A start that fails or takes over 30 s shows a
   "couldn't start" page with the reason and log path (`desktop/pages.py`). The listener listens as soon as it
   is bound, so two instances starting together get different ports (requests queue until the app
-  is ready). The app loads after
-  the server is healthy; the overlay resizes with the view and is deleted when loading finishes
-  (immediately on startup failure). The page background stays dark during loading. Normal startup never loads
+  is ready). The app loads once
+  the server says it is listening; the overlay resizes with the view and is deleted when that load
+  finishes (immediately on startup failure). The page background stays dark during loading. Normal startup never loads
   an HTML `data:` page. Chromium disables the Back-Forward Cache and requests a renderer process
   limit of one, preserving existing flags alongside exposed page GC. The token is set as an
   HttpOnly, SameSite=Strict cookie in the window's cookie store, so the page never sees the token.
@@ -194,7 +194,7 @@ cards in a preview dialog and displays source selection only when restart needs 
   by every answer, so a long save is never cut off) is closed anyway, losing edits it had not sent.
   A page that keeps answering `saving` is waited for. When the renderer dies, the window shows "The
   page stopped working" with a **Reload** link to the same URL (`stopped_page`); the server keeps
-  running.
+  running. A server that dies is covered in [Desktop processes](#desktop-processes).
 - **Links and windows:** the window stays on the app's origin. `acceptNavigationRequest` and
   `newWindowRequested` open exactly the ChatGPT sign-in URLs (`auth.openai.com`) and the Claude
   Code setup page in the system browser (`desktop/links.py`); every other navigation is refused.
@@ -246,6 +246,36 @@ cards in a preview dialog and displays source selection only when restart needs 
   `desktop: true`, because the desktop checks demos in its own engine ([jobs](jobs.md)).
 - **Settings → Models:** the slot pickers, then a refresh button with a status line (updated, which
   accounts could not be reached, or the request failure); see [providers](providers.md).
+
+## Desktop processes
+
+`python -m verstehen.desktop`, `verstehen desktop` and the packaged app open the **window process**,
+which starts the **server process** as its child (`desktop/`, POSIX only). There is no other desktop
+mode; `--server` and browser-only runs are unrelated and have no window.
+
+| | Window process | Server process |
+|---|---|---|
+| Entry | `shell.run_desktop` | `server.main`: `-m verstehen.desktop.server`, or the packaged app run with `--desktop-server-child` |
+| Owns | the window and web profile, native dialogs, demo checks, the listener, the token | the app (`create_app`), the database, turns, jobs, terminals |
+| Never loads | the app, uvicorn, the store (`cli.py` imports them only for the modes that need them) | Qt |
+| Log | `logs/desktop.log` | `logs/verstehen.log` |
+
+- **What they inherit and say.** The child gets two file descriptors: the listener and one end of a
+  private socket pair. Neither is passed on to what the server starts. The token is the window's
+  first message, never in argv or the environment. Messages are JSON lines (`messages.py`): the
+  server says `ready` or `start-failed`, and asks for `demo-run`, `pick-folder`, `pick-files` and
+  the note dialogs (`window_link.py`); the window answers on a loop thread of its own
+  (`native_host.py`), and cancelling either side cancels the other.
+- **The listener** stays with the window (`server_process.py`), so the page's address, and with it
+  its `localStorage`, survives a restart. It prefers port 28420 (`VERSTEHEN_DESKTOP_PORT`), else any
+  free one.
+- **Server death.** The window stays and shows **The server stopped** with **Reload**. Following it
+  starts a new child on the same listener and returns to the same address; requests queued while no
+  server ran are dropped, not replayed. A restart that fails says why and offers Reload again.
+  Nothing restarts by itself.
+- **Shutdown.** Closing the window (after notes are saved) sends the child SIGTERM and kills it after
+  10 s. The child is in its own process group, so Ctrl+C in a terminal reaches only the window. A
+  child whose socket closes, because the window was killed, stops itself the same way.
 
 ## Workspace controls
 
