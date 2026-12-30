@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onMount, tick, untrack } from 'svelte';
+	import { flushSync, onMount, tick, untrack } from 'svelte';
 	import { ArrowRight, ChevronUp, LoaderCircle } from '@lucide/svelte';
 	import * as Scroller from '#lib/components/ui/message-scroller/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -11,6 +11,7 @@
 	import OpenOnLaptop from '#lib/code/open-on-laptop.svelte';
 	import { isTerminalFocused } from '#lib/code/focus.js';
 	import DeferredRow from '#lib/session/deferred-row.svelte';
+	import { FIRST_ROWS, TranscriptFill } from '#lib/session/transcript-fill.svelte.js';
 	import {
 		LOAD_ROWS,
 		actionIndexes,
@@ -135,9 +136,6 @@
 	);
 	let elapsedSec = $state(0);
 	$effect(() => {
-		if (!controller.busy) scheduleCleanup();
-	});
-	$effect(() => {
 		if (!controller.busy) {
 			elapsedSec = 0;
 			return;
@@ -156,14 +154,9 @@
 	const dividers = $derived(compactionDividers(controller.entries));
 	const outcomes = $derived(proposalOutcomes(controller.entries));
 	const jobsByCall = $derived(new Map(controller.jobs.jobs.map((job) => [job.tool_call_id, job])));
-	const FIRST_ROWS = 12;
-	const BATCH_ROWS = 6;
-	const ROW = '[data-slot=message-scroller-item]';
-	let revealed = $state(FIRST_ROWS);
 	let loadedId = $state<string>();
 	/** Last derived start, kept so that deciding or appending never takes shown rows away. */
 	let keptId: string | undefined;
-	let loadingPrevious = $state(false);
 	let loadedNotice = $state('');
 	const actionEntryIds = $derived(
 		new Set([
@@ -181,7 +174,11 @@
 	});
 	/** Effects follow this: every streamed update replaces `entries`, mostly at the same length. */
 	const rowCount = $derived(controller.entries.length - shownFrom);
-	const deferredRows = $derived(Math.max(0, rowCount - revealed));
+	const fill = new TranscriptFill({
+		entries: () => controller.entries,
+		from: () => shownFrom,
+		viewport: () => viewport
+	});
 	let viewport = $state<HTMLDivElement | null>(null);
 	let lesson = $state<HTMLElement | null>(null);
 	let dockBlock = $state<HTMLDivElement | null>(null);
@@ -243,32 +240,26 @@
 		});
 	});
 
-	/** Opening a lesson renders its newest rows' content at once, then older rows' a batch per painted frame. */
 	$effect(() => {
-		const total = rowCount;
-		if (revealed === Infinity || total === 0) return;
-		let timer: ReturnType<typeof setTimeout> | undefined;
-		const frame = requestAnimationFrame(
-			() =>
-				(timer = setTimeout(() => {
-					revealed = revealed + BATCH_ROWS >= total ? Infinity : revealed + BATCH_ROWS;
-				}))
-		);
-		return () => {
-			cancelAnimationFrame(frame);
-			clearTimeout(timer);
-		};
+		if (fill.filling && viewport) return fill.run();
+	});
+
+	/** A turn's end, the opening and newly loaded rows each leave garbage for the next pause. */
+	$effect(() => {
+		void shownFrom;
+		if (!controller.busy && !fill.filling) scheduleCleanup();
 	});
 
 	/** Once every row has content, rows are measured in idle time so the scrollbar knows real heights. */
 	$effect(() => {
-		if (revealed !== Infinity || !viewport) return;
+		if (fill.filling || !viewport) return;
 		void rowCount;
 		return Scroller.measureRows(viewport);
 	});
 
 	function handleScroll() {
 		if (!viewport) return;
+		fill.noteScroll();
 		const resized =
 			previousHeight !== viewport.clientHeight || previousContentHeight !== viewport.scrollHeight;
 		previousHeight = viewport.clientHeight;
@@ -379,48 +370,56 @@
 
 	$effect(() => {
 		if (controller.isCode) return;
-		if (problem) revealed = Infinity;
 		focusedProblem = problem;
 	});
 
-	/** Shows the transcript from entry `start` on, without moving what is on screen. */
-	async function showFrom(start: number) {
-		const entryId = controller.entries[start]?.entry_id;
-		const anchor = viewport?.querySelector<HTMLElement>(ROW);
-		if (!entryId || !viewport || !anchor) return;
-		const top = anchor.getBoundingClientRect().top;
-		revealed = Infinity;
-		loadingPrevious = true;
+	const problemEntry = $derived(
+		controller.entries.find((entry) => problem && entry.entry_id === problem)?.entry_id
+	);
+	/** A linked problem is a jump made at opening; its card then scrolls itself into the middle. */
+	$effect(() => {
+		const id = problemEntry;
+		if (!id || !viewport) return;
+		const above = viewport.clientHeight / 2;
+		queueMicrotask(() => prepareJump(id, above));
+	});
+
+	/** Ends following the reply, as a scroll by the learner does, before rows are added or left. */
+	function releaseFollow() {
+		viewport?.dispatchEvent(new WheelEvent('wheel'));
+	}
+
+	function show(start: number) {
+		loadedId = controller.entries[start]?.entry_id;
+		flushSync();
+	}
+
+	function loadPrevious() {
 		loadedNotice = '';
-		loadedId = entryId;
-		await tick();
-		const rows = [...viewport.querySelectorAll<HTMLElement>(ROW)];
-		const drawing = Scroller.drawRows(rows.slice(0, rows.indexOf(anchor)));
-		viewport.scrollTop += anchor.getBoundingClientRect().top - top;
-		await drawing.done;
-		loadingPrevious = false;
-		loadedNotice = 'Previous messages loaded';
-	}
-
-	async function loadPrevious() {
-		await showFrom(windowStart(controller.entries, cards, shownFrom, LOAD_ROWS));
+		releaseFollow();
+		const start = windowStart(controller.entries, cards, shownFrom, LOAD_ROWS);
+		fill.addAbove(shownFrom, () => show(start));
 		if (shownFrom === 0) viewport?.focus({ preventScroll: true });
+		requestAnimationFrame(() => (loadedNotice = 'Previous messages loaded'));
 	}
 
-	/** Loads older messages until entry `id` is shown. */
-	async function showEntry(id: string) {
+	/** Loads and fills where a jump to entry `id` lands; false when that was already there. */
+	function prepareJump(id: string, above = 0): boolean {
 		const index = controller.entries.findIndex((entry) => entry.entry_id === id);
-		if (index >= 0 && index < shownFrom)
-			await showFrom(windowStart(controller.entries, cards, index + 1, 1));
+		if (index < 0 || (index >= shownFrom && !fill.isWaiting(index))) return false;
+		releaseFollow();
+		if (index < shownFrom) show(windowStart(controller.entries, cards, index + 1, 1));
+		fill.around(index, above);
+		return true;
 	}
 
-	/** Renders every shown row, then scrolls a teaching step into view and flashes it. */
+	/** Scrolls a teaching step into view and flashes it. */
 	async function jumpToStep(step: TeachingStep) {
-		revealed = Infinity;
 		await tick();
-		await showEntry(step.entryId);
+		prepareJump(step.entryId);
 		const target = viewport && teachingStepElement(viewport, step);
 		if (!target) return;
+		releaseFollow();
 		target.scrollIntoView({ block: 'start' });
 		flashJumpTarget(target);
 	}
@@ -557,7 +556,7 @@
 					aria-label="Conversation"
 				>
 					<Scroller.Content
-						aria-live={loadingPrevious ? 'off' : undefined}
+						aria-live={fill.filling ? 'off' : undefined}
 						class="mx-auto w-full max-w-(--verstehen-transcript-max) gap-6 px-6 pt-6 pb-[calc(var(--dock-reserve)+1.5rem)] max-md:px-4"
 					>
 						{#if shownFrom > 0}<Button
@@ -565,7 +564,7 @@
 								size="sm"
 								data-testid="load-previous"
 								class="self-center text-muted-foreground"
-								onclick={() => void loadPrevious()}
+								onclick={loadPrevious}
 							>
 								<ChevronUp aria-hidden="true" />
 								Load previous messages
@@ -575,7 +574,11 @@
 							{@const card = cards.get(entry.entry_id!)}
 							{@const block = planSnapshot(entry)}
 							{@const graphContext = graphContextOf(entry)}
-							<DeferredRow deferred={offset < deferredRows} eager={offset >= rowCount - FIRST_ROWS}>
+							<DeferredRow
+								entryId={entry.entry_id}
+								deferred={fill.isWaiting(index)}
+								eager={offset >= rowCount - FIRST_ROWS}
+							>
 								{#if dividers.cutBefore && entry.entry_id === dividers.cutBefore.entryId}<Scroller.Item>
 										<div
 											role="separator"
@@ -820,7 +823,7 @@
 							</p>{/if}
 					</Scroller.Content>
 				</Scroller.Viewport>
-				<TurnMinimap {ticks} reveal={showEntry} />
+				<TurnMinimap {ticks} reveal={(id) => (prepareJump(id) ? 'auto' : 'smooth')} />
 				<Scroller.Button
 					aria-label="Scroll to bottom"
 					variant="outline"

@@ -27,6 +27,11 @@ vi.mock('#lib/api/connection.js', async (original) => ({
 	...(await original<typeof import('#lib/api/connection.js')>()),
 	clientMode: () => connection.mode
 }));
+const cleanup = vi.hoisted(() => ({ schedule: vi.fn() }));
+vi.mock('#lib/layout/idle-cleanup.js', async (original) => ({
+	...(await original<typeof import('#lib/layout/idle-cleanup.js')>()),
+	scheduleCleanup: cleanup.schedule
+}));
 const pressBack = () => backListeners.forEach((listener) => listener({ canGoBack: true }));
 vi.mock('#lib/api/client.js', async (original) => ({
 	...(await original<typeof api>()),
@@ -1239,4 +1244,164 @@ test('a_streamed_reply_after_the_cut_appends_without_removing_rows', async () =>
 	await expect.element(screen.getByText('Streamed part 44.')).toBeInTheDocument();
 	await expect.element(screen.getByText('Question number 41.')).toBeInTheDocument();
 	await expect.element(screen.getByText('Reply number 40.')).not.toBeInTheDocument();
+});
+
+const waiting = () => document.querySelectorAll('[data-waiting]').length;
+const rowOf = (id: string) => document.querySelector<HTMLElement>(`[data-entry-id="${id}"]`)!;
+const topOf = (element: Element) => element.getBoundingClientRect().top;
+const conversation = () => document.querySelector<HTMLElement>('[aria-label="Conversation"]')!;
+const fromTop = (id: string) => topOf(rowOf(id)) - topOf(conversation());
+
+/** A long lesson, opened and filled, scrolled to its top. */
+async function atTop(entries: Entries) {
+	const screen = await renderScrolling(entries);
+	await expect.element(loadPrevious(screen)).toBeInTheDocument();
+	await expect.poll(waiting).toBe(0);
+	await paintedFrames(4);
+	conversation().scrollTop = 0;
+	await paintedFrames(4);
+	return screen;
+}
+
+/** Waits until idle measuring has stopped changing row heights. */
+async function measured() {
+	let height = 0;
+	for (let still = 0; still < 30; await paintedFrames(1)) {
+		still = conversation().scrollHeight === height ? still + 1 : 0;
+		height = conversation().scrollHeight;
+	}
+}
+
+/** The furthest `element` strays from where it is, watched until filled and for a while after. */
+async function drift(element: Element) {
+	const top = topOf(element);
+	let worst = 0;
+	const watch = () => (worst = Math.max(worst, Math.abs(topOf(element) - top)));
+	for (let frame = 0; frame < 600 && waiting(); frame++) {
+		await paintedFrames(1);
+		watch();
+	}
+	for (let frame = 0; frame < 30; frame++) {
+		await paintedFrames(1);
+		watch();
+	}
+	return worst;
+}
+
+const press = (screen: Awaited<ReturnType<typeof renderScrolling>>) =>
+	(loadPrevious(screen).element() as HTMLElement).click();
+
+const clickTick = (number: number) =>
+	document.querySelector<HTMLElement>(`[aria-label="You: Question number ${number}."]`)!.click();
+
+test('the_reading_position_holds_during_a_press_and_the_fill_after_it', async () => {
+	const screen = await atTop(exchanges(60));
+	expect(conversation().scrollTop).toBe(0);
+	const top = topOf(rowOf('u41'));
+	press(screen);
+	expect(Math.abs(topOf(rowOf('u41')) - top)).toBeLessThan(1);
+	expect(rowOf('a40').hasAttribute('data-waiting')).toBe(false);
+	expect(rowOf('u21').hasAttribute('data-waiting')).toBe(true);
+	expect(await drift(rowOf('u41'))).toBeLessThan(1);
+	expect(waiting()).toBe(0);
+});
+
+test('a_press_while_still_filling_keeps_the_reading_position_and_fills_everything', async () => {
+	const screen = await atTop(exchanges(90));
+	const top = topOf(rowOf('u71'));
+	press(screen);
+	expect(waiting()).toBeGreaterThan(0);
+	press(screen);
+	expect(Math.abs(topOf(rowOf('u71')) - top)).toBeLessThan(1);
+	expect(await drift(rowOf('u71'))).toBeLessThan(1);
+	expect(waiting()).toBe(0);
+	expect(rowOf('u31').textContent).toContain('Question number 31.');
+});
+
+test('a_jump_shows_the_target_without_filling_the_rows_between_first', async () => {
+	await atTop(exchanges(60));
+	conversation().scrollTop = conversation().scrollHeight;
+	await paintedFrames(4);
+	clickTick(5);
+	expect(rowOf('u5').textContent).toContain('Question number 5.');
+	expect(Math.abs(fromTop('u5'))).toBeLessThan(40);
+	expect(rowOf('a25').hasAttribute('data-waiting')).toBe(true);
+	expect(await drift(rowOf('u5'))).toBeLessThan(1);
+	expect(waiting()).toBe(0);
+	expect(rowOf('a25').textContent).toContain('Reply number 25.');
+});
+
+test('a_jump_to_a_filled_row_scrolls_smoothly', async () => {
+	await atTop(exchanges(60));
+	await measured();
+	clickTick(55);
+	await paintedFrames(2);
+	expect(Math.abs(fromTop('u55'))).toBeGreaterThan(40);
+	await expect.poll(() => Math.abs(fromTop('u55')), { timeout: 5000 }).toBeLessThan(40);
+});
+
+test('a_second_jump_while_filling_shows_its_target_at_once', async () => {
+	await atTop(exchanges(90));
+	clickTick(5);
+	clickTick(40);
+	expect(rowOf('u40').textContent).toContain('Question number 40.');
+	expect(Math.abs(fromTop('u40'))).toBeLessThan(40);
+	expect(rowOf('a20').hasAttribute('data-waiting')).toBe(true);
+	expect(await drift(rowOf('u40'))).toBeLessThan(1);
+	expect(waiting()).toBe(0);
+});
+
+test('filling_waits_while_the_learner_scrolls_and_then_finishes_on_its_own', async () => {
+	const screen = await atTop(exchanges(60));
+	press(screen);
+	const left = waiting();
+	for (let frame = 0; frame < 20; frame++) {
+		conversation().scrollTop += 5;
+		await paintedFrames(1);
+	}
+	expect(waiting()).toBe(left);
+	await expect.poll(waiting).toBe(0);
+});
+
+test('the_idle_cleanup_is_scheduled_again_once_older_rows_are_filled', async () => {
+	const screen = await atTop(exchanges(60));
+	cleanup.schedule.mockClear();
+	press(screen);
+	await paintedFrames(1);
+	expect(cleanup.schedule).not.toHaveBeenCalled();
+	await expect.poll(waiting).toBe(0);
+	await expect.poll(() => cleanup.schedule.mock.calls.length).toBeGreaterThan(0);
+});
+
+test('a_reply_streamed_during_a_fill_arrives_filled_and_nothing_is_emptied', async () => {
+	let emit: ((event: api.TurnEvent) => void) | undefined;
+	vi.mocked(api.streamTurn).mockImplementation((_id, receive, _signal, opened) => {
+		emit = receive;
+		opened?.();
+		return new Promise<boolean>(() => {});
+	});
+	vi.mocked(api.getSession).mockResolvedValue({
+		...teachSession(exchanges(60)),
+		turn_in_flight: true
+	});
+	const screen = await render(SessionThread, { id: 'one' });
+	screen.container.style.cssText = 'display:flex;flex-direction:column;height:600px';
+	await expect.poll(() => emit).toBeDefined();
+	await expect.element(loadPrevious(screen)).toBeInTheDocument();
+	await expect.poll(waiting).toBe(0);
+	press(screen);
+	expect(waiting()).toBeGreaterThan(0);
+	emit!({
+		type: 'message_end',
+		message: {
+			kind: 'assistant',
+			entry_id: 'live',
+			stop_reason: 'stop',
+			parts: [{ type: 'text', text: 'A streamed reply.' }]
+		}
+	});
+	await expect.element(screen.getByText('A streamed reply.')).toBeInTheDocument();
+	expect(rowOf('live').hasAttribute('data-waiting')).toBe(false);
+	expect(rowOf('a60').textContent).toContain('Reply number 60.');
+	await expect.poll(waiting).toBe(0);
 });
