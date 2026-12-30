@@ -93,6 +93,17 @@ def connect(port: int, app: App) -> Page:
     raise RuntimeError("the app never showed a page")
 
 
+def screens() -> list[str]:
+    """Every connected connector with its GPU's driver: what the build's EGL rule reads."""
+    found = []
+    for connector in sorted(Path("/sys/class/drm").glob("card*-*")):
+        if (connector / "status").read_text().strip() == "connected":
+            card, name = connector.name.split("-", 1)
+            driver = Path(f"/sys/class/drm/{card}/device/driver").readlink().name
+            found.append(f"{name} ({driver})")
+    return found
+
+
 def launch(name: str, checkout: Path, scenario: str, screen: str, out: Path, tag: str):
     workspace = Path(tempfile.mkdtemp(prefix="verstehen-normal-", dir=SCRATCH))
     python = checkout / "backend" / ".venv" / "bin" / "python"
@@ -161,6 +172,7 @@ def launch(name: str, checkout: Path, scenario: str, screen: str, out: Path, tag
         run = {
             "screen": f"{width}x{height} at {scale:g}, window {seen[3]}x{seen[4]}",
             "startup_ms": round(startup),
+            "screens": screens(),
             "load": load,
             "machine": Machine().read(),
             "stages": walk.stages,
@@ -172,6 +184,10 @@ def launch(name: str, checkout: Path, scenario: str, screen: str, out: Path, tag
     finally:
         sampler.stop()
         teardown = app.stop()
+        desktop = workspace / "data" / "logs" / "desktop.log"
+        if run:
+            lines = desktop.read_text().splitlines() if desktop.exists() else []
+            run["egl_log"] = [ln.split(": ", 1)[-1] for ln in lines if "EGL" in ln]
         log = workspace / "app.log"
         if not run and log.exists():
             shutil.copy(log, shots / "app.log")

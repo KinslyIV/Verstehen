@@ -16,7 +16,8 @@ SLICE = (
 )
 MAX_CURRENT = 4 * 2**30
 MAX_AVG10 = 10.0
-PATIENCE_SECONDS = 600
+PATIENCE_SECONDS = int(os.environ.get("BENCH_PATIENCE", "600"))
+waited = 0.0  # every gate wait in this process counts against the one allowance
 
 
 class Blocked(SystemExit):
@@ -45,7 +46,9 @@ def clear(seen: dict) -> bool:
 @contextmanager
 def heavy():
     """Hold the lock with room to work; never hold it while waiting for room."""
-    deadline = time.monotonic() + PATIENCE_SECONDS
+    global waited
+    began = time.monotonic()
+    deadline = began + PATIENCE_SECONDS - waited
     with open(LOCK, "a") as handle:
         while True:
             if clear(state()):
@@ -56,7 +59,8 @@ def heavy():
             if time.monotonic() > deadline:
                 raise Blocked(f"no room after {PATIENCE_SECONDS} s: {state()}")
             time.sleep(10)
-        yield seen
+        waited += (spent := time.monotonic() - began)
+        yield seen | {"waited_s": round(spent)}
 
 
 if __name__ == "__main__":

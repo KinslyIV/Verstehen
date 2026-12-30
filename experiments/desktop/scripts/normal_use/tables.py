@@ -6,8 +6,8 @@ import sys
 from pathlib import Path
 
 CLASSES = {"window": ("main",), "server": ("backend",), "renderer": ("renderer",)}
-# GPU memory is not part of PSS, so it is its own column and not in the total.
-COLUMNS = ["window", "server", "renderer", "helpers", "total", "gpu"]
+# `total` is PSS + SwapPss; GPU memory is not part of it, and `ram` adds the two.
+COLUMNS = ["window", "server", "renderer", "helpers", "total", "gpu", "ram"]
 
 
 def group(kind: str) -> str:
@@ -23,13 +23,15 @@ def memory(run: dict, sample: dict) -> dict[str, float]:
         out[group(kind)] += mb
         out["total"] += mb
     out["gpu"] = sum(sample.get("gpu", {}).values()) / 1024
+    out["ram"] = out["total"] + out["gpu"]
     return out
 
 
 def stage_values(run: dict, stage: dict) -> tuple[dict, dict]:
-    """(peak, settled): the sample with the highest total, and the median of the settled ones."""
+    """(peak, settled): each column's own highest sample, and the median of the settled ones."""
     inside = [s for s in run["samples"] if stage["start"] <= s["t"] <= stage["end"]]
-    peak = max((memory(run, s) for s in inside), key=lambda m: m["total"])
+    seen = [memory(run, s) for s in inside]
+    peak = {c: max(m[c] for m in seen) for c in COLUMNS}
     settled = [memory(run, s) for s in inside if s["t"] in stage["settled"]]
     return peak, {c: statistics.median(m[c] for m in settled) for c in COLUMNS}
 
@@ -67,7 +69,16 @@ def per_process(run: dict) -> list[str]:
             + " | ".join(cells)
             + " |"
         )
-    return lines
+    gpu = ["", "## GPU memory, settled, per process", "", lines[0], lines[1]]
+    for pid, proc in sorted(run["processes"].items(), key=lambda p: int(p[0])):
+        cells = []
+        for stage in run["stages"]:
+            inside = [s for s in run["samples"] if s["t"] in stage["settled"]]
+            held = [s["gpu"][pid] / 1024 for s in inside if pid in s["gpu"]]
+            cells.append(f"{statistics.median(held):.1f}" if held else "")
+        if any(cells):
+            gpu.append(f"| {pid} | {proc['class']} | | " + " | ".join(cells) + " |")
+    return lines + gpu
 
 
 def run_table(run: dict) -> str:
@@ -75,19 +86,23 @@ def run_table(run: dict) -> str:
         f"# {run['build']} {run['scenario']} round {run['round']}",
         "",
         f"Commit {run['commit']}, screen {run['screen']}. PSS + SwapPss in MB; "
-        "GPU memory (DRM fdinfo) is separate from the total.",
+        "GPU memory (DRM fdinfo) is separate from the total; ram is total + gpu. "
+        "Each peak is that column's own highest sample.",
         "",
         f"Slice pressure: {run['pressure']}. Load {run['load']:.1f}.",
         "",
+        f"Connected screens: {run.get('screens')}. EGL log: {run.get('egl_log')}.",
+        "",
         "| stage | "
         + " | ".join(f"{c} settled" for c in COLUMNS)
-        + " | total peak | renderer peak | nodes | attached nodes | JS heap |",
-        "|---|" + "---|" * (len(COLUMNS) + 5),
+        + " | total peak | gpu peak | ram peak | renderer peak | nodes "
+        "| attached nodes | JS heap |",
+        "|---|" + "---|" * (len(COLUMNS) + 7),
     ]
     for stage in run["stages"]:
         peak, settled = stage_values(run, stage)
         cells = [f"{settled[c]:.1f}" for c in COLUMNS]
-        cells += [f"{peak['total']:.1f}", f"{peak['renderer']:.1f}"]
+        cells += [f"{peak[c]:.1f}" for c in ("total", "gpu", "ram", "renderer")]
         cells += [str(stage[k]) for k in ("nodes", "attached", "js_mb")]
         lines.append(f"| {stage['name']} | " + " | ".join(cells) + " |")
     lines += ["", "## Settled, per process", "", *per_process(run), ""]
@@ -127,9 +142,8 @@ def summary(runs: list[dict]) -> str:
                         settled[c]
                     )
                 rows.setdefault(f"{stage['name']} nodes", {})[column] = stage["nodes"]
-                rows.setdefault(f"{stage['name']} total peak", {})[column] = peak[
-                    "total"
-                ]
+                for c in ("total", "gpu", "ram"):
+                    rows.setdefault(f"{stage['name']} {c} peak", {})[column] = peak[c]
             for name, value in latencies(run).items():
                 rows.setdefault(name, {})[column] = value
             rows.setdefault("load average at launch", {})[column] = run["load"]
