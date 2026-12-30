@@ -1,53 +1,53 @@
-===== idle live buffers 395 MB
-  thread Chrome_InProcGp                         176.9 MB ['2x31.9i', '6x9.4', '21x2.0', '2x3.2', '1x4.1', '1x4.0', '3x0.0']
-  thread python:gl0                               96.2 MB ['3x32.1']
-  Qt thread                                       75.3 MB ['1x41.2', '1x32.1', '1x2.0']
-  Qt thread: backing store composition            34.1 MB ['1x32.1', '1x2.0', '1x0.0']
-  Qt thread in WebEngine                           8.0 MB ['4x2.0', '5x0.0']
-  thread python:sh0                                2.0 MB ['1x2.0']
-  thread python:sh1                                2.0 MB ['1x2.0']
-===== lesson live buffers 535 MB
-  thread Chrome_InProcGp                         349.2 MB ['9x8.8', '2x31.9i', '6x9.4', '26x2.0', '5x8.5', '1x28.9', '3x4.1', '2x3.2']
-  Qt thread                                       75.3 MB ['1x41.2', '1x32.1', '1x2.0']
-  Qt thread: backing store composition            66.1 MB ['2x32.1', '1x2.0', '1x0.0']
-  thread python:gl0                               32.1 MB ['1x32.1']
-  Qt thread in WebEngine                           8.0 MB ['4x2.0', '5x0.0']
-  thread python:sh0                                2.0 MB ['1x2.0']
-  thread python:sh1                                2.0 MB ['1x2.0']
-===== side_chat live buffers 714 MB
-  thread Chrome_InProcGp                         496.1 MB ['11x9.4', '15x5.7', '9x8.8', '2x31.9i', '27x2.0', '5x8.5', '1x28.9', '3x4.1']
-  Qt thread: backing store composition            98.2 MB ['3x32.1', '1x2.0', '1x0.0']
-  Qt thread                                       75.3 MB ['1x41.2', '1x32.1', '1x2.0']
-  thread python:gl0                               32.1 MB ['1x32.1']
-  Qt thread in WebEngine                           8.0 MB ['4x2.0', '5x0.0']
-  thread python:sh0                                2.0 MB ['1x2.0']
-  thread python:sh1                                2.0 MB ['1x2.0']
-===== streamed live buffers 532 MB
-  thread Chrome_InProcGp                         346.9 MB ['16x5.7', '9x9.4', '2x31.9i', '24x2.0', '1x28.9', '1x8.8', '2x4.0', '2x2.3']
-  Qt thread: backing store composition            98.2 MB ['3x32.1', '1x2.0', '1x0.0']
-  Qt thread                                       75.3 MB ['1x41.2', '1x32.1', '1x2.0']
-  Qt thread in WebEngine                           8.0 MB ['4x2.0', '5x0.0']
-  thread python:sh0                                2.0 MB ['1x2.0']
-  thread python:sh1                                2.0 MB ['1x2.0']
-===== pdf_open live buffers 649 MB
-  thread Chrome_InProcGp                         429.4 MB ['8x9.4', '2x31.9i', '30x2.0', '6x8.5', '6x7.9', '1x32.1', '1x28.9', '3x8.8']
-  Qt thread: backing store composition           130.3 MB ['4x32.1', '1x2.0', '1x0.0']
-  Qt thread                                       75.3 MB ['1x41.2', '1x32.1', '1x2.0']
-  Qt thread in WebEngine                           8.0 MB ['4x2.0', '5x0.0']
-  thread python:sh0                                2.0 MB ['1x2.0']
-  thread python:sh1                                2.0 MB ['1x2.0']
-  thread python:gdrv0                              2.0 MB ['1x2.0']
-===== pdf_closed live buffers 595 MB
-  thread Chrome_InProcGp                         377.6 MB ['9x9.4', '9x8.8', '2x31.9i', '28x2.0', '5x8.5', '1x28.9', '2x4.1', '2x3.4']
-  Qt thread: backing store composition           130.3 MB ['4x32.1', '1x2.0', '1x0.0']
-  Qt thread                                       75.3 MB ['1x41.2', '1x32.1', '1x2.0']
-  Qt thread in WebEngine                           8.0 MB ['4x2.0', '5x0.0']
-  thread python:sh0                                2.0 MB ['1x2.0']
-  thread python:sh1                                2.0 MB ['1x2.0']
-===== after_forced_gc live buffers 593 MB
-  thread Chrome_InProcGp                         375.6 MB ['9x9.4', '9x8.8', '2x31.9i', '27x2.0', '5x8.5', '1x28.9', '2x4.1', '2x3.4']
-  Qt thread: backing store composition           130.3 MB ['4x32.1', '1x2.0', '1x0.0']
-  Qt thread                                       75.3 MB ['1x41.2', '1x32.1', '1x2.0']
-  Qt thread in WebEngine                           8.0 MB ['4x2.0', '5x0.0']
-  thread python:sh0                                2.0 MB ['1x2.0']
-  thread python:sh1                                2.0 MB ['1x2.0']
+===== idle: live buffers 395 MB
+  thread Chrome_InProcGp                         176.9 MB  2x31.9i, 6x9.4, 21x2.0, 2x3.2, 1x4.1, 1x4.0, 3x0.0
+  thread python:gl0                               96.2 MB  3x32.1
+  Qt thread                                       75.3 MB  1x41.2, 1x32.1, 1x2.0
+  Qt thread: backing store composition            34.1 MB  1x32.1, 1x2.0, 1x0.0
+  Qt thread in WebEngine                           8.0 MB  4x2.0, 5x0.0
+  thread python:sh0                                2.0 MB  1x2.0
+  thread python:sh1                                2.0 MB  1x2.0
+===== lesson: live buffers 535 MB
+  thread Chrome_InProcGp                         349.2 MB  9x8.8, 2x31.9i, 6x9.4, 26x2.0, 5x8.5, 1x28.9, 3x4.1, 2x3.2
+  Qt thread                                       75.3 MB  1x41.2, 1x32.1, 1x2.0
+  Qt thread: backing store composition            66.1 MB  2x32.1, 1x2.0, 1x0.0
+  thread python:gl0                               32.1 MB  1x32.1
+  Qt thread in WebEngine                           8.0 MB  4x2.0, 5x0.0
+  thread python:sh0                                2.0 MB  1x2.0
+  thread python:sh1                                2.0 MB  1x2.0
+===== side_chat: live buffers 714 MB
+  thread Chrome_InProcGp                         496.1 MB  11x9.4, 15x5.7, 9x8.8, 2x31.9i, 27x2.0, 5x8.5, 1x28.9, 3x4.1
+  Qt thread: backing store composition            98.2 MB  3x32.1, 1x2.0, 1x0.0
+  Qt thread                                       75.3 MB  1x41.2, 1x32.1, 1x2.0
+  thread python:gl0                               32.1 MB  1x32.1
+  Qt thread in WebEngine                           8.0 MB  4x2.0, 5x0.0
+  thread python:sh0                                2.0 MB  1x2.0
+  thread python:sh1                                2.0 MB  1x2.0
+===== streamed: live buffers 532 MB
+  thread Chrome_InProcGp                         346.9 MB  16x5.7, 9x9.4, 2x31.9i, 24x2.0, 1x28.9, 1x8.8, 2x4.0, 2x2.3
+  Qt thread: backing store composition            98.2 MB  3x32.1, 1x2.0, 1x0.0
+  Qt thread                                       75.3 MB  1x41.2, 1x32.1, 1x2.0
+  Qt thread in WebEngine                           8.0 MB  4x2.0, 5x0.0
+  thread python:sh0                                2.0 MB  1x2.0
+  thread python:sh1                                2.0 MB  1x2.0
+===== pdf_open: live buffers 649 MB
+  thread Chrome_InProcGp                         429.4 MB  8x9.4, 2x31.9i, 30x2.0, 6x8.5, 6x7.9, 1x32.1, 1x28.9, 3x8.8
+  Qt thread: backing store composition           130.3 MB  4x32.1, 1x2.0, 1x0.0
+  Qt thread                                       75.3 MB  1x41.2, 1x32.1, 1x2.0
+  Qt thread in WebEngine                           8.0 MB  4x2.0, 5x0.0
+  thread python:sh0                                2.0 MB  1x2.0
+  thread python:sh1                                2.0 MB  1x2.0
+  thread python:gdrv0                              2.0 MB  1x2.0
+===== pdf_closed: live buffers 595 MB
+  thread Chrome_InProcGp                         377.6 MB  9x9.4, 9x8.8, 2x31.9i, 28x2.0, 5x8.5, 1x28.9, 2x4.1, 2x3.4
+  Qt thread: backing store composition           130.3 MB  4x32.1, 1x2.0, 1x0.0
+  Qt thread                                       75.3 MB  1x41.2, 1x32.1, 1x2.0
+  Qt thread in WebEngine                           8.0 MB  4x2.0, 5x0.0
+  thread python:sh0                                2.0 MB  1x2.0
+  thread python:sh1                                2.0 MB  1x2.0
+===== after_forced_gc: live buffers 593 MB
+  thread Chrome_InProcGp                         375.6 MB  9x9.4, 9x8.8, 2x31.9i, 27x2.0, 5x8.5, 1x28.9, 2x4.1, 2x3.4
+  Qt thread: backing store composition           130.3 MB  4x32.1, 1x2.0, 1x0.0
+  Qt thread                                       75.3 MB  1x41.2, 1x32.1, 1x2.0
+  Qt thread in WebEngine                           8.0 MB  4x2.0, 5x0.0
+  thread python:sh0                                2.0 MB  1x2.0
+  thread python:sh1                                2.0 MB  1x2.0
