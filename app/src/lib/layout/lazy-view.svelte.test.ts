@@ -48,6 +48,6 @@ test('reload stays on the page while a note could not be saved', async () => {
 
 	await render(LazyView<string>, { load, children });
 	await page.getByRole('button', { name: 'Reload' }).click();
-	await expect.element(page.getByRole('alert')).toHaveTextContent(/A note couldn't be saved/);
+	await expect.element(page.getByRole('alert')).toMatchTextContent(/A note couldn't be saved/);
 	logged.mockRestore();
 });
