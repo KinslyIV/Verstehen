@@ -75,14 +75,15 @@ reported missing content in 5-6 flick frames, 2-4 PDF flick frames and no zoom f
 | same, `=256` | PDF about -100 (pairs below), nothing else | drop: adds nothing to the fade fix (658 vs 664, one run) |
 | `--skia-resource-cache-limit-mb=32`, discardable limit 32 | no change | drop |
 | `--gpu-rasterization-msaa-sample-count=0`, no `UseDMSAAForTiles` | no change | drop |
-| 512 px tiles | no change | drop |
+| 512 px tiles | no change | drop (unproven: the switch was not captured) |
 | `ReclaimOldPrepaintTiles`, `ReclaimPrepaintTilesWhenIdle` | PDF 763-808, others unchanged | drop: within noise |
 | `PruneOldTransferCacheEntries`, canvas 2D reclaim features | after GC 517, others unchanged | drop: within noise |
 | `SmallerInterestArea` (default size) | after GC 537, lesson 491 | drop: marginal, 9 missing flick frames |
 | `QSurfaceFormat` without depth, stencil, samples | no change | drop: `QQuickWidget` still takes 73 MB |
 
 Features with parameters (`Name:param/value`) never reach Chromium through Qt, so no interest-area or
-reclaim-delay size was actually tried.
+reclaim-delay size was actually tried. The discardable limit is not on the renderer's command line
+either, so only the Skia limit beside it is proven.
 
 **Fade fix, six alternating pairs at 4K; memory budget 256, three** (`pairs-4k/`). Settled MB, median
 difference from the same round's unchanged run, with each pair's difference:
@@ -123,8 +124,8 @@ PSS unchanged, frame gaps and missing frames as before. One figure got worse: th
 reply streams is 19 MB higher at 1080p (at 4K it is 85 MB lower).
 
 **PDF render limits** (`RENDER_BUFFER` 2→1, `UNLOAD_DISTANCE` 3→1, `rootMargin` 50%→15%,
-`screen2-4k/` and two pairs in `pdfdeep-4k/`): no GPU memory saved, at opening (663 vs 664) or
-scrolled deep (620 vs 612, 620 vs 611). Deep in a PDF 5 canvases stay instead of 8 and PSS falls
+`screen2-4k/` and two pairs in `pdfdeep-4k/`): no GPU memory saved, at opening (663 vs 664, 663 vs
+620, 661 vs 628) or scrolled deep (620 vs 612, 620 vs 611), with the limits first in each. Deep in a PDF 5 canvases stay instead of 8 and PSS falls
 28 MB. One of 60 fast-flick steps showed a blank page (0 without the limits). Dropped.
 
 **Nothing to do for:**
