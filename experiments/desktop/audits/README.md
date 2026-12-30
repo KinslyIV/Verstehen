@@ -69,3 +69,15 @@ Neon's verdict on `fix/smoother-lessons`: good to ship, no regression expected i
 | A lesson after sending a message | the whole lesson, ~93,800 nodes: `prosemirror-history` keeps the last edited editor's plugins | Fixed in PR #201: ~6,200 nodes |
 | A lesson without typing | ~6,200 nodes and ~39 MB, the same after 5 reopened or 5 different lessons | Not growing; not pursued |
 | A note | one note, ~555 nodes, the same after 1 or 40 notes: the same history plugin, and `@milkdown/utils` keeps the last plugin it built | Not fixed: bounded, and the workaround rewrites library internals |
+
+## Final normal-use numbers (30 December 2026)
+
+Neon read the final comparison and the code. The savings hold in every pair.
+
+| Finding | Decision |
+|---|---|
+| "Grows 50 MB in 6 minutes" is too strong: most is one-time loading | Accepted after checking the raw checkpoints; both READMEs corrected |
+| One 1080p RAM peak is higher in `combined`, 3 of 3 pairs | Accepted, recorded |
+| One long run kept a left lesson until a forced collection | Recorded; one run of three, ~13 MB |
+| Highlight, parse and Mermaid caches are only cleared when the window is hidden | Not pursued: growth is already 3-6 MB, and clearing them costs re-rendering |
+| Preload to win back 13-28 ms on the first reply or 29-54 ms on a PDF | Rejected: costs more memory than it is worth |

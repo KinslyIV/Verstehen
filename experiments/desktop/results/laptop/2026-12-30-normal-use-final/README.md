@@ -19,10 +19,12 @@ three pairs do not agree on which build is higher. Raw pairs: each folder's `sum
 - **Memory:** at 4K `combined` uses 55-60 MB less RAM used when idle, about 110-140 MB less in a
   lesson, side chat, streamed reply and after GC, and 330 MB less with the PDF open (almost all GPU).
 - **Where `combined` is not lower:** GPU peak while streaming in the 1080p short session (245 / 266,
-  all three pairs) and in long block 2 (258 / 275). RAM used peak is still lower or level.
-- **Long growth:** both builds grow by about 50 MB of RAM used in 6 minutes, mostly the renderer.
-  `combined` no longer holds the detached DOM (15.2k nodes after GC against 46.5k), but its growth
-  is about the same, so those nodes were not what grew the renderer. What does is not established.
+  all three pairs) and in long block 2 (258 / 275). RAM used peak is lower at every 4K stage,
+  but 2-30 MB higher in long block 1 (939/941, 944/947, 933/963).
+- **Long growth:** both builds end about 50 MB above the first checkpoint, which runs before any
+  reply, note or PDF, so most of it is features loading once. From checkpoint 3 to 5, PSS grows 3-6 MB
+  in `combined` and 7-16 MB in `dev`. `combined` r2 kept 17k extra nodes (~13 MB) until the forced
+  collection; the other two rounds did not.
 - **First streamed text** is a little slower in `combined` in 7 of 9 pairs (one equal, one faster;
   medians +13 to +28 ms). In the long runs only the first reply of a launch differs (230 / 243 ms);
   later replies match (182 / 178 ms). A first-use cost; the part causing it was not isolated.

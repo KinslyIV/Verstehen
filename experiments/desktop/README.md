@@ -35,7 +35,7 @@ three pairs at 4K, medians: lesson 1169 → 1045 MB, with a side chat 1300 → 1
 | Paint the transcript's bottom fade instead of masking it | -60 to -125 MB graphics memory at 4K | Ship |
 | Load MCP libraries on first use, split the page's code, lower mmap threshold | server -27 MB, page about -20 MB | Ship |
 | Claude Code without the `anthropic` SDK | -51 MB after the first Claude answer (Pixal) | Ship |
-| Free a left lesson (`abort()` without a reason kept its DOM), clean up after side answers | page -10 to -20 MB; long-session growth unchanged | Ship |
+| Free a left lesson (`abort()` without a reason kept its DOM), clean up after side answers | page -10 to -20 MB, and less growth late in a session | Ship |
 | Color code with Shiki's JavaScript engine | opening peak -7 to -10 MB, and code gets its colors in the desktop app | Ship |
 | Load only Mesa's EGL driver | -22 to -24 MB, but never with a screen on the NVIDIA port, which is the user's setup | Not shipped; code on `exp/window-memory` |
 | `QQuickView` window instead of the widget | 4K: -28 MB PSS and -64 MB graphics; 1080p about -17 MB. Rewrites most of `shell.py` | Open: the user decides |
@@ -43,8 +43,13 @@ three pairs at 4K, medians: lesson 1169 → 1045 MB, with a side chat 1300 → 1
 | Chromium GPU budget, tile, Skia and MSAA switches | noise, blank areas or stutter | No |
 | Lesson prose as one HTML block; KaTeX HTML only | -1 to -3 MB; the second loses copying and screen readers | No |
 
-Costs measured: first streamed text +13 to +28 ms, PDF opening +29 to +54 ms at 4K. Not explained: both
-builds still grow by about 50 MB over 6 minutes of use, mostly in the page.
+Costs measured: first streamed text +13 to +28 ms, once per launch, and PDF opening +29 to +54 ms at
+4K. Neither is worth preloading for. In the first long block the RAM peak at 1080p is 2 to 30 MB higher
+than on `dev`.
+
+Growth over 6 minutes is mostly features loading once. From the third checkpoint to the last, PSS
+grows 3 to 6 MB (`dev`: 7 to 16). In one of three long runs the page kept a left lesson (~13 MB) until
+the forced collection; not reproduced.
 
 ## Conclusions (29 December 2026)
 
