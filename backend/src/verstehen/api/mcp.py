@@ -1,6 +1,7 @@
 import asyncio
 from collections.abc import Callable
 from contextlib import nullcontext, suppress
+from contextvars import Context
 from typing import Literal
 
 from starlette.applications import Starlette
@@ -41,7 +42,8 @@ class LazyMcpApp:
                             error.append(exc)
                             ready.set()
 
-                    task = asyncio.create_task(run_lifespan())
+                    # An empty context, so this long-lived task keeps no request's tools.
+                    task = asyncio.create_task(run_lifespan(), context=Context())
                     await ready.wait()
                     if error:
                         await task
