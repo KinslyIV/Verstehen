@@ -366,6 +366,8 @@ not flicker. Each `TopBar` releases its pointer keys when it unmounts (closing t
 with the pointer on its bar). A frame under the pointer gets the moves instead of the page: on
 `pointerover` of an `<iframe>` whose top reaches the edge, a fixed `EDGE_PX` strip is shown over
 its top (`top-bar-frame-edge`) and reveals the bar; with no such frame nothing is intercepted.
+The hovered frame is remembered wherever it starts and measured again (a layout read, never on an
+ordinary pointer move) when any pane scrolls (capture on `document`) or it or its parent resizes.
 Keyboard focus entering the bar reveals it at once (mouse or script focus does not).
 It stays open while keyboard or text-field focus is inside, a menu it opened is open
 (`aria-haspopup` with `aria-expanded`), or an alert is shown; a `MutationObserver` re-checks when a
@@ -375,7 +377,9 @@ inside an `overflow-hidden` box of its own height there, so it never paints over
 so nothing inside them (the Chains overlay is `z-40`) can stack above the bar. The pin button
 hides when the main bar is under 24 rem wide, and pressing it from the keyboard keeps the bar
 until focus leaves. The text-selection toolbar renders through a `Portal` under `document.body`,
-above the bar.
+above the bar, and hides (a `MutationObserver` while it shows) when its selection's pane turns
+hidden or inert. Everything in a bar fits its 36 px, focus rings included: bar buttons are
+`size-7`, and the session title shows a rename failure beside the field (`beside`).
 
 ## PDF area selection
 

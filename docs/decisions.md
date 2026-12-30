@@ -30,14 +30,24 @@ alternative, and the consequence, until the user reviews them at the end of the 
 - The top edge is found from pointer coordinates (within 3 px of the window's top, over a bar's
   width) instead of an element, so no click or drag meant for a terminal, a PDF or the panel
   separator is swallowed. It never reveals while a button is held. A frame under the pointer
-  (an inline demo, a plugin view) gets the moves instead of the page, so while the pointer is over
-  a frame whose top reaches the window's top, a 3 px host-owned strip over its top reveals the bar
-  (it covers the frame's top 3 px meanwhile). No script is injected into frames.
+  (an inline demo, a plugin view) gets the moves instead of the page, so the frame last entered is
+  remembered wherever it starts, and while its top is at the window's top a 3 px host-owned strip
+  over it reveals the bar (it covers the frame's top 3 px meanwhile). The strip is recomputed when a
+  pane scrolls or the frame or its parent resizes, so a frame scrolled up under a still pointer
+  gets it too. No script is injected into frames. An inline demo needs this: its `<dialog>` is
+  static in the transcript and only modal when zoomed.
 - The content area and each right-panel tab are their own stacking contexts below the bar, so a
   full-width overlay such as the graph's Chains view (`z-40`) cannot cover it. Dialogs and menus
   that portal to the page stay above; the plugin context menu is mounted under `document.body`, and
   the text-selection toolbar now is too (bits-ui `Portal`), so neither is trapped under the bar.
   Alternative: no stacking context and a bar above `z-40` but below `z-50`.
+- The text-selection toolbar hides when its selection's pane becomes hidden or inert (Side chat
+  taking a phone screen with Ctrl+J, a tool moved into the main pane), and a selection made in
+  such a pane offers nothing.
+- A failed session rename shows its reason beside the field in the bar (two lines at most, full
+  text in the tooltip), because a line under the field would be cut off by the 36 px clip box; the
+  sidebar still shows it under the field. Escape clears it. Bar buttons are 28 px (`size-7`, plugin
+  actions and the session tools too) so their 3 px focus rings fit the 36 px bar.
 - Keyboard focus holds the bar open only for focus a keyboard or a text field gave; the focus a
   mouse click leaves on a button does not. An open menu, a field being edited and an alert in the
   bar also hold it. Alternative: any focus holds. Consequence: after clicking the pin the bar hides

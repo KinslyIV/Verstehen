@@ -9,6 +9,7 @@ test.use({
 	script: 'verify/scripts/health.json',
 	fakeFolderPicker: 'temp',
 	goesOffline: true,
+	expectedStatuses: [409],
 	viewport: { width: 1600, height: 900 }
 });
 
@@ -110,6 +111,36 @@ test('top-bar', async ({ page, request, setOffline, appendEntries, dataDirectory
 	await setOffline(false);
 	await expect(notice).toHaveCount(0, { timeout: 30_000 });
 	expect(await box(content(page))).toEqual(before);
+
+	// A rename the server refuses shows its reason inside the 36 px bar, which stays open.
+	await page.route(`**/api/sessions/${lesson}`, (route) =>
+		route.request().method() === 'PATCH'
+			? route.fulfill({ status: 409, json: { error: 'That title is already taken.' } })
+			: route.fallback()
+	);
+	await revealWithPointer(page);
+	const header = bars(page).first();
+	await header.getByRole('button', { name: 'Derivatives', exact: true }).click();
+	await header.getByRole('textbox', { name: 'Session title' }).fill('Integrals');
+	await page.keyboard.press('Enter');
+	const failure = header.getByRole('alert');
+	await expect(failure).toContainText('already taken');
+	const barBox = await box(header);
+	for (const part of [failure, header.getByRole('textbox', { name: 'Session title' })]) {
+		const partBox = await box(part);
+		expect(partBox.y).toBeGreaterThanOrEqual(barBox.y);
+		expect(partBox.y + partBox.height).toBeLessThanOrEqual(barBox.y + barBox.height);
+	}
+	await page.mouse.move(800, 500);
+	await page.waitForTimeout(600);
+	await expect(hiddenBars(page)).toHaveCount(0);
+	expect(await box(content(page))).toEqual(before);
+	await shot('lesson-rename-failed.png');
+	await page.unroute(`**/api/sessions/${lesson}`);
+	await header.getByRole('textbox', { name: 'Session title' }).click();
+	await page.keyboard.press('Escape');
+	await page.mouse.move(800, 500);
+	await expectAllHidden(page);
 
 	// Keyboard focus reaches the hidden bar and reveals it.
 	await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());

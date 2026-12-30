@@ -11,6 +11,8 @@
 <script lang="ts">
 	import { Button } from '#lib/components/ui/button/index.js';
 	import PluginIcon from './plugin-icon.svelte';
+	import { topBar } from '#lib/layout/top-bar.svelte.js';
+	import { cn } from '#lib/utils.js';
 	import { plugins } from './plugins.svelte.js';
 	import type { ActionContext, ActionRegistration, PlacementRegistration } from './types.js';
 	import type { PluginRuntime } from './runtime.svelte.js';
@@ -92,9 +94,11 @@
 	<Button
 		variant="ghost"
 		size={iconOnly && item.action.icon ? 'icon' : surface.kind === 'graph' ? 'xs' : 'default'}
-		class={surface.kind === 'sidebar'
-			? 'h-8 justify-start gap-2 px-2 text-[13px] text-muted-foreground hover:bg-sidebar-accent hover:text-foreground coarse:min-h-11'
-			: ''}
+		class={cn(
+			surface.kind === 'sidebar' &&
+				'h-8 justify-start gap-2 px-2 text-[13px] text-muted-foreground hover:bg-sidebar-accent hover:text-foreground coarse:min-h-11',
+			iconOnly && topBar.compact && (item.action.icon ? 'size-7' : 'h-7')
+		)}
 		disabled={busy[item.key] || disabled(item)}
 		title={item.action.name}
 		aria-label={iconOnly && item.action.icon ? item.action.name : undefined}

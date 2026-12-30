@@ -28,10 +28,22 @@
 	const sideChatEnabled = $derived(capture ? canSideChat(capture.found) : false);
 	const askLabel = $derived(tooLong ? 'Shorten selection' : canAsk ? 'Ask' : askDisabledReason);
 
+	/** A pane that is hidden or inert (a tool took over the screen) offers no selection actions. */
+	function paneActive(range: Range): boolean {
+		const owner = range.commonAncestorContainer;
+		const element = owner instanceof Element ? owner : owner.parentElement;
+		return (
+			element !== null &&
+			element.isConnected &&
+			!element.closest('[inert]') &&
+			element.checkVisibility({ visibilityProperty: true })
+		);
+	}
+
 	function update() {
 		capture = undefined;
 		const found = find();
-		if (!found) return;
+		if (!found || !paneActive(found.range)) return;
 		const line =
 			Array.from(found.range.getClientRects()).findLast(
 				(rect) => rect.width > 0 || rect.height > 0
@@ -42,6 +54,20 @@
 			y: Math.min(line.bottom + 6, window.innerHeight - 40)
 		};
 	}
+
+	$effect(() => {
+		const shown = capture;
+		if (!shown) return;
+		const watcher = new MutationObserver(() => {
+			if (!paneActive(shown.found.range)) capture = undefined;
+		});
+		watcher.observe(document.body, {
+			subtree: true,
+			attributes: true,
+			attributeFilter: ['inert', 'class', 'hidden', 'style']
+		});
+		return () => watcher.disconnect();
+	});
 
 	function press(event: PointerEvent) {
 		if (toolbar?.contains(event.target as Node)) return;

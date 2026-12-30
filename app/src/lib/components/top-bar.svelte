@@ -13,15 +13,18 @@
 	}: { class?: string; pin?: boolean; notices?: Snippet; children: Snippet } = $props();
 	let bar = $state<HTMLElement>();
 	let root = $state<HTMLElement>();
+	let hovered: HTMLIFrameElement | undefined;
 	let frameEdge = $state.raw<{ left: number; width: number }>();
+	const sizes = new ResizeObserver(() => hovered && measureFrame());
 	const atEdge = {};
 	const overBar = {};
 	const overFrameStrip = {};
 
 	$effect(() => (bar ? topBar.attach(bar) : undefined));
-	$effect(
-		() => () => [atEdge, overBar, overFrameStrip].forEach((key) => topBar.pointerOver(key, false))
-	);
+	$effect(() => () => {
+		sizes.disconnect();
+		[atEdge, overBar, overFrameStrip].forEach((key) => topBar.pointerOver(key, false));
+	});
 
 	const columnHolds = (left: number) => {
 		const box = root?.getBoundingClientRect();
@@ -35,30 +38,59 @@
 		topBar.pointerOver(atEdge, columnHolds(event.clientX));
 	}
 
-	/** A frame gets the pointer's moves instead of the page, so its top edge gets a strip of ours. */
+	/** The frame under the pointer gets the moves instead of the page, so its top edge gets a strip of ours. */
 	function trackFrame(event: PointerEvent) {
 		if (!topBar.hides) return;
 		const target = event.target;
-		if (target instanceof HTMLIFrameElement) {
-			const { left, width, top } = target.getBoundingClientRect();
-			if (top <= EDGE_PX && event.buttons === 0 && columnHolds(left)) frameEdge = { left, width };
+		if (target instanceof HTMLIFrameElement && event.buttons === 0) {
+			if (hovered !== target) watchSize(target);
+			hovered = target;
+			measureFrame();
 		} else if (!(target instanceof HTMLElement && target.dataset.testid === 'top-bar-frame-edge')) {
-			frameEdge = undefined;
-			topBar.pointerOver(overFrameStrip, false);
+			forgetFrame();
 		}
+	}
+
+	/** Reads the hovered frame again, as it moves under a still pointer when its pane scrolls or resizes. */
+	function measureFrame() {
+		const box = hovered?.getBoundingClientRect();
+		if (
+			!box ||
+			!hovered?.isConnected ||
+			box.top > EDGE_PX ||
+			box.bottom <= 0 ||
+			!columnHolds(box.left)
+		)
+			frameEdge = undefined;
+		else frameEdge = { left: box.left, width: box.width };
+		if (!frameEdge) topBar.pointerOver(overFrameStrip, false);
+	}
+
+	function watchSize(frame: HTMLIFrameElement) {
+		sizes.disconnect();
+		sizes.observe(frame);
+		if (frame.parentElement) sizes.observe(frame.parentElement);
+	}
+
+	function forgetFrame() {
+		sizes.disconnect();
+		hovered = undefined;
+		measureFrame();
 	}
 
 	function leftWindow(event: PointerEvent) {
 		if (event.relatedTarget !== null) return;
 		topBar.pointerOver(atEdge, false);
-		topBar.pointerOver(overFrameStrip, false);
-		frameEdge = undefined;
+		forgetFrame();
 	}
 </script>
+
+<svelte:document onscrollcapture={() => hovered && measureFrame()} />
 
 <svelte:window
 	onpointermovecapture={trackEdge}
 	onpointerovercapture={trackFrame}
+	onresize={() => hovered && measureFrame()}
 	onpointerdowncapture={() => topBar.pointerOver(atEdge, false)}
 	onpointerleavecapture={leftWindow}
 />
@@ -107,7 +139,7 @@
 							: 'Hide the top bar until the pointer reaches the top edge'}
 						aria-pressed={!topBar.autoHide}
 						data-testid="top-bar-pin"
-						class="text-muted-foreground hover:text-foreground @max-sm:hidden"
+						class="size-7 text-muted-foreground hover:text-foreground @max-sm:hidden"
 						onclick={() => topBar.set(!topBar.autoHide)}
 					>
 						{#if topBar.autoHide}<PinOff class="size-4" />{:else}<Pin class="size-4" />{/if}

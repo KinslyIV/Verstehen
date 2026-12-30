@@ -57,6 +57,7 @@
 	import { layout } from '#lib/layout/tiers.svelte.js';
 	import LazyView from '#lib/layout/lazy-view.svelte';
 	import { cn } from '#lib/utils.js';
+	import { topBar } from '#lib/layout/top-bar.svelte.js';
 
 	const loadFilesPanel = () => import('#lib/files/files-panel.svelte');
 	const loadNotesPanel = () => import('#lib/files/notes-panel.svelte');
@@ -554,7 +555,10 @@
 			: `Open right panel · ${panelTabs.find((tab) => tab.value === shownTab)?.label}`}
 		aria-expanded={panelOpen}
 		data-panel-toggle
-		class="text-muted-foreground hover:text-foreground aria-expanded:bg-transparent"
+		class={cn(
+			'text-muted-foreground hover:text-foreground aria-expanded:bg-transparent',
+			topBar.compact && 'size-7'
+		)}
 		onclick={() => void toggleFromHeader()}
 	>
 		<PanelRight class="size-4" />
@@ -584,6 +588,7 @@
 			id={controller.id}
 			title={controller.record?.title ?? ''}
 			onrenamed={renameHandler(controller)}
+			beside
 		/>
 	{/key}
 {/snippet}
@@ -820,7 +825,10 @@
 											size="sm"
 											aria-label={`Open ${label}`}
 											title={value === 'side-chat' ? 'Side chat (Ctrl+J)' : label}
-											class="gap-1.5 px-2 text-[13px] text-muted-foreground"
+											class={cn(
+												'gap-1.5 px-2 text-[13px] text-muted-foreground',
+												topBar.compact && 'h-7'
+											)}
 											data-open-tab={value}
 											onclick={() => void toggleFromHeader(value)}
 										>
@@ -923,6 +931,7 @@
 										aria-label={`Move ${shownPanelMeta.label} to main pane`}
 										title={`Move ${shownPanelMeta.label} to main pane`}
 										data-testid="move-to-main"
+										class={topBar.compact ? 'size-7' : undefined}
 										onclick={() => moveToMain(shownPanelMeta.value)}
 									>
 										<ArrowLeftToLine class="size-4" />
