@@ -9,7 +9,7 @@ spa = root.parent / "app" / "build"
 icons = root.parent / "packaging" / "icons"
 binaries = []
 datas = collect_data_files(
-    "verstehen", includes=["store/migrations/*.sql", "teaching/prompts/**/*.md"]
+    "verstehen", includes=["store/migrations/*.sql", "teaching/prompts/**/*.md", "terminal/integrations/assets/*"]
 )
 datas += collect_data_files(
     "verstehen", include_py_files=True, includes=["core_plugins/**/*"],

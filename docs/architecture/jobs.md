@@ -132,8 +132,8 @@ native MuPDF errors to their built-in Python base type without importing the lib
   blocked schemes, failed requests including fetch and XHR in any frame, HTTP error statuses, probe
   values, a demo over 2 MB, and more); `test_demo_runners.py` runs every fixture against both.
 - **The Qt demo runner** (`desktop/demo_runner.py`) runs on the window process's Qt thread while
-  jobs run in the [server process](frontend-shell.md#desktop-processes), which asks over their
-  private socket. In the window a queued signal starts the check, and an asyncio future carries the
+  jobs run in the [backend process](frontend-shell.md#desktop-processes), which asks over their
+  private socket (with no window open, the check fails and says so). In the window a queued signal starts the check, and an asyncio future carries the
   result back through `call_soon_threadsafe`. Cancelling the waiter aborts the check and deletes its page;
   closing the app aborts every check. Each check gets its own off-the-record profile with HTTP caching disabled and its own page,
   hosted in a `QWebEngineView` that is shown but never on screen (1280x720, Playwright's

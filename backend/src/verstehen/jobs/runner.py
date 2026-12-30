@@ -181,6 +181,10 @@ class JobRunner:
         self.images_lock = asyncio.Lock()
         self.closing = False
 
+    @property
+    def busy(self) -> bool:
+        return bool(self.live)
+
     def is_live(self, job_id: str) -> bool:
         return job_id in self.live
 

@@ -762,6 +762,10 @@ class ServerInstallService:
         self._step: InstallStepId = "ssh_connect"
 
     @property
+    def busy(self) -> bool:
+        return self._task is not None and not self._task.done()
+
+    @property
     def status(self) -> ServerInstallStatus:
         return self._status.model_copy(deep=True)
 

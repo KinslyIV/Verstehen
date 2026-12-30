@@ -41,6 +41,7 @@ from PySide6.QtWebEngineWidgets import QWebEngineView
 from PySide6.QtWidgets import QApplication, QFileDialog, QLabel, QWidget
 
 from verstehen.config import TOKEN_COOKIE, resolve_data_dir
+from verstehen.desktop.backend_link import BackendLink
 from verstehen.desktop.demo_runner import DesktopDemoRunner, register_demo_scheme
 from verstehen.desktop.folder_picker import (
     DesktopFilePicker,
@@ -50,7 +51,8 @@ from verstehen.desktop.folder_picker import (
 from verstehen.desktop.links import navigation_for
 from verstehen.desktop.native_host import NativeHost
 from verstehen.desktop.pages import failure_page, server_stopped_page, stopped_page
-from verstehen.desktop.server_process import ServerProcess, ServerStartupError
+from verstehen.local import WINDOW_COOKIE
+from verstehen.local.client import BackendUnavailable, find_backend, heap_defaults
 from verstehen.logs import configure_logging
 
 WINDOW_SIZE = (1280, 800)
@@ -58,6 +60,8 @@ WINDOW_SIZE = (1280, 800)
 WHEEL_SCROLL_LINES = 6
 # How long a closing window waits for any answer from the page; each answer restarts it.
 NOTES_SILENCE_SECONDS = 15.0
+# How often the stopped page looks for a backend that someone else started.
+BACKEND_POLL_SECONDS = 1.0
 REPOSITORY_ICONS_DIR = Path(__file__).resolve().parents[4] / "packaging" / "icons"
 logger = logging.getLogger(__name__)
 
@@ -143,7 +147,7 @@ class ShellPage(QWebEnginePage):
 
 
 class ShellView(QWebEngineView):
-    """The window's web view; closing it stops the server before the app exits."""
+    """The window's web view; closing it detaches from the backend before the app exits."""
 
     def __init__(self, shell: "DesktopShell") -> None:
         super().__init__()
@@ -237,19 +241,21 @@ class DevToolsView(QWebEngineView):
 
 
 class DesktopShell(QObject):
-    """The Qt window: it shows the starting screen, starts the server process, then loads the app."""
+    """The Qt window: it shows the starting screen, attaches to the backend, then loads the app."""
 
     server_started = Signal()
     server_failed = Signal(str)
     server_exited = Signal()
+    backend_found = Signal()
 
     def __init__(self, app: QApplication) -> None:
         super().__init__()
         app.setWheelScrollLines(WHEEL_SCROLL_LINES)
         self._data_dir = resolve_data_dir(create=False)
         self._closing = False
-        # Set from the moment the server dies until the restarted one has loaded this address.
-        self._return_url: str | None = None
+        # Set from the moment the server dies until the next one has loaded this path.
+        self._return_path: str | None = None
+        self._stop_looking = threading.Event()
         self.demo_runner = DesktopDemoRunner()
         self.profile = QWebEngineProfile("verstehen", self)
         self.profile.setPersistentStoragePath(str(self._data_dir / "webengine"))
@@ -262,7 +268,7 @@ class DesktopShell(QObject):
         native_host = NativeHost(
             self.demo_runner, self.folder_picker, self.file_picker, self.note_picker
         )
-        self.server = ServerProcess(native_host, on_exit=self.server_exited.emit)
+        self.backend_link = BackendLink(native_host, on_lost=self.server_exited.emit)
         self.page = ShellPage(self.profile, self)
         self.page.setBackgroundColor(QColor("#09090b"))
         self.page.renderProcessTerminated.connect(self._renderer_ended)
@@ -278,6 +284,7 @@ class DesktopShell(QObject):
         self.server_started.connect(self._load_app)
         self.server_failed.connect(self._show_failure)
         self.server_exited.connect(self._server_exited)
+        self.backend_found.connect(self._restart_server)
 
     def show(self) -> None:
         self.view.show()
@@ -285,17 +292,15 @@ class DesktopShell(QObject):
             self.view.starting_overlay.raise_()
 
     def start_server(self) -> None:
-        """Start the server and wait for it off the Qt thread; the result returns by signal."""
+        """Attach to the backend off the Qt thread; the result returns by signal."""
         threading.Thread(target=self._start_and_wait, daemon=True).start()
 
     def _start_and_wait(self) -> None:
         if self._closing:
             return
         try:
-            self.server.start()
-            self.server.wait_until_healthy()
-        except ServerStartupError as error:
-            self.server.stop_child()
+            self.backend_link.connect()
+        except BackendUnavailable as error:
             if not self._closing:
                 self.server_failed.emit(str(error))
         else:
@@ -303,31 +308,35 @@ class DesktopShell(QObject):
                 self.server_started.emit()
 
     def _origin(self) -> str:
-        return f"http://127.0.0.1:{self.server.port}"
+        return f"http://127.0.0.1:{self.backend_link.port}"
 
     @Slot()
     def _load_app(self) -> None:
-        if not self.server.running:
+        if not self.backend_link.attached:
             return
         origin = self._origin()
-        cookie = QNetworkCookie(TOKEN_COOKIE.encode(), self.server.token.encode())
-        cookie.setDomain("127.0.0.1")
-        cookie.setPath("/")
-        cookie.setHttpOnly(True)
-        cookie.setSameSitePolicy(QNetworkCookie.SameSite.Strict)
-        self.profile.cookieStore().setCookie(cookie, QUrl(origin))
+        for name, value in (
+            (TOKEN_COOKIE, self.backend_link.token),
+            (WINDOW_COOKIE, self.backend_link.window),
+        ):
+            cookie = QNetworkCookie(name.encode(), value.encode())
+            cookie.setDomain("127.0.0.1")
+            cookie.setPath("/")
+            cookie.setHttpOnly(True)
+            cookie.setSameSitePolicy(QNetworkCookie.SameSite.Strict)
+            self.profile.cookieStore().setCookie(cookie, QUrl(origin))
         self.page.origin = origin
-        url, self._return_url = self._return_url, None
+        path, self._return_path = self._return_path, None
         # Only this load ends the starting screen; a refused Reload link also finishes a load.
         self.page.loadFinished.connect(
             self.view.hide_starting_overlay, Qt.ConnectionType.SingleShotConnection
         )
-        self.page.load(QUrl(url or f"{origin}/"))
+        self.page.load(QUrl(f"{origin}{path or '/'}"))
 
     @Slot(str)
     def _show_failure(self, reason: str) -> None:
         log_path = self._data_dir / "logs" / "verstehen.log"
-        if self._return_url:
+        if self._return_path:
             self._show_server_stopped(f"It didn't restart: {reason}. See {log_path}")
             return
         self.view.hide_starting_overlay()
@@ -353,27 +362,41 @@ class DesktopShell(QObject):
 
     @Slot()
     def _server_exited(self) -> None:
-        """Keep the window open and offer a restart that returns to the same address."""
-        if self._closing or self.server.running:
+        """Keep the window open and offer a restart that returns to the same page."""
+        if self._closing or self.backend_link.attached:
             return
-        self.page.origin = self._origin()
         url = self.page.url().toString()
-        if url.startswith(f"{self.page.origin}/"):
-            self._return_url = url
-        self._return_url = self._return_url or f"{self.page.origin}/"
+        if self.page.origin and url.startswith(f"{self.page.origin}/"):
+            self._return_path = url.removeprefix(self.page.origin)
+        self._return_path = self._return_path or "/"
         self._show_server_stopped("Changes that had not been saved yet may be lost.")
 
     def _show_server_stopped(self, detail: str) -> None:
-        assert self._return_url is not None
+        assert self._return_path is not None
         self.view.hide_starting_overlay()
         self.page.server_stopped = True
-        self.page.show_html(server_stopped_page(detail, self._return_url))
+        self.page.show_html(
+            server_stopped_page(detail, f"{self.page.origin}{self._return_path}")
+        )
+        self._stop_looking.set()
+        self._stop_looking = threading.Event()
+        threading.Thread(
+            target=self._look_for_backend, args=(self._stop_looking,), daemon=True
+        ).start()
+
+    def _look_for_backend(self, stop: threading.Event) -> None:
+        """Reload by itself once another client has started a backend."""
+        while not stop.wait(BACKEND_POLL_SECONDS):
+            if find_backend():
+                self.backend_found.emit()
+                return
 
     @Slot()
     def _restart_server(self) -> None:
         if self._closing or not self.page.server_stopped:
             return
         logger.info("Restarting the server")
+        self._stop_looking.set()
         self.page.server_stopped = False
         self.view.show_starting_overlay()
         self.start_server()
@@ -396,15 +419,17 @@ class DesktopShell(QObject):
         download.accept()
 
     def close(self) -> None:
-        """Close DevTools and stop the server once; called when the window closes."""
+        """Close DevTools and detach from the backend; called when the window closes."""
         if self.devtools is not None:
             self.devtools.close()
         self._closing = True
+        self._stop_looking.set()
+        # Detach first, so the backend reports a closed window, not a cancelled request.
+        self.backend_link.close()
         self.demo_runner.abort_all()
         self.folder_picker.abort_all()
         self.file_picker.abort_all()
         self.note_picker.abort_all()
-        self.server.stop()
 
     def dispose(self) -> None:
         """Delete the pages before the profile, as Qt requires."""
@@ -485,11 +510,6 @@ M_TRIM_THRESHOLD = -1
 M_ARENA_MAX = -8
 
 
-def _has_glibc_tunable(name: str) -> bool:
-    tunables = os.environ.get("GLIBC_TUNABLES", "")
-    return any(entry.split("=", 1)[0] == name for entry in tunables.split(":"))
-
-
 def _apply_glibc_mallopt(option: int, raw: str) -> None:
     try:
         value = int(raw)
@@ -503,14 +523,12 @@ def _apply_glibc_mallopt(option: int, raw: str) -> None:
 
 def configure_heap_limits() -> None:
     """Bound glibc arenas for this process and Linux children, preserving user overrides."""
-    if sys.platform != "linux":
-        return
-    if not _has_glibc_tunable("glibc.malloc.arena_max"):
-        arena_max = os.environ.setdefault("MALLOC_ARENA_MAX", "4")
-        _apply_glibc_mallopt(M_ARENA_MAX, arena_max)
-    if not _has_glibc_tunable("glibc.malloc.trim_threshold"):
-        trim_threshold = os.environ.setdefault("MALLOC_TRIM_THRESHOLD_", "131072")
-        _apply_glibc_mallopt(M_TRIM_THRESHOLD, trim_threshold)
+    options = {
+        "MALLOC_ARENA_MAX": M_ARENA_MAX,
+        "MALLOC_TRIM_THRESHOLD_": M_TRIM_THRESHOLD,
+    }
+    for variable, value in heap_defaults(os.environ).items():
+        _apply_glibc_mallopt(options[variable], value)
 
 
 def log_window_to_file() -> None:

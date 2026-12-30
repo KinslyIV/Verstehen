@@ -28,7 +28,7 @@ LearnHarness spec: behavior from LH, look from T3 Code ([overview](../learnharne
 | `src/lib/components/ui/` | shadcn-svelte components, generated with its CLI (excluded from the comment check) |
 | `src/lib/components/reasoning.svelte` | the thinking row |
 | `src/lib/api/client.ts` (`openExternal`, `onLinkRefused`) | opening an external link with `window.open`, and the `verstehen:link-refused` window event the desktop shell raises when it declines one |
-| `backend/src/verstehen/desktop/` | the Qt shell that hosts this page on the desktop: window, starting and failure pages, link rules, downloads, DevTools, and the server process behind it ([Desktop processes](#desktop-processes)) |
+| `backend/src/verstehen/desktop/`, `local/` | the Qt shell that hosts this page on the desktop (window, starting and failure pages, link rules, downloads, DevTools) and the backend it shares with external agents ([Desktop processes](#desktop-processes)) |
 | `capacitor.config.ts`, `android/` | the Capacitor Android project around the static build (`webDir: build`, `androidScheme: 'http'`, app id `local.verstehen.app`): manifest, backup rules, and `CleartextGuard` / `GuardedWebViewClient` in `android/app/src/main/java/local/verstehen/app/`; generated parts (copied web assets, builds) are git-ignored |
 
 `obsidian-markdown.ts` configures Crepe so saved notes stay readable in Obsidian (no escapes in
@@ -194,7 +194,7 @@ cards in a preview dialog and displays source selection only when restart needs 
   by every answer, so a long save is never cut off) is closed anyway, losing edits it had not sent.
   A page that keeps answering `saving` is waited for. When the renderer dies, the window shows "The
   page stopped working" with a **Reload** link to the same URL (`stopped_page`); the server keeps
-  running. A server that dies is covered in [Desktop processes](#desktop-processes).
+  running. A backend that dies is covered in [Desktop processes](#desktop-processes).
 - **Links and windows:** the window stays on the app's origin. `acceptNavigationRequest` and
   `newWindowRequested` open exactly the ChatGPT sign-in URLs (`auth.openai.com`) and the Claude
   Code setup page in the system browser (`desktop/links.py`); every other navigation is refused.
@@ -249,33 +249,56 @@ cards in a preview dialog and displays source selection only when restart needs 
 
 ## Desktop processes
 
-`python -m verstehen.desktop`, `verstehen desktop` and the packaged app open the **window process**,
-which starts the **server process** as its child (`desktop/`, POSIX only). There is no other desktop
-mode; `--server` and browser-only runs are unrelated and have no window.
+`python -m verstehen.desktop`, `verstehen desktop` and the packaged app open the **window process**.
+It attaches to the **backend process** of its data directory, and starts one if none is running
+(`local/`, POSIX only). External agents on this machine use the same backend. `--server` and
+browser-only runs are unrelated and have neither.
 
-| | Window process | Server process |
+| | Window process | Backend process |
 |---|---|---|
-| Entry | `shell.run_desktop` | `server.main`: `-m verstehen.desktop.server`, or the packaged app run with `--desktop-server-child` |
-| Owns | the window and web profile, native dialogs, demo checks, the listener, the token | the app (`create_app`), the database, turns, jobs, terminals |
+| Entry | `shell.run_desktop` | `local.server.main`: `-P -m verstehen.local.server`, or the packaged app run with `--local-backend` |
+| Owns | the window and web profile, native dialogs, demo checks | the listener and tokens, the app (`create_app`), the database, turns, jobs, terminals |
 | Never loads | the app, uvicorn, the store (`cli.py` imports them only for the modes that need them) | Qt |
-| Log | `logs/desktop.log` | `logs/verstehen.log` |
+| Log | `logs/desktop.log` | `logs/verstehen.log` (crash output in `logs/backend-stderr.log`) |
 
-- **What they inherit and say.** The child gets two file descriptors: the listener and one end of a
-  private socket pair. Neither is passed on to what the server starts. The token is the window's
-  first message, never in argv or the environment. Messages are JSON lines (`messages.py`): the
-  server says `ready` or `start-failed`, and asks for `demo-run`, `pick-folder`, `pick-files` and
+- **One per data directory.** The backend holds an exclusive `flock` on `<data dir>/backend.lock`
+  until it exits, and writes its pid, control socket and port there (`local/endpoint.py`). Callers
+  that race each start one; the losers exit with code 3 and everyone connects to the winner. It
+  runs in its own session with no standard streams of its starter, and its working directory is the
+  data directory, so it outlives whoever started it.
+- **The control socket** is a Unix socket in a `0700` directory (`$XDG_RUNTIME_DIR/verstehen`, else
+  `/tmp/verstehen-<uid>`); a directory that is a link or open to others is refused. Messages are JSON
+  lines (`messages.py`). A connection says `hello` and gets `welcome` (port, token, build) once the
+  app listens, or `start-failed`. No token is in argv, the environment, a file or a log.
+- **Two tokens per backend run.** A window gets the window token (the cookie, everything). A client
+  gets the client token, accepted only as `Authorization: Bearer` on `/api/code/external/…` and
+  `/api/health`.
+- **External clients** call `verstehen.local.client.connect_backend()`: it starts the backend if
+  needed and returns `BackendConnection(base_url, token, pid)`, or raises `BackendUnavailable` (a
+  `RuntimeError`). It blocks, so async code runs it in a thread. A restart changes the port and the
+  token: after a refused connection or a 401 or 403, reconnect once. It never loads the app or Qt.
+- **A window stays connected.** The backend asks it for `demo-run`, `pick-folder`, `pick-files` and
   the note dialogs (`window_link.py`); the window answers on a loop thread of its own
-  (`native_host.py`), and cancelling either side cancels the other.
-- **The listener** stays with the window (`server_process.py`), so the page's address, and with it
-  its `localStorage`, survives a restart. It prefers port 28420 (`VERSTEHEN_DESKTOP_PORT`), else any
-  free one.
-- **Server death.** The window stays and shows **The server stopped** with **Reload**. Following it
-  starts a new child on the same listener and returns to the same address; requests queued while no
-  server ran are dropped, not replayed. A restart that fails says why and offers Reload again.
-  Nothing restarts by itself.
-- **Shutdown.** Closing the window (after notes are saved) sends the child SIGTERM and kills it after
-  10 s. The child is in its own process group, so Ctrl+C in a terminal reaches only the window. A
-  child whose socket closes, because the window was killed, stops itself the same way.
+  (`native_host.py`), and cancelling either side cancels the other. With several windows, a
+  request's `verstehen_window` cookie picks the window that made it, else the newest is asked. With
+  none, a demo check fails and says no window is open.
+- **Environment.** A backend inherits its starter's environment without the markers of a Claude
+  Code session. The first window to attach replaces it with its own, so terminals and provider CLIs
+  see what they did when the window started its own server.
+- **Port.** The backend prefers port 28420 (`VERSTEHEN_DESKTOP_PORT`), then the port the last one
+  used, then any free one, so the page's address, and with it its `localStorage`, survives a restart.
+- **Backend death.** The window stays and shows **The server stopped** with **Reload**, which starts
+  or attaches to a backend and returns to the same page. It also reloads by itself once another
+  client has started a healthy backend; it never starts one unasked. A failed start says why.
+- **Closing the window** (after notes are saved) only detaches. When the last window detaches, or is
+  killed, the backend closes every terminal. Turns and jobs carry on.
+- **Idle shutdown.** The backend exits after 15 minutes (`VERSTEHEN_IDLE_MINUTES`) with no window,
+  no request in flight and no unfinished turn, compaction, job, extraction, side chat, note edit,
+  title, syllabus refresh or server install (`app.state.busy` in `app.py`). Any request or new
+  client restarts the clock. A new kind of background work must join `busy`.
+- **Upgrades.** A caller asks a backend from another build (`build_id`) with no other window to
+  stop, and starts a new one. The backend refuses while a request or background work is
+  unfinished, and the caller then uses it as it is.
 
 ## Workspace controls
 

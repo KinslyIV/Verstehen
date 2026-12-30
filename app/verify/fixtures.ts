@@ -329,6 +329,7 @@ export const test = base.extend<
 		fakeNotePicker: 'temp' | 'cancel' | 'none';
 		/** Puts fake `claude`, `codex`, and `pi` programs first on the backend's PATH (see fake_code_agents). */
 		fakeAgents: boolean;
+		isolatedAgentHome: boolean;
 		/** Offers the scripted stand-in for `agy` (fake_agy) as the Antigravity account. */
 		fakeAntigravity: boolean;
 		/** Offers the scripted stand-in for `codex` (fake_codex) with this reply script, or no fake. */
@@ -388,6 +389,7 @@ export const test = base.extend<
 	fakeFilePicker: ['none', { option: true }],
 	fakeNotePicker: ['none', { option: true }],
 	fakeAgents: [false, { option: true }],
+	isolatedAgentHome: [false, { option: true }],
 	fakeAntigravity: [false, { option: true }],
 	fakeCodex: ['', { option: true }],
 	ligatureTestFont: [false, { option: true }],
@@ -499,6 +501,7 @@ export const test = base.extend<
 			fakeNotePicker,
 			pickedNote,
 			fakeAgents,
+			isolatedAgentHome,
 			fakeAntigravity,
 			fakeCodex,
 			ligatureTestFont,
@@ -539,8 +542,24 @@ export const test = base.extend<
 			env.PATH = `${fakeAgentsDirectory}:${env.PATH ?? ''}`;
 			env.CODEX_HOME = resolve(dataDirectory, 'codex-home');
 		}
+		if (isolatedAgentHome) {
+			const home = resolve(dataDirectory, 'agent-home');
+			await mkdir(home, { recursive: true });
+			Object.assign(env, {
+				HOME: home,
+				XDG_CONFIG_HOME: resolve(home, '.config'),
+				XDG_DATA_HOME: resolve(home, '.local/share'),
+				CODEX_HOME: resolve(home, '.codex'),
+				CLAUDE_CONFIG_DIR: resolve(home, '.claude'),
+				PI_CONFIG_DIR: resolve(home, '.omp')
+			});
+			delete env.PI_CODING_AGENT_DIR;
+			delete env.OMP_PROFILE;
+			delete env.PI_PROFILE;
+		}
 		const zshConfig = resolve(dataDirectory, 'zsh');
 		await mkdir(zshConfig, { recursive: true });
+		await writeFile(resolve(zshConfig, '.zshenv'), 'skip_global_compinit=1\n');
 		await writeFile(resolve(zshConfig, '.zshrc'), "PROMPT='%1~ %# '\n");
 		env.ZDOTDIR = zshConfig;
 		if (ligatureTestFont) {

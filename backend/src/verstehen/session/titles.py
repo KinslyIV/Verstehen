@@ -84,6 +84,10 @@ class TitleService:
                 "Title generation failed for session %s; no retry", session_id
             )
 
+    @property
+    def busy(self) -> bool:
+        return bool(self.tasks)
+
     async def close(self) -> None:
         tasks = list(self.tasks)
         for task in tasks:

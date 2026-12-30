@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from backend.tests.shell.process_support import stop_backend
 from verstehen.desktop.links import navigation_for
 from verstehen.desktop.pages import failure_page
 
@@ -77,15 +78,20 @@ def run_probe(
         "VERSTEHEN_SPA_DIR": str(spa_dir),
         "QT_QPA_PLATFORM": "offscreen",
         "QTWEBENGINE_CHROMIUM_FLAGS": "--disable-gpu --no-sandbox",
+        # A closed window leaves its backend behind until it is idle this long.
+        "VERSTEHEN_IDLE_MINUTES": "0.05",
     }
-    done = subprocess.run(
-        [sys.executable, str(script), *args],
-        env=env,
-        capture_output=True,
-        text=True,
-        timeout=timeout,
-        check=False,
-    )
+    try:
+        done = subprocess.run(
+            [sys.executable, str(script), *args],
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            check=False,
+        )
+    finally:
+        stop_backend(tmp_path / "data")
     assert done.returncode == 0, done.stderr
     return json.loads(done.stdout.splitlines()[-1])
 
@@ -447,4 +453,16 @@ def test_a_dead_server_leaves_the_window_open_and_reload_restarts_it(tmp_path: P
     assert result["same_url"] is True
     assert result["draft"] == "kept"
     assert result["health"] == 200
-    assert result["server_left_after_close"] is False
+    assert result["server_left_after_idling"] is False
+
+
+@pytest.mark.slow
+def test_the_window_reconnects_to_a_backend_a_client_started(tmp_path: Path):
+    health = "fetch('/api/health').then(r => window.health = r.status);"
+    result = run_renderer_probe(tmp_path, "client-restarts", health, timeout=120)
+    assert result == {
+        "reconnected_to_the_clients": True,
+        "same_url": True,
+        "draft": "kept",
+        "health": 200,
+    }

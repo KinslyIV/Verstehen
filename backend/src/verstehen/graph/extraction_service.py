@@ -23,6 +23,7 @@ from verstehen.graph.coverage import (
     SessionCoverage,
     batch_runs,
     code_coverage_of,
+    code_message_slot,
     coverage_of,
 )
 from verstehen.graph.errors import GraphRefused
@@ -46,6 +47,7 @@ from verstehen.providers.resolve import (
 from verstehen.providers.usage import UsageModel
 from verstehen.store.code_sessions import CodeAgentConversationsStore
 from verstehen.store.entries import EntriesStore, Entry, EntryUsage
+from verstehen.store.external_conversations import ExternalConversationsStore
 from verstehen.store.graph import CoverageEntry, GraphStore, NotesSource, timestamp
 from verstehen.store.sessions import Session, SessionsStore
 from verstehen.store.settings import SettingsStore
@@ -197,6 +199,9 @@ class ExtractionService:
             entries_store,
         )
         self.conversations_store = conversations_store
+        self.external_conversations_store = ExternalConversationsStore(
+            conversations_store.database
+        )
         self.settings_store, self.resolver_service, self.provider_policy = (
             settings_store,
             resolver_service,
@@ -216,6 +221,10 @@ class ExtractionService:
         self.graph_deletions = 0
         self.closing = False
         self.last_started_at = 0
+
+    @property
+    def busy(self) -> bool:
+        return bool(self.tasks or self.rechecks)
 
     def running(self, source: str | None = None) -> bool:
         return source in self.tasks if source is not None else bool(self.tasks)
@@ -268,9 +277,31 @@ class ExtractionService:
     ) -> tuple[Coverage, int, list[str]]:
         """The coverage of a Code session's readable transcripts, their message count, and why any was unreadable."""
         history = await self.conversations_store.history(session_id)
-        messages, unreadable = await asyncio.to_thread(read_history, history)
+        retained, paused = await self.external_conversations_store.history_with_pauses(
+            session_id
+        )
+        messages, unreadable = await asyncio.to_thread(
+            read_history, history, retained, paused
+        )
+        inherited: set[str] = set()
+        if messages:
+            owners = (
+                await self.external_conversations_store.shared_messages_by_other_source(
+                    session_id
+                )
+            )
+            for owner, shared_messages in owners.items():
+                previously_covered = {
+                    row.fp for row in await self.graph_store.read_coverage(owner)
+                }
+                overlap = await asyncio.to_thread(
+                    lambda: {
+                        code_message_slot(message).fp for message in shared_messages
+                    }
+                )
+                inherited.update(overlap.intersection(previously_covered))
         cov = await asyncio.to_thread(
-            code_coverage_of, messages, coverage_rows, session_id
+            code_coverage_of, messages, coverage_rows, session_id, inherited
         )
         return cov, len(messages), unreadable
 

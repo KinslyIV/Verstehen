@@ -4,11 +4,16 @@ import socket
 
 import pytest
 
-from verstehen.desktop.channel import Channel
-from verstehen.desktop.messages import TO_WINDOW, Start
 from verstehen.desktop.native_host import NativeHost
-from verstehen.desktop.window_link import WindowError, WindowLink
 from verstehen.jobs.workers.headless import DemoRunResult
+from verstehen.local.channel import Channel
+from verstehen.local.messages import FROM_BACKEND, TO_BACKEND
+from verstehen.local.window_link import (
+    WindowError,
+    WindowLink,
+    Windows,
+    requesting_window,
+)
 
 TOKEN = "secret-token-" * 6
 
@@ -54,8 +59,8 @@ class Window:
         self.shown.append(path)
 
 
-def connect(window: Window) -> tuple[WindowLink, Channel]:
-    """A server-side link answered by `window`, and the window's end of the channel."""
+def connect(window: Window, windows: Windows, name: str = "one") -> Channel:
+    """Attach `window` to the backend's `windows`; returns the window's end of the channel."""
     host = NativeHost(window.demo_runner, window.pick_folder, window.pick_files, window)
     ours, theirs = socket.socketpair()
     work = {}
@@ -66,8 +71,17 @@ def connect(window: Window) -> tuple[WindowLink, Channel]:
         elif message.type == "cancel":
             work[message.id].cancel()
 
-    channel = Channel(ours, TO_WINDOW, received, lambda: None)
-    return WindowLink(theirs), channel
+    channel = Channel(ours, FROM_BACKEND, received, lambda: None)
+
+    def answered(message) -> None:
+        link.received(message)
+
+    server = Channel(theirs, TO_BACKEND, answered, lambda: windows.detach(link))
+    link = WindowLink(name, server.send)
+    windows.attach(link)
+    channel.start()
+    server.start()
+    return channel
 
 
 async def until(condition) -> None:
@@ -77,43 +91,61 @@ async def until(condition) -> None:
 
 
 def test_each_request_returns_what_the_window_answered():
-    window = Window()
-    link, channel = connect(window)
+    window, windows = Window(), Windows()
+    channel = connect(window, windows)
 
     async def ask() -> None:
-        result = await link.demo_runner("<p>é\n</p>", "1")
+        result = await windows.demo_runner("<p>é\n</p>", "1")
         assert result == DemoRunResult(probed=True, probe_result={"html": "<p>é\n</p>"})
-        assert await link.folder_picker() == "/chosen"
-        assert await link.file_picker() == ["/a.pdf", "/b.md"]
-        assert await link.note_picker.open() == "/note.md"
-        assert await link.note_picker.create() is None
-        await link.note_picker.show_folder("/notes")
+        assert await windows.folder_picker() == "/chosen"
+        assert await windows.file_picker() == ["/a.pdf", "/b.md"]
+        assert await windows.note_picker.open() == "/note.md"
+        assert await windows.note_picker.create() is None
+        await windows.note_picker.show_folder("/notes")
         assert window.shown == ["/notes"]
         window.folder, window.files = None, []
-        assert await link.folder_picker() is None
-        assert await link.file_picker() == []
+        assert await windows.folder_picker() is None
+        assert await windows.file_picker() == []
 
     asyncio.run(ask())
     channel.close()
+
+
+def test_a_call_goes_to_the_window_that_asked_and_else_to_the_newest():
+    first, second, windows = Window(), Window(), Windows()
+    first.folder, second.folder = "/first", "/second"
+    channels = [connect(first, windows, "a"), connect(second, windows, "b")]
+
+    async def ask() -> None:
+        assert await windows.folder_picker() == "/second"
+        requesting_window.set("a")
+        assert await windows.folder_picker() == "/first"
+        requesting_window.set("gone")
+        assert await windows.folder_picker() == "/second"
+
+    asyncio.run(ask())
+    for channel in channels:
+        channel.close()
 
 
 def test_a_window_failure_reaches_the_caller_with_its_reason():
-    link, channel = connect(Window())
+    windows = Windows()
+    channel = connect(Window(), windows)
 
     async def ask() -> None:
         with pytest.raises(WindowError, match="no renderer"):
-            await link.demo_runner("fail")
+            await windows.demo_runner("fail")
 
     asyncio.run(ask())
     channel.close()
 
 
-def test_cancelling_in_the_server_cancels_the_work_in_the_window():
-    window = Window()
-    link, channel = connect(window)
+def test_cancelling_in_the_backend_cancels_the_work_in_the_window():
+    window, windows = Window(), Windows()
+    channel = connect(window, windows)
 
     async def ask() -> None:
-        task = asyncio.create_task(link.demo_runner("wait"))
+        task = asyncio.create_task(windows.demo_runner("wait"))
         await until(window.started.is_set)
         task.cancel()
         with pytest.raises(asyncio.CancelledError):
@@ -125,54 +157,41 @@ def test_cancelling_in_the_server_cancels_the_work_in_the_window():
 
 
 def test_a_closing_window_cancels_the_request():
-    window = Window()
+    window, windows = Window(), Windows()
     window.closing = True
-    link, channel = connect(window)
+    channel = connect(window, windows)
 
     async def ask() -> None:
         with pytest.raises(asyncio.CancelledError):
-            await link.folder_picker()
+            await windows.folder_picker()
 
     asyncio.run(ask())
     channel.close()
 
 
-def test_a_vanished_window_cancels_waiting_and_later_requests_and_reports_it():
-    window = Window()
-    host = NativeHost(window.demo_runner, window.pick_folder, window.pick_files, window)
-    ours, theirs = socket.socketpair()
-    gone: list[bool] = []
-    link = WindowLink(theirs, lambda: gone.append(True))
+def test_a_vanished_window_fails_what_it_was_asked_and_nothing_hangs_afterwards():
+    window, windows = Window(), Windows()
+    channel = connect(window, windows)
 
     async def ask() -> None:
-        task = asyncio.create_task(link.demo_runner("wait"))
-        await asyncio.sleep(0.05)
-        ours.close()
-        with pytest.raises(asyncio.CancelledError):
+        task = asyncio.create_task(windows.demo_runner("wait"))
+        await until(window.started.is_set)
+        channel.close()
+        with pytest.raises(WindowError, match="window closed"):
             await task
-        with pytest.raises(asyncio.CancelledError):
-            await link.folder_picker()
-        await until(lambda: gone)
+        await until(lambda: not windows.count)
+        with pytest.raises(WindowError, match="No Verstehen window is open"):
+            await windows.folder_picker()
 
     asyncio.run(ask())
-    assert host
-
-
-def test_the_token_arrives_over_the_channel():
-    ours, theirs = socket.socketpair()
-    link = WindowLink(theirs)
-    channel = Channel(ours, TO_WINDOW, lambda _: None, lambda: None)
-    channel.send(Start(token=TOKEN))
-    assert link.wait_for_token(5) == TOKEN
-    channel.close()
 
 
 def test_an_invalid_message_closes_the_channel_without_logging_it(caplog):
     ours, theirs = socket.socketpair()
     gone: list[bool] = []
-    link = WindowLink(theirs, lambda: gone.append(True))
-    ours.sendall(json.dumps({"type": "start", "tokens": TOKEN}).encode() + b"\n")
-    assert link.wait_for_token(5) is None
+    server = Channel(theirs, TO_BACKEND, lambda _: None, lambda: gone.append(True))
+    server.start()
+    ours.sendall(json.dumps({"type": "hello", "tokens": TOKEN}).encode() + b"\n")
     asyncio.run(until(lambda: gone))
     assert "invalid message" in caplog.text
     assert TOKEN not in caplog.text

@@ -1,26 +1,33 @@
 <script lang="ts">
 	import { FileText } from '@lucide/svelte';
 	import { resolve } from '$app/paths';
+	import { clientMode } from '#lib/api/connection.js';
 	import ToolContent from '#lib/questions/tool-content.svelte';
 	import { placeNodeCard } from './card-placement.js';
+	import CodeSourceDialog from './code-source-dialog.svelte';
 
 	let {
+		nodeId,
 		name,
 		statement,
 		sourceIds,
 		titles,
 		fileSources,
+		codeSourceIds,
 		anchor,
 		ondelete
 	}: {
+		nodeId: string;
 		name: string;
 		statement: string;
 		sourceIds: string[];
 		titles: Record<string, string>;
 		fileSources: Record<string, string>;
+		codeSourceIds: string[];
 		anchor: { x: number; y: number };
 		ondelete: () => void;
 	} = $props();
+	const desktopClient = clientMode() !== 'remote';
 	let card = $state<HTMLDivElement>();
 
 	$effect(() => {
@@ -64,6 +71,8 @@
 							{fileSources[sourceId]}
 						</span>
 					</div>
+				{:else if desktopClient && codeSourceIds.includes(sourceId)}
+					<CodeSourceDialog {nodeId} sessionId={sourceId} title={titles[sourceId] ?? sourceId} />
 				{:else}
 					<a
 						href={resolve('/(lesson)/session/[id]', { id: sourceId })}

@@ -12,12 +12,20 @@ notebooks stay local while paired records and images use normal sync.
 See [storage](architecture/store.md#learnharness-import-and-export).
 
 > One page: where the project is, the next step, and open questions. History lives in git and the
-> PRs. Last update: 2026-12-29 (the desktop's server in its own process, syllabus coverage refresh after
-> a done block, saved answer drafts,
-> Codex idle stop, Marimo Visualizer).
+> PRs. Last update: 2026-12-30 (local external agents, the desktop's server in its own process,
+> syllabus coverage refresh after a done block, saved answer drafts, Codex idle stop, Marimo Visualizer).
 
 ## Where we are
 
+- **[Local external agents](plans/external-agents.md)** are built: desktop Settings and the CLI
+  manage local integrations for Claude Code, Codex, pi and Oh My Pi (with automatic updates,
+  conflict reporting, and repair), generic MCP clients connect via `verstehen mcp`, the desktop
+  and external agents share an on-demand local backend with configurable idle shutdown, and the
+  desktop graph opens a Code concept's source message with neighboring prose from retained or
+  embedded history. See [external tools and hooks](architecture/terminal.md#external-tools-and-hooks),
+  [graph](architecture/graph.md), and [decisions](decisions.md#waiting-for-your-review). Live
+  external agent clients (Claude Code, Codex `/hooks` trust, pi, Oh My Pi), real desktop
+  idle/reconnect behavior, and macOS remain laptop hand checks.
 - A long lesson opens on its newest messages with **Load previous messages** above
   ([frontend shell](architecture/frontend-shell.md)). On the laptop, a 150-exchange lesson is fully
   loaded in under 2 s instead of over 9 s, with about 140 MB less memory. A jump to the oldest

@@ -9,7 +9,7 @@ import {
 	saveConnection,
 	type ServerConnection
 } from './connection';
-import type { components, operations } from './schema';
+import type { components, operations, paths } from './schema';
 
 export type SessionDetail = components['schemas']['SessionDetail'];
 export type SessionItem = components['schemas']['SessionItem'];
@@ -39,6 +39,7 @@ export type CodexSignIn = components['schemas']['CodexSignIn'];
 export type SignInStatus = components['schemas']['SignInStatus'];
 export type GraphSnapshot = components['schemas']['GraphSnapshot'];
 export type GraphTitles = components['schemas']['GraphTitles'];
+export type ConversationSource = components['schemas']['ConversationSource'];
 export type GraphNode = components['schemas']['GraphNode'];
 export type GraphChain = components['schemas']['GraphChain'];
 export type GraphRenderSettings = components['schemas']['GraphRenderSettings'];
@@ -999,6 +1000,13 @@ export async function getGraph(signal?: AbortSignal): Promise<GraphSnapshot> {
 export async function getGraphTitles(signal?: AbortSignal): Promise<GraphTitles> {
 	return requestJson('/api/graph/titles', { signal });
 }
+export async function getGraphCodeSource(
+	nodeId: string,
+	sessionId: string
+): Promise<ConversationSource> {
+	const query = new URLSearchParams({ session_id: sessionId });
+	return requestJson(`/api/graph/nodes/${encodeURIComponent(nodeId)}/code-source?${query}`);
+}
 /** Saves the layout; resolves with the graph revision the save produced. */
 export async function putGraphPositions(
 	positions: Record<string, { x: number; y: number }>
@@ -1264,6 +1272,21 @@ export async function getTerminalFontFile(
 	const query = `family=${encodeURIComponent(family)}&style=${style}`;
 	const response = await request(`/api/terminal/font-file?${query}`);
 	return response.arrayBuffer();
+}
+
+export type ExternalIntegration = components['schemas']['IntegrationStatus'];
+export type ExternalIntegrationAction =
+	paths['/api/code/integrations/{agent}/{action}']['post']['parameters']['path']['action'];
+
+export function listExternalIntegrations(): Promise<components['schemas']['IntegrationSettings']> {
+	return requestJson('/api/code/integrations');
+}
+
+export function manageExternalIntegration(
+	agent: ExternalIntegration['agent'],
+	action: ExternalIntegrationAction
+): Promise<ExternalIntegration> {
+	return requestJson(`/api/code/integrations/${agent}/${action}`, { method: 'POST' });
 }
 
 export type TransferPreview = components['schemas']['TransferPreview'];
