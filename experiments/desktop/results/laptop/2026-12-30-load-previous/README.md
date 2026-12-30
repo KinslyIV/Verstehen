@@ -12,6 +12,8 @@ All figures, per pair: [`tables.txt`](tables.txt); raw runs: [`pairs/`](pairs/).
 **Total** is PSS+swap of every app process. **Late** is the share of frames over 17 ms.
 **Visible** is click to painted; **settled** is click to the last DOM change or long task.
 
+The reworked fill (05579068) is measured in [`fill-05579068/`](fill-05579068/README.md).
+
 ## 150-exchange lesson
 
 | | A | B |

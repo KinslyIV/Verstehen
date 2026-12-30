@@ -33,3 +33,4 @@ Headless on Pixal, replace the compositor with `xvfb-run -a -s "-screen 0 1920x1
 `load_previous.sh <compositor-dir> <out-dir> <builds-dir> [rounds]` runs `load_previous.py` on the
 builds `<builds-dir>/A` and `B` in alternating order; `MODES` picks from `full all jump short`.
 Results: [2026-12-30](../../results/laptop/2026-12-30-load-previous/README.md).
+Modes `fill`, `plan` and `screens` came with the reworked fill; `SIDES="A C"` picks the builds.

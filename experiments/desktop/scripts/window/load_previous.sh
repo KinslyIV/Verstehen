@@ -1,5 +1,6 @@
 #!/bin/sh
-# usage: load_previous.sh <headless-hyprland-dir> <output-dir> <builds-dir with A and B> [rounds]
+# usage: load_previous.sh <headless-hyprland-dir> <output-dir> <builds-dir> [rounds]
+# SIDES names the two builds in <builds-dir> (default "A B"), MODES the runs.
 # Run from the checkout whose backend serves both builds. A launch holds the heavy and checks locks,
 # nothing is held while waiting, and the third identical failure stops everything.
 set -u
@@ -41,11 +42,11 @@ one() {
 	done
 	echo "done $mode $side $round"
 }
+set -- ${SIDES:-A B}
 for round in $(seq 1 "$rounds"); do
-	if [ $((round % 2)) = 1 ]; then order="A B"; else order="B A"; fi
+	if [ $((round % 2)) = 1 ]; then order="$1 $2"; else order="$2 $1"; fi
 	for mode in ${MODES:-full all jump short}; do
 		for side in $order; do
-			[ "$mode" = all ] && [ "$side" = A ] && continue
 			one "$side" "$mode" "$round"
 		done
 	done
