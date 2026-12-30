@@ -1,3 +1,4 @@
+import { ABORTED } from '#lib/abort.js';
 import { beforeEach, expect, test, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
@@ -27,7 +28,7 @@ test('aborting_while_the_document_is_loading_destroys_the_loading_task_and_worke
 	const controller = new AbortController();
 	void openPdfDocument(new Uint8Array(), controller.signal);
 	await vi.waitFor(() => expect(mocks.getDocument).toHaveBeenCalled());
-	controller.abort();
+	controller.abort(ABORTED);
 	await vi.waitFor(() => expect(mocks.workerDestroy).toHaveBeenCalledTimes(1));
 	expect(mocks.destroy).toHaveBeenCalledTimes(1);
 });
@@ -71,7 +72,7 @@ test('aborting_an_open_document_also_destroys_its_worker', async () => {
 	mocks.getDocument.mockReturnValue({ promise: Promise.resolve({}), destroy: mocks.destroy });
 	const controller = new AbortController();
 	await openPdfDocument(new Uint8Array(), controller.signal);
-	controller.abort();
+	controller.abort(ABORTED);
 	await vi.waitFor(() => expect(mocks.workerDestroy).toHaveBeenCalledTimes(1));
 });
 

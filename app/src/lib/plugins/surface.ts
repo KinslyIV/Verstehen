@@ -1,3 +1,4 @@
+import { ABORTED } from '#lib/abort.js';
 import { untrack } from 'svelte';
 import type { Cleanup } from './types.js';
 
@@ -35,7 +36,7 @@ export function mountSurface(
 		}
 	})();
 	return () => {
-		lifetime.abort();
+		lifetime.abort(ABORTED);
 		void runCleanup(cleanup);
 		child.remove();
 	};

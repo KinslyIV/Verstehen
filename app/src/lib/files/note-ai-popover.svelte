@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { ABORTED } from '#lib/abort.js';
 	import 'katex/dist/katex.min.css';
 	import '#lib/markdown/markdown.css';
 	import { LoaderCircle, Sparkles, Square } from '@lucide/svelte';
@@ -108,7 +109,7 @@
 	}
 
 	function stop() {
-		running?.abort();
+		running?.abort(ABORTED);
 		promptBox?.focus();
 	}
 
@@ -131,7 +132,7 @@
 		void submit();
 	}
 
-	onDestroy(() => untrack(() => running)?.abort());
+	onDestroy(() => untrack(() => running)?.abort(ABORTED));
 </script>
 
 {#snippet toggle(label: string, pressed: boolean, onclick: () => void)}

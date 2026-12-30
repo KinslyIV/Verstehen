@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { ABORTED } from '#lib/abort.js';
 	import { ImageOff } from '@lucide/svelte';
 	import { getImage, type UserImage } from '#lib/api/client.js';
 	import SendToPadButton from '#lib/plugins/send-to-pad-button.svelte';
@@ -30,7 +31,7 @@
 				if (!controller.signal.aborted) failed = true;
 			});
 		return () => {
-			controller.abort();
+			controller.abort(ABORTED);
 			if (objectUrl) URL.revokeObjectURL(objectUrl);
 		};
 	});

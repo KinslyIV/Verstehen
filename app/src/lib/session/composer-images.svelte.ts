@@ -1,3 +1,4 @@
+import { ABORTED } from '#lib/abort.js';
 import {
 	ApiError,
 	getImage,
@@ -249,7 +250,7 @@ export class ComposerImages {
 	}
 
 	private discard(item: PendingImage): void {
-		item.controller?.abort();
+		item.controller?.abort(ABORTED);
 		if (item.previewUrl) URL.revokeObjectURL(item.previewUrl);
 	}
 

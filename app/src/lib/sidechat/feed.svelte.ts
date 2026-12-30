@@ -1,3 +1,4 @@
+import { ABORTED } from '#lib/abort.js';
 import {
 	ApiError,
 	askSideChat,
@@ -217,7 +218,7 @@ export class SideChatFeed {
 				? previous.requestId
 				: `ask_${crypto.randomUUID().replaceAll('-', '')}`;
 		this.uncertain = { segment, text, quote, imageKey, requestId };
-		this.connection?.controller.abort();
+		this.connection?.controller.abort(ABORTED);
 		this.connection = undefined;
 		this.revision++;
 		this.errors = withoutKey(this.errors, threadId);
@@ -337,7 +338,7 @@ export class SideChatFeed {
 			throw error;
 		}
 		if (this.connection?.threadId === threadId) {
-			this.connection.controller.abort();
+			this.connection.controller.abort(ABORTED);
 			this.connection = undefined;
 		}
 		this.uncertain = undefined;
@@ -414,8 +415,8 @@ export class SideChatFeed {
 	}
 
 	dispose(): void {
-		this.lifetime.abort();
-		this.connection?.controller.abort();
+		this.lifetime.abort(ABORTED);
+		this.connection?.controller.abort(ABORTED);
 		for (const draft of Object.values(this.imageDrafts)) draft.clear();
 		this.imageDrafts = {};
 	}
@@ -487,14 +488,14 @@ export class SideChatFeed {
 	private attachViewed(): void {
 		if (this.threadId && this.threadId in this.live) this.attach(this.threadId);
 		else if (this.connection && this.connection.threadId !== this.threadId) {
-			this.connection.controller.abort();
+			this.connection.controller.abort(ABORTED);
 			this.connection = undefined;
 		}
 	}
 
 	private attach(threadId: string): void {
 		if (this.connection?.threadId === threadId) return;
-		this.connection?.controller.abort();
+		this.connection?.controller.abort(ABORTED);
 		const connection = { threadId, controller: new AbortController() };
 		this.connection = connection;
 		void this.consume(connection);
@@ -508,7 +509,7 @@ export class SideChatFeed {
 		try {
 			while (!terminal && !controller.signal.aborted) {
 				const run = new AbortController();
-				const stopRun = () => run.abort();
+				const stopRun = () => run.abort(ABORTED);
 				const stopOnResume = live.onResume(stopRun);
 				controller.signal.addEventListener('abort', stopRun);
 				try {

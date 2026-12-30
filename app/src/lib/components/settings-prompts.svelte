@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { ABORTED } from '#lib/abort.js';
 	import { onDestroy, onMount, tick } from 'svelte';
 	import SettingsSwitch from './settings-switch.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -25,7 +26,7 @@
 	const sections = $derived(prompts ? sectionedSegments(prompts, desktop) : []);
 
 	async function load(background = false) {
-		reading?.abort();
+		reading?.abort(ABORTED);
 		const own = (reading = new AbortController());
 		if (!background) status = 'loading';
 		try {
@@ -45,7 +46,7 @@
 			() => {}
 		);
 	});
-	onDestroy(() => reading?.abort());
+	onDestroy(() => reading?.abort(ABORTED));
 
 	/** Shows an acknowledged switch at once, without clearing or dimming the list. */
 	function showSwitch(path: string, enabled: boolean) {

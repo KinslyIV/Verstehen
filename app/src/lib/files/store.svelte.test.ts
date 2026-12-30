@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { cdp } from 'vitest/browser';
 import * as api from '#lib/api/client.js';
 import { SessionFilesController, directoryKey } from './store.svelte.js';
 
@@ -713,4 +714,27 @@ test('folder_mode_uses_folder_endpoints_and_persists_tabs_in_local_storage', asy
 		'/api/files/folders/f1/content?path=%2Fnotes%2Fa.png&v=2'
 	);
 	localStorage.removeItem('verstehen-folder-files:f1');
+});
+
+/** Disposes `controller` from a method of a new object, as a closing lesson page does. */
+function disposedBy(controller: { dispose(): void }): WeakRef<object> {
+	const page = {
+		close() {
+			controller.dispose();
+			return this;
+		}
+	};
+	return new WeakRef(page.close());
+}
+
+test('a_disposed_files_controller_does_not_keep_the_page_that_closed_it', async () => {
+	const controller = new SessionFilesController('s1');
+	const page = disposedBy(controller);
+	await expect
+		.poll(async () => {
+			await cdp().send('HeapProfiler.collectGarbage');
+			return page.deref() === undefined;
+		})
+		.toBe(true);
+	expect(controller.sessionId).toBe('s1');
 });

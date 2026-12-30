@@ -1,3 +1,4 @@
+import { ABORTED } from '#lib/abort.js';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { createPluginUi, pluginUi } from './widgets.svelte.js';
@@ -13,7 +14,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-	lifetime.abort();
+	lifetime.abort(ABORTED);
 	container.remove();
 });
 
@@ -49,7 +50,7 @@ test('a_widget_is_disposed_when_its_activation_ends_even_though_its_own_signal_l
 	const ui = createPluginUi(activation.signal);
 	ui.mountButton(container, { label: 'Stay', onClick: () => {} }, options());
 	await expect.element(page.getByRole('button', { name: 'Stay' })).toBeVisible();
-	activation.abort();
+	activation.abort(ABORTED);
 	await vi.waitFor(() => expect(container.querySelector('button')).toBeNull());
 	expect(lifetime.signal.aborted).toBe(false);
 	const late = ui.mountButton(container, { label: 'Late', onClick: () => {} }, options());
@@ -353,7 +354,7 @@ test('aborting_the_signal_disposes_every_widget', async () => {
 	pluginUi.mountBadge(container, { text: 'Gone' }, options());
 	pluginUi.openDialog({ title: 'Also gone', content: document.createElement('div') }, options());
 	await expect.element(page.getByRole('dialog')).toBeVisible();
-	lifetime.abort();
+	lifetime.abort(ABORTED);
 	await expect.poll(() => document.querySelector('[role="dialog"]')).toBeNull();
 	expect(container.textContent).toBe('');
 });
@@ -377,7 +378,7 @@ test('widgets_mounted_and_left_repeatedly_leave_no_listener_on_the_activation_si
 		await expect.element(page.getByRole('dialog')).toBeVisible();
 		await userEvent.keyboard('{Escape}');
 		await expect.poll(() => document.querySelector('[role="dialog"]')).toBeNull();
-		view.abort();
+		view.abort(ABORTED);
 	}
 	expect(attached.size).toBe(0);
 	expect(container.textContent).toBe('');

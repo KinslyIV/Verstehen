@@ -9,6 +9,12 @@ import ts from 'typescript-eslint';
 
 const gitignorePath = path.resolve(import.meta.dirname, '.gitignore');
 
+const bareAbort = {
+	selector: "CallExpression[callee.property.name='abort'][arguments.length=0]",
+	message:
+		"Pass ABORTED from '#lib/abort.js': abort() without a reason records the caller's stack, which pins its DOM."
+};
+
 export default defineConfig(
 	includeIgnoreFile(gitignorePath),
 	globalIgnores(['android/']),
@@ -96,6 +102,10 @@ export default defineConfig(
 		}
 	},
 	{
+		files: ['src/lib/api/**/*.{ts,js,svelte}'],
+		rules: { 'no-restricted-syntax': ['error', bareAbort] }
+	},
+	{
 		files: ['src/**/*.{ts,js,svelte}'],
 		ignores: ['src/lib/api/**'],
 		rules: {
@@ -108,6 +118,7 @@ export default defineConfig(
 			],
 			'no-restricted-syntax': [
 				'error',
+				bareAbort,
 				{
 					selector:
 						"MemberExpression[property.name='fetch'], MemberExpression[computed=true][property.value='fetch']",

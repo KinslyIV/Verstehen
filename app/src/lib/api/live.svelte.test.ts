@@ -1,3 +1,4 @@
+import { ABORTED } from '#lib/abort.js';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { LiveConnection, isNetworkFailure } from './live.svelte.js';
 
@@ -81,7 +82,7 @@ test('follow_reopens_a_failed_stream_and_refetches_once_it_is_back', async () =>
 	expect(opens).toBe(2);
 	expect(reconnected).toHaveBeenCalledOnce();
 	expect(live.reconnecting).toBe(false);
-	lifetime.abort();
+	lifetime.abort(ABORTED);
 	await following;
 });
 
@@ -98,7 +99,7 @@ test('the_first_open_does_not_count_as_a_reconnection', async () => {
 	);
 	await vi.advanceTimersByTimeAsync(0);
 	expect(reconnected).not.toHaveBeenCalled();
-	lifetime.abort();
+	lifetime.abort(ABORTED);
 	await following;
 });
 
@@ -115,6 +116,6 @@ test('reconnecting_is_not_shown_while_the_app_is_hidden', async () => {
 	expect(live.reconnecting).toBe(true);
 	setVisibility('hidden');
 	expect(live.reconnecting).toBe(false);
-	lifetime.abort();
+	lifetime.abort(ABORTED);
 	await following;
 });

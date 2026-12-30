@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { ABORTED } from '#lib/abort.js';
 	import type { Snippet } from 'svelte';
 	import { readFolderFileText, readSessionFileText } from '#lib/api/client.js';
 	import FileError from './file-error.svelte';
@@ -36,7 +37,7 @@
 						message: cause instanceof Error ? cause.message : 'This file could not be read.'
 					};
 			});
-		return () => abort.abort();
+		return () => abort.abort(ABORTED);
 	});
 </script>
 

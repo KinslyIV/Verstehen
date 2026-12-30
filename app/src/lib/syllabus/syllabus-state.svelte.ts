@@ -1,3 +1,4 @@
+import { ABORTED } from '#lib/abort.js';
 import { goto } from '$app/navigation';
 import { resolve } from '$app/paths';
 import { SvelteSet } from 'svelte/reactivity';
@@ -128,8 +129,8 @@ export class SyllabusState {
 
 	dispose(): void {
 		this.folderToken++;
-		this.lifetime.abort();
-		this.readAbort?.abort();
+		this.lifetime.abort(ABORTED);
+		this.readAbort?.abort(ABORTED);
 	}
 
 	private announceChanged(folderId: string = this.folderId): void {
@@ -152,7 +153,7 @@ export class SyllabusState {
 	private async read(): Promise<void> {
 		if (!this.folderId) return;
 		const seq = ++this.requestSeq;
-		this.readAbort?.abort();
+		this.readAbort?.abort(ABORTED);
 		const abort = (this.readAbort = new AbortController());
 		this.loading = true;
 		try {

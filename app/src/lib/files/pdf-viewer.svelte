@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { ABORTED } from '#lib/abort.js';
 	import {
 		ChevronDown,
 		ArrowDown,
@@ -195,7 +196,7 @@
 			}
 		})();
 		return () => {
-			controller.abort();
+			controller.abort(ABORTED);
 			observer?.disconnect();
 			observer = undefined;
 			for (const number of [...rendered.keys()]) unloadPage(number);
