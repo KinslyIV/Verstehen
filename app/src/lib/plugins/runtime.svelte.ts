@@ -1,6 +1,7 @@
 import { ABORTED } from '#lib/abort.js';
 import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 import type { PluginInfo } from '#lib/api/client.js';
+import { watchValue } from '#lib/layout/side-panel-host.svelte.js';
 import { sidePanelNotices } from '#lib/layout/side-panel-notices.svelte.js';
 import { panelTab, panelTabPrefix } from './panels.js';
 import { checkRows } from './ui/widgets.svelte.js';
@@ -100,6 +101,26 @@ export class PluginRuntime {
 		};
 	}
 
+	/** The `onDemand` tabs this plugin shows, as `panelId` and `sessionId` joined by a space. */
+	readonly availablePanels = new SvelteSet<string>();
+
+	setPanelAvailable(panelId: string, sessionId: string, available: boolean): void {
+		this.requireLive();
+		const panel = this.panels.find((candidate) => candidate.id === panelId);
+		if (!panel?.onDemand) throw new Error(`Not an onDemand panel: ${panelId}`);
+		const key = `${panelId} ${sessionId}`;
+		if (available) this.availablePanels.add(key);
+		else this.availablePanels.delete(key);
+	}
+
+	/** Watches app state for the plugin until it stops. */
+	watch<T>(read: () => T, listener: (value: T) => void): () => void {
+		this.requireLive();
+		const stop = watchValue(read, listener);
+		this.addCleanup(stop);
+		return stop;
+	}
+
 	/** Item `item.itemId` arrived in a panel this plugin registered: the learner is told, as for a demo. */
 	announceItem(item: PanelItem): void {
 		this.requireLive();
@@ -112,7 +133,8 @@ export class PluginRuntime {
 			tab: panelTab(this.info.id, panel.id),
 			itemId: item.itemId,
 			label: item.label,
-			dot: `New in ${panel.name}`
+			dot: `New in ${panel.name}`,
+			opens: item.opens !== false
 		});
 	}
 
@@ -209,6 +231,7 @@ export class PluginRuntime {
 		this.toolRenderers.clear();
 		this.views = [];
 		this.panels = [];
+		this.availablePanels.clear();
 		const prefix = panelTabPrefix(this.info.id);
 		sidePanelNotices.forgetTabs((tab) => tab.startsWith(prefix));
 		this.actions = [];

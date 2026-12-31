@@ -12,6 +12,12 @@ export interface ToolRenderer {
 			result?: { text: string; details: unknown; isError: boolean };
 			stopped: boolean;
 			signal: AbortSignal;
+			/** The session the call belongs to; empty when the card is shown outside a session. */
+			sessionId: string;
+			/** The call's id: one card per call, the same across remounts. */
+			toolCallId: string;
+			/** The result came in while this session was on screen, not from the saved lesson. */
+			arrived: boolean;
 		}
 	): void | Cleanup | Promise<void | Cleanup>;
 }
@@ -38,6 +44,8 @@ export interface PanelRegistration {
 	/** Trusted SVG markup. */
 	icon: string;
 	sessions: PanelSession[];
+	/** The tab is absent from a session until the plugin calls `setPanelAvailable` for it. */
+	onDemand?: boolean;
 	mount(
 		container: HTMLElement,
 		context: PanelMountContext
@@ -50,7 +58,12 @@ export interface PanelItem {
 	sessionId: string;
 	itemId: string;
 	label: string;
+	/** `false` only dots the tab; a closed panel does not open. Default `true`. */
+	opens?: boolean;
 }
+
+/** Where this device shows a lesson's interactive items: beside the lesson text or in the side panel. */
+export type LessonItemPlacement = 'conversation' | 'panel';
 
 export type ActionContext =
 	| { placement: 'sidebar'; surface: 'sidebar' }
@@ -268,6 +281,14 @@ export interface PluginAppControls {
 	): Promise<AttachImagesResult>;
 	/** Shows **Send to Drawing Pad** on figures until the plugin stops or the callback is called. */
 	registerDrawingPadSender(sender: DrawingPadSender): () => void;
+	/** The learner's "Show lesson demos in" choice; always `conversation` on the phone, which has no side panel. */
+	lessonItemPlacement(): LessonItemPlacement;
+	onLessonItemPlacementChange(listener: (placement: LessonItemPlacement) => void): () => void;
+	/** Whether the panel's tab can be on screen: the side panel is open, or the tab was moved to the main pane. */
+	panelHosted(panelId: string): boolean;
+	onPanelHostChange(panelId: string, listener: (hosted: boolean) => void): () => void;
+	/** Opens the panel's tab for the open session and shows `itemId` in it, as if the learner opened it. */
+	openPanel(panelId: string, sessionId: string, itemId?: string): void;
 }
 
 export type AppEventName = 'turn-settled' | 'session-leaving';
@@ -284,6 +305,8 @@ export interface PluginFrontendContext {
 	registerView(view: ViewRegistration): () => void;
 	registerPanel(panel: PanelRegistration): () => void;
 	announceItem(item: PanelItem): void;
+	/** Shows or hides an `onDemand` panel's tab for one session. */
+	setPanelAvailable(panelId: string, sessionId: string, available: boolean): void;
 	registerAction(action: ActionRegistration): () => void;
 	placeAction(placement: PlacementRegistration): () => void;
 	registerSettings(settings: SettingsRowsProps): WidgetHandle<SettingsRowsProps>;

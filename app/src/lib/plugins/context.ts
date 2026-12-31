@@ -1,5 +1,9 @@
 import { callPlugin } from '#lib/api/client.js';
+import { lessonDemoPlacement } from '#lib/layout/lesson-demo-placement.svelte.js';
+import { sidePanelHost } from '#lib/layout/side-panel-host.svelte.js';
+import { sidePanelNotices } from '#lib/layout/side-panel-notices.svelte.js';
 import { drawingPad } from './drawing-pad-link.svelte.js';
+import { panelTab } from './panels.js';
 import type { PluginRuntime } from './runtime.svelte.js';
 import { createPluginUi } from './ui/widgets.svelte.js';
 import type {
@@ -79,6 +83,16 @@ export function createContext(
 			const unregister = drawingPad.register(sender);
 			runtime.addCleanup(unregister);
 			return unregister;
+		},
+		lessonItemPlacement: () => lessonDemoPlacement.effective,
+		onLessonItemPlacementChange: (listener) =>
+			runtime.watch(() => lessonDemoPlacement.effective, listener),
+		panelHosted: (panelId) => sidePanelHost.hosts(panelTab(id, panelId)),
+		onPanelHostChange: (panelId, listener) =>
+			runtime.watch(() => sidePanelHost.hosts(panelTab(id, panelId)), listener),
+		openPanel: (panelId, sessionId, itemId = '') => {
+			runtime.requireLive();
+			sidePanelNotices.open({ sessionId, tab: panelTab(id, panelId), itemId, label: '' });
 		}
 	};
 	return {
@@ -91,6 +105,8 @@ export function createContext(
 		registerView: (view) => runtime.registerView(view),
 		registerPanel: (panel) => runtime.registerPanel(panel),
 		announceItem: (item) => runtime.announceItem(item),
+		setPanelAvailable: (panelId, sessionId, available) =>
+			runtime.setPanelAvailable(panelId, sessionId, available),
 		registerAction: (action) => runtime.registerAction(action),
 		placeAction: (placement) => runtime.placeAction(placement),
 		registerSettings: ((settings: SettingsRegistration) =>

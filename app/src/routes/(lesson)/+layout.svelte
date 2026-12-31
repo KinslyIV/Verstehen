@@ -66,6 +66,7 @@
 	import { settingsOverlay } from '#lib/layout/settings-overlay.svelte.js';
 	import { sidePanelNotices, type SidePanelNotice } from '#lib/layout/side-panel-notices.svelte.js';
 	import { layout } from '#lib/layout/tiers.svelte.js';
+	import { sidePanelHost } from '#lib/layout/side-panel-host.svelte.js';
 	import LazyView from '#lib/layout/lazy-view.svelte';
 	import { cn } from '#lib/utils.js';
 	import { compactMode } from '#lib/layout/compact-mode.svelte.js';
@@ -178,7 +179,7 @@
 	const pluginTabs = $derived<PanelTab[]>(
 		onSyllabus || !watched?.record || (isCodeSession && !sessionFiles)
 			? []
-			: pluginPanelTabs(isCodeSession ? 'code' : sessionKind).map((panel) => ({
+			: pluginPanelTabs(isCodeSession ? 'code' : sessionKind, watched.id).map((panel) => ({
 					value: panel.value,
 					label: panel.label,
 					panel
@@ -226,6 +227,11 @@
 	const demosVisible = $derived(tabVisible('demos'));
 	/** An item a plugin tab should show once it is open; the tab takes it. */
 	let panelItem = $state.raw<{ tab: string; itemId: string } | null>(null);
+	/** Tells plugins whether their tab can be on screen: the panel is open or the tab is in the main pane. */
+	$effect(() => {
+		sidePanelHost.open = !phone && !noPanel && panelOpen;
+		sidePanelHost.mainTab = shownMainTab;
+	});
 	/** A tab in front, in any of its places, is seen. */
 	$effect(() => {
 		const id = watched?.id;
@@ -259,7 +265,7 @@
 	});
 	function settleArrival(sessionId: string, arrival: SidePanelNotice) {
 		if (tabVisible(arrival.tab)) return;
-		if (!phone && !panelOpen) {
+		if (!phone && !panelOpen && arrival.opens !== false) {
 			panelItem = { tab: arrival.tab, itemId: arrival.itemId };
 			openTab(arrival.tab);
 		} else sidePanelNotices.markUnseen(sessionId, arrival.tab, arrival.dot ?? arrival.label);

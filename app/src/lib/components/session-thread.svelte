@@ -961,6 +961,8 @@
 						args={item.args}
 						result={item.result}
 						stopped={item.stopped}
+						sessionId={id}
+						toolCallId={item.toolCallId}
 					/>
 				{:else}
 					<p data-testid="tool-retry" class="py-1 text-center text-xs text-muted-foreground">

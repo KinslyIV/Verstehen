@@ -11,6 +11,8 @@ export interface SidePanelNotice {
 	label: string;
 	/** What the tab's dot and the session's row say; the label when absent. */
 	dot?: string;
+	/** `false` only dots the tab, even when the panel is closed. */
+	opens?: boolean;
 }
 
 export const MAX_SIDE_PANEL_NOTICES = 3;
