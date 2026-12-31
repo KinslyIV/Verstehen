@@ -176,6 +176,13 @@ manual refresh), `components/settings-accounts.svelte`, `components/codex-accoun
   already appeared (while letting non-streamed background calls retry invisibly). Fake-script mode
   exposes Codex only when `VERSTEHEN_CODEX_COMMAND` is set; offline pytest blocks host `codex`
   discovery via `no_real_codex`.
+- **Live voice** uses the signed-in Codex account independently of the lesson model.
+  `codex/live.py` starts a separate ephemeral thread with no Verstehen tools, no web search
+  and no startup context. The experimental V3 `thread/realtime/start` call carries a WebRTC
+  offer, voice instructions and redacted lesson text. Codex may delegate internally to its
+  own text model within that thread. The browser receives the SDP answer and captions.
+  Ten minutes without caption activity ends the call. Cleanup stops realtime, interrupts
+  pending work and unsubscribes. Voice availability depends on the CLI and account.
 - **Context limit:** the runtime report, then Pydantic AI's model data, else unknown. The user never
   enters it.
 

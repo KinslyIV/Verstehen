@@ -9,13 +9,11 @@ place that names the roles and models; AGENTS.md and plans link here.
 |---|---|---|
 | **User** | the human | decides every design question, approves plans, reviews orchestrator decisions, merges |
 | **Orchestrator** | Claude Opus 5.5, the main agent in the T3 Code thread | plans with the user, delegates, answers the implementer, decides during implementation, reviews, reports |
-| **Implementer** | **Claude Sonnet 5.5**, high thinking, on the Claude subscription (on Antigravity only when the user says), **or an Antigravity model the user names for the task**, with its thinking level | writes the code, tests, and verify flows, and fixes review findings |
-| **Reviewer** | **GPT-6.2 Sol** (Codex), medium effort, default tier; a fresh delegate each round | reviews the branch and reports findings |
+| **Implementer** | **GPT-6.2 Sol**, medium effort, Codex (CO) | writes the code, tests, and verify flows, and fixes review findings |
+| **Reviewer** | **GPT-6.3 Astra**, medium effort, Codex (CO), a fresh delegate each round | reviews the branch and reports findings |
 
-- For Codex tasks, including every fresh review, always select **ChatGPT - Personal (CP)**
-  first in T3. If CP is unavailable, tell the user before switching accounts.
-- The implementer runs as a T3 delegate (or the orchestrator's own subagent for Sonnet on the
-  Claude subscription) in the task's worktree. It asks the orchestrator, never the user.
+- Use **Codex (CO)** in T3 for all delegates. If CO is unavailable, tell the user before switching accounts.
+- The implementer runs as a T3 delegate in the task's worktree. It asks the orchestrator, never the user.
 - **Docs-only work:** the orchestrator may write the docs itself; the reviewer still reviews.
 
 ## 1. Plan (with the user)

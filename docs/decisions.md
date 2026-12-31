@@ -14,6 +14,16 @@ constraint. A new decision replaces the one it contradicts. History lives in git
 Orchestrator decisions made during implementation wait here, each with what was decided, the
 alternative, and the consequence, until the user reviews them at the end of the milestone.
 
+**Live voice** ([plan](plans/live-voice.md)).
+
+- Use a separate Codex voice thread for the current segment. Direct access to the teaching
+  thread would let spoken requests change lesson state. The helper can explain but cannot grade.
+- Keep the existing sharing switch, including a private choice, to avoid exposing earlier
+  private messages by enabling sharing automatically. Save only completed captions at hangup.
+  Incremental saving would survive a crash but could deliver half a conversation.
+- Support one call per desktop backend and end it after ten minutes without captions.
+  Keeping idle calls open could spend the learner's Codex allowance.
+
 **Terminal look.**
 
 - Stored lines stop at 50,000: the page needs about 12 bytes per character cell, so 50,000 full
@@ -773,6 +783,10 @@ stale grade.
 - **"Pages read" counts the pages actually returned.**
 
 ### Side chat
+
+- **Live voice on desktop.** LearnHarness at the pinned revision has typed side chat.
+  Verstehen also saves completed speech as text in the current side chat. The teacher
+  receives shared messages on its next eligible turn. No audio is saved.
 
 - **Answer depth follows the question.** LearnHarness defaults to one or two sentences. Use a short
   definition for notation and allow comparisons, diagrams and worked examples when necessary.
