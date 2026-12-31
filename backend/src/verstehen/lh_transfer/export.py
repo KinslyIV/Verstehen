@@ -44,6 +44,12 @@ DETAIL_KEYS = {
 }
 
 
+def usage_provider(account: str) -> str:
+    """LearnHarness's provider id for an account id or kind, without the local account."""
+    kind = account.partition(":")[0]
+    return "claude-code" if kind == "claude_code" else kind
+
+
 def camel_details(value: JsonValue) -> JsonValue:
     if isinstance(value, list):
         return [camel_details(item) for item in value]
@@ -303,13 +309,7 @@ def export_session(
             )
         ):
             continue
-        provider = (
-            "chatgpt"
-            if row.account.startswith("chatgpt")
-            else "claude-code"
-            if row.account == "claude_code"
-            else row.account
-        )
+        provider = usage_provider(row.account)
         turns.append(
             lh.TurnUsage(
                 id=row.request_id.rsplit("#", 1)[0]
@@ -428,7 +428,7 @@ def export_jobs(
                 usage=None
                 if job.usage is None
                 else lh.JobUsage(
-                    model=f"{'claude-code' if job.usage.account_kind == 'claude_code' else 'chatgpt' if job.usage.account_kind.startswith('chatgpt') else job.usage.account_kind}:{job.usage.model}",
+                    model=f"{usage_provider(job.usage.account_kind)}:{job.usage.model}",
                     input_tokens=max(
                         0,
                         job.usage.input_tokens
@@ -528,13 +528,7 @@ def export_extractions(
             if row.role == "extractor"
             else runs[started].stages.auditor
         )
-        provider = (
-            "chatgpt"
-            if row.account.startswith("chatgpt")
-            else "claude-code"
-            if row.account == "claude_code"
-            else row.account
-        )
+        provider = usage_provider(row.account)
         stage.model = f"{provider}:{row.model}"
         stage.steps.append(
             lh.CallUsage(

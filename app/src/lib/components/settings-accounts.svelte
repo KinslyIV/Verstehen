@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import CodexAccount, { type CodexAccountApi } from './codex-account.svelte';
+	import CustomEndpoints from './custom-endpoints.svelte';
 	import SettingsSwitch from './settings-switch.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { models } from '#lib/models/catalog.svelte.js';
@@ -304,5 +305,20 @@
 					/>
 				</div>{/if}
 		</section>{/if}
+	{#if !readOnly}
+		<CustomEndpoints>
+			{#if settings}
+				<div class="flex items-center justify-between text-sm">
+					<span id="custom-background">Allow background use</span>
+					<SettingsSwitch
+						aria-labelledby="custom-background"
+						checked={settings.background?.custom ?? true}
+						disabled={busy}
+						onCheckedChange={(value) => void background('custom', value)}
+					/>
+				</div>
+			{/if}
+		</CustomEndpoints>
+	{/if}
 	{#if error}<p role="alert" class="text-sm text-destructive">{error}</p>{/if}
 </div>

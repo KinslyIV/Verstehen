@@ -863,7 +863,7 @@ def test_oversized_lesson_is_refused_and_unknown_context_limit_skips_check(
 
             async def limited(role, session=None):
                 resolved = await resolve(role, session)
-                resolved.context_limit = 16400
+                resolved.context_limit = 128
                 return resolved
 
             service.resolver_service.resolve = limited

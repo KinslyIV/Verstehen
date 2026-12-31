@@ -35,13 +35,16 @@ test('setup-dialog', async ({ page }) => {
 	await page.getByRole('button', { name: 'Send', exact: true }).click();
 	await expect(page.getByRole('heading', { name: 'Connect a provider' })).toBeVisible();
 	await expect(
-		page.getByText('Add a ChatGPT account, or set up Claude Code or Codex in Settings.')
+		page.getByText(
+			'Add a ChatGPT account or custom endpoint, or set up Claude Code or Codex in Settings.'
+		)
 	).toBeVisible();
 	await expect(page.getByRole('button', { name: 'Open Settings' })).toBeVisible();
 
 	await page.route('**/api/accounts/**', async (route) => {
 		const path = new URL(route.request().url()).pathname;
-		if (path === '/api/accounts/chatgpt') return route.fulfill({ json: [] });
+		if (path === '/api/accounts/chatgpt' || path === '/api/accounts/custom')
+			return route.fulfill({ json: [] });
 		if (path === '/api/accounts/claude-code')
 			return route.fulfill({
 				json: {
@@ -93,7 +96,9 @@ test('setup-dialog', async ({ page }) => {
 	connected = false;
 	await page.getByRole('button', { name: 'Send', exact: true }).click();
 	await expect(
-		page.getByText('Add a ChatGPT account, or set up Claude Code or Codex in Settings.')
+		page.getByText(
+			'Add a ChatGPT account or custom endpoint, or set up Claude Code or Codex in Settings.'
+		)
 	).toBeVisible();
 
 	await page.getByRole('button', { name: 'Cancel', exact: true }).click();

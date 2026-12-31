@@ -47,6 +47,9 @@ Inbound sync uses `insert_usage` directly to avoid echoing those rows. LearnHarn
 
 `store/atomic.py` writes to a temporary file in the destination directory, flushes it to disk
 and replaces the target. Credentials, model catalogs and plugin state request mode `0600`.
+Migration 0038 advances the sync schema for the custom endpoint background flag. A peer on an
+older schema receives a 409 at the handshake.
+
 Credential temporary files keep the protected `.credentials-` prefix so the tutor cannot read
 them even after an interrupted write. Sync uses the same helper for prompt and image files.
 

@@ -1,6 +1,15 @@
 <script lang="ts">
 	import { tick } from 'svelte';
-	import { Check, Sparkles, Bot, Orbit, Search, SquareTerminal, Star } from '@lucide/svelte';
+	import {
+		Check,
+		Sparkles,
+		Bot,
+		Orbit,
+		Search,
+		SquareTerminal,
+		Star,
+		Server
+	} from '@lucide/svelte';
 	import type {
 		Account,
 		CatalogModel,
@@ -107,7 +116,9 @@
 			class="size-3.5 shrink-0"
 		/>{:else if kind === 'antigravity'}<Orbit
 			class="size-3.5 shrink-0"
-		/>{:else if kind === 'codex'}<SquareTerminal class="size-3.5 shrink-0" />{:else}<Bot
+		/>{:else if kind === 'codex'}<SquareTerminal
+			class="size-3.5 shrink-0"
+		/>{:else if kind === 'custom'}<Server class="size-3.5 shrink-0" />{:else}<Bot
 			class="size-3.5 shrink-0"
 		/>{/if}
 {/snippet}
