@@ -1,5 +1,10 @@
 # Status
 
+Desktop Side chat has a **Live** voice call for the current teaching segment through Codex.
+Completed speech is saved as side chat and follows its sharing switch. Real subscription
+access, sound quality and interruption timing still need a device check. See
+[Live voice](architecture/sidechat.md#live-voice).
+
 PDF jobs, figure rendering, and notes conversion run PyMuPDF in a shared child process that
 exits after five idle seconds. See [jobs](architecture/jobs.md).
 

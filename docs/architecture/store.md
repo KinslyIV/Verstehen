@@ -6,6 +6,10 @@ imports Pydantic AI.
 
 LearnHarness spec: [storage and events](../learnharness/storage-and-events.md).
 
+`SideChatsStore.append_many` saves a [Live voice](sidechat.md#live-voice) transcript
+as ordinary ordered side exchanges and their sync records in a single transaction.
+There is no audio column or new sync entity.
+
 ## Code map
 
 `backend/src/verstehen/store/`:

@@ -46,6 +46,7 @@ from verstehen.api.images import router as images_router
 from verstehen.api.integrations import router as integrations_router
 from verstehen.api.jobs import router as jobs_router
 from verstehen.api.lh_transfer import router as lh_transfer_router
+from verstehen.api.live import router as live_router
 from verstehen.api.mcp import LazyMcpApp, StatelessMcpEndpoint
 from verstehen.api.plugins import router as plugins_router
 from verstehen.api.prompts import router as prompts_router
@@ -300,6 +301,7 @@ def create_app(
                 settings.codex_command,
                 on_invalidated=catalog_store.forget,
             )
+            state.live_call_lock = asyncio.Lock()
             state.codex_sign_in_service = codex_sign_in_service = CodexSignInService(
                 codex_adapter
             )
@@ -984,6 +986,7 @@ def create_app(
     app.include_router(proposals_router)
     app.include_router(images_router)
     app.include_router(jobs_router)
+    app.include_router(live_router)
     app.include_router(side_chats_router)
     app.include_router(prompts_router)
     app.include_router(plugins_router)

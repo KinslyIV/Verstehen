@@ -1,9 +1,10 @@
-import { beforeEach, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import * as api from '#lib/api/client.js';
 import { scheduleCleanup } from '#lib/layout/idle-cleanup.js';
 import { rewindPreview } from '#lib/session/revert-fixtures.js';
 import { SideChatFeed } from './feed.svelte.js';
+import { FakePeer, FakeSocket, installLiveFakes, settle } from './live-fakes.js';
 import SideChatPanel from './side-chat-panel.svelte';
 
 vi.mock('#lib/api/client.js', async (original) => ({
@@ -54,7 +55,7 @@ const thread = (segment: string, messages: api.SideExchange[] = []): api.SideThr
 	share_with_tutor: true
 });
 
-let current = 'b';
+let current = $state('b');
 const feedFor = (threads: api.SideThread[] = []) => {
 	const feed = new SideChatFeed(
 		'one',
@@ -445,4 +446,167 @@ test('a_finished_side_answer_schedules_a_memory_cleanup', async () => {
 	await screen.getByRole('textbox', { name: 'Side question' }).fill('Why?');
 	await screen.getByRole('button', { name: 'Send side question' }).click();
 	await expect.poll(() => vi.mocked(scheduleCleanup).mock.calls.length).toBeGreaterThan(0);
+});
+
+let restoreLive = () => {};
+afterEach(() => restoreLive());
+
+async function startLive(feed: SideChatFeed) {
+	({ restore: restoreLive } = installLiveFakes());
+	vi.mocked(api.getSideChats).mockReset().mockResolvedValue({ threads: [], answering: {} });
+	const screen = await render(SideChatPanel, { feed });
+	await screen.getByTestId('side-live-start').click();
+	await settle();
+	const socket = FakeSocket.instances[0]!;
+	socket.open();
+	socket.receive({ type: 'answer', sdp: 'remote-answer' });
+	await settle();
+	FakePeer.instances[0]!.connect();
+	return { screen, socket };
+}
+
+test('live_explains_codex_usage_and_saving_before_it_starts', async () => {
+	const screen = await render(SideChatPanel, { feed: feedFor() });
+	await expect
+		.element(screen.getByTestId('side-live-hint'))
+		.toHaveTextContent(
+			'Live counts toward your Codex limit, even when muted. The transcript is saved to this side chat.'
+		);
+	await expect.element(screen.getByTestId('side-live-start')).toBeEnabled();
+});
+
+test('live_sends_the_segment_and_the_unsaved_send_to_main_choice_with_the_offer', async () => {
+	const feed = feedFor();
+	feed.setShareWithTutor(false);
+	const { screen, socket } = await startLive(feed);
+
+	expect(socket.sent).toEqual([
+		{ type: 'offer', sdp: 'local-offer', segmentId: 'b', shareWithTutor: false }
+	]);
+	await expect.element(screen.getByTestId('side-live-status')).toHaveTextContent('Listening');
+	await expect.element(screen.getByTestId('side-share-toggle')).toBeDisabled();
+	await expect.element(screen.getByRole('button', { name: 'Send side question' })).toBeDisabled();
+	expect(await feed.ask('typed while live')).toBe(false);
+	expect(api.askSideChat).not.toHaveBeenCalled();
+});
+
+test('live_shows_captions_and_mute_and_hang_up_reload_the_saved_side_chat', async () => {
+	const feed = feedFor();
+	const { screen, socket } = await startLive(feed);
+	socket.receive({ type: 'delta', role: 'user', delta: 'What is a tan' });
+	await expect
+		.element(screen.getByTestId('side-live-caption'))
+		.toHaveTextContent('You: What is a tan');
+	socket.receive({ type: 'transcript', role: 'user', text: 'What is a tangent?' });
+	await expect
+		.element(screen.getByTestId('side-live-caption'))
+		.toHaveTextContent('You: What is a tangent?');
+
+	await screen.getByRole('button', { name: 'Mute microphone' }).click();
+	await expect.element(screen.getByTestId('side-live-status')).toHaveTextContent('Muted');
+	await screen.getByRole('button', { name: 'Unmute microphone' }).click();
+
+	vi.mocked(api.getSideChats).mockResolvedValue({
+		threads: [thread('b', [user('What is a tangent?'), helper('A line that touches.')])],
+		answering: {}
+	});
+	await screen.getByRole('button', { name: 'Hang up' }).click();
+	await expect.poll(() => socket.sent.at(-1)).toEqual({ type: 'stop' });
+	expect(api.getSideChats).not.toHaveBeenCalled();
+	socket.receive({ type: 'closed' });
+	await expect.element(screen.getByText('A line that touches.')).toBeVisible();
+	await expect.element(screen.getByTestId('side-live')).not.toBeInTheDocument();
+	await expect.element(screen.getByTestId('side-share-toggle')).toBeEnabled();
+});
+
+test('live_is_not_offered_off_the_current_step_or_while_a_side_answer_runs', async () => {
+	const feed = feedFor([thread('a', [user('Earlier')]), thread('b')]);
+	const screen = await render(SideChatPanel, { feed });
+	feed.open('a');
+	await expect.element(screen.getByTestId('side-live-start')).toBeDisabled();
+	feed.goToCurrentStep();
+	await expect.element(screen.getByTestId('side-live-start')).toBeEnabled();
+	feed.live = { side_b: '' };
+	await expect.element(screen.getByTestId('side-live-start')).toBeDisabled();
+});
+
+test('changing_the_segment_hangs_up_a_live_call', async () => {
+	const feed = feedFor([thread('a', [user('Earlier')]), thread('b')]);
+	const { socket } = await startLive(feed);
+	feed.open('a');
+
+	await expect.poll(() => socket.sent.at(-1)).toEqual({ type: 'stop' });
+	expect(FakePeer.instances[0]!.closed).toBe(true);
+	socket.receive({ type: 'closed' });
+	await expect.poll(() => feed.voice.status).toBe('idle');
+});
+
+test('the_lesson_moving_to_a_new_segment_hangs_up_a_call_that_follows_the_current_step', async () => {
+	const feed = feedFor();
+	const { socket } = await startLive(feed);
+	current = 'c';
+
+	await expect.poll(() => socket.sent.at(-1)).toEqual({ type: 'stop' });
+});
+
+test('closing_the_panel_ends_a_live_call', async () => {
+	const feed = feedFor();
+	const { screen, socket } = await startLive(feed);
+	await screen.unmount();
+
+	expect(socket.sent.at(-1)).toEqual({ type: 'stop' });
+	expect(FakePeer.instances[0]!.closed).toBe(true);
+});
+
+test('a_saved_live_call_spends_the_unsaved_threads_send_to_main_choice', async () => {
+	const feed = feedFor();
+	feed.setShareWithTutor(false);
+	const { socket } = await startLive(feed);
+	vi.mocked(api.getSideChats).mockResolvedValue({
+		threads: [{ ...thread('b', [user('Hi'), helper('Hello')]), share_with_tutor: false }],
+		answering: {}
+	});
+	socket.receive({ type: 'closed' });
+
+	await expect.poll(() => feed.pendingShare).toEqual({});
+	expect(feed.shareWithTutor).toBe(false);
+});
+
+test('advancing_the_lesson_ends_a_call_even_when_the_old_step_is_pinned', async () => {
+	const feed = feedFor([thread('b')]);
+	feed.open('b');
+	const { socket } = await startLive(feed);
+	current = 'c';
+	await expect.poll(() => socket.sent.at(-1)).toEqual({ type: 'stop' });
+	expect(FakePeer.instances[0]!.closed).toBe(true);
+	socket.receive({ type: 'closed' });
+});
+
+test('live_waits_for_the_confirmed_sharing_choice', async () => {
+	const feed = feedFor([thread('b')]);
+	const save = Promise.withResolvers<api.SideThread>();
+	vi.mocked(api.setSideChatShare).mockReturnValueOnce(save.promise);
+	feed.setShareWithTutor(false);
+	expect(feed.canStartLive).toBe(false);
+	await feed.startLive();
+	expect(feed.voice.status).toBe('idle');
+	save.reject(new Error('Offline'));
+	await settle();
+	expect(feed.shareWithTutor).toBe(true);
+	expect(feed.canStartLive).toBe(true);
+});
+
+test('long_live_calls_keep_the_latest_caption_visible', async () => {
+	const { socket } = await startLive(feedFor());
+	socket.receive({ type: 'transcript', role: 'user', text: 'Question 0' });
+	await settle();
+	const log = document.querySelector<HTMLElement>('[data-testid="side-live-captions"]')!;
+	log.style.cssText = 'max-height:80px;overflow-y:auto';
+	for (let turn = 1; turn < 20; turn++) {
+		socket.receive({ type: 'transcript', role: 'user', text: 'Question ' + turn });
+	}
+	await settle();
+	expect(log.scrollTop).toBeGreaterThan(0);
+	expect(log.scrollHeight - log.clientHeight - log.scrollTop).toBeLessThan(2);
+	socket.receive({ type: 'closed' });
 });

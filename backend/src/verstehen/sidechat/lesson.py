@@ -367,7 +367,8 @@ def _render_lesson_slice(
     return blocks
 
 
-def side_chat_lesson_document(entries: Sequence[Entry]) -> str:
+def side_chat_lesson_blocks(entries: Sequence[Entry]) -> list[str]:
+    """The redacted lesson as ordered Markdown blocks: open answer keys hidden, answered questions shown."""
     blocks = []
     start = kept_index(entries, active_compaction(entries))
     if start >= 0:
@@ -399,7 +400,11 @@ def side_chat_lesson_document(entries: Sequence[Entry]) -> str:
             entries, start, calls, answered_calls, open_questions, open_problem_id
         )
     )
-    return "\n\n".join(blocks)
+    return blocks
+
+
+def side_chat_lesson_document(entries: Sequence[Entry]) -> str:
+    return "\n\n".join(side_chat_lesson_blocks(entries))
 
 
 def side_chat_lesson_delta(entries: Sequence[Entry], after_index: int) -> str:
