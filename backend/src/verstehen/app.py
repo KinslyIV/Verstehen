@@ -173,7 +173,7 @@ from verstehen.terminal.folder_picker import (
 from verstehen.terminal.service import TerminalService
 
 DESKTOP_CSP = (
-    "default-src 'self'; script-src 'self' 'unsafe-inline' https:; "
+    "default-src 'self'; script-src 'self' 'unsafe-inline' https: 'wasm-unsafe-eval'; "
     "style-src 'self' 'unsafe-inline' https:; "
     "img-src 'self' data: blob: 'unsafe-inline' https:; "
     "font-src 'self' data: 'unsafe-inline' https:; "

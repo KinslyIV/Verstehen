@@ -2,6 +2,7 @@ import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import { WebLinksAddon } from '@xterm/addon-web-links';
 import { WebglAddon } from '@xterm/addon-webgl';
+import { ImageAddon } from '@xterm/addon-image';
 import { terminalWebSocketUrl } from '#lib/api/client.js';
 import { joinLigatures, loadLigatureFont } from './ligatures.js';
 import { decideReconnect } from './reconnect.js';
@@ -58,6 +59,7 @@ export class LiveXterm {
 		});
 		this.#terminal.loadAddon(this.#fit);
 		this.#terminal.loadAddon(new WebLinksAddon());
+		this.#terminal.loadAddon(new ImageAddon());
 	}
 
 	attach(host: HTMLElement): () => void {

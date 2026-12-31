@@ -17,6 +17,9 @@ See [storage](architecture/store.md#learnharness-import-and-export).
 
 ## Where we are
 
+- Code terminals render inline images (SIXEL, iTerm2 IIP, and alpha Kitty direct graphics) via
+  `@xterm/addon-image` with no new setting; `DESKTOP_CSP` adds `'wasm-unsafe-eval'` for its
+  WebAssembly Base64 and QOI decoders ([terminal](architecture/terminal.md)).
 - Code terminals can look like the learner's own: Settings → Terminal has ready-made color schemes
   (Kitty default and others), a background color, the bold weight, bright colors for bold text on
   or off, and the number of stored lines ([terminal](architecture/terminal.md)).

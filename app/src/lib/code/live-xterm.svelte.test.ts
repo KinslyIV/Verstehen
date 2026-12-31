@@ -360,3 +360,129 @@ test('gpu_rendering_is_loaded_only_while_attached', async () => {
 	await vi.waitFor(() => expect(live.renderer).toBe('webgl'));
 	expect(gpu.activate).toHaveBeenCalledTimes(2);
 });
+
+async function solidPngBase64(color: string, size = 16): Promise<{ size: number; base64: string }> {
+	const canvas = document.createElement('canvas');
+	canvas.width = size;
+	canvas.height = size;
+	const ctx = canvas.getContext('2d')!;
+	ctx.fillStyle = color;
+	ctx.fillRect(0, 0, size, size);
+	const blob = await new Promise<Blob>((resolve, reject) =>
+		canvas.toBlob((value) => (value ? resolve(value) : reject(new Error('PNG export failed'))))
+	);
+	const bytes = new Uint8Array(await blob.arrayBuffer());
+	let binary = '';
+	for (const byte of bytes) binary += String.fromCharCode(byte);
+	return { size: bytes.length, base64: btoa(binary) };
+}
+
+function imageLayerColors(element: Element) {
+	const canvas = element.querySelector<HTMLCanvasElement>('.xterm-image-layer-top');
+	const ctx = canvas?.getContext('2d');
+	if (!canvas || !ctx || canvas.width === 0 || canvas.height === 0) {
+		return { red: false, green: false, blue: false, anyOpaque: false };
+	}
+	const { data } = ctx.getImageData(0, 0, canvas.width, canvas.height);
+	let red = false;
+	let green = false;
+	let blue = false;
+	let anyOpaque = false;
+	for (let i = 0; i < data.length; i += 4) {
+		const r = data[i]!;
+		const g = data[i + 1]!;
+		const b = data[i + 2]!;
+		const a = data[i + 3]!;
+		if (a > 200) {
+			anyOpaque = true;
+			if (r > 180 && g < 80 && b < 80) red = true;
+			if (g > 180 && r < 80 && b < 80) green = true;
+			if (b > 180 && r < 80 && g < 80) blue = true;
+		}
+	}
+	return { red, green, blue, anyOpaque };
+}
+
+function attachSizedTerminal(sessionId: string, terminalId: string) {
+	const host = document.createElement('div');
+	host.style.width = '800px';
+	host.style.height = '600px';
+	document.body.append(host);
+	const live = getLiveXterm(sessionId, terminalId, LiveXterm);
+	const detach = live.attach(host);
+	cleanups.push(() => {
+		detach();
+		host.remove();
+	});
+	return { live, detach, host, element: host.querySelector('.xterm')! };
+}
+
+test('sixel_iip_and_kitty_direct_images_render_on_the_image_layer', async () => {
+	const { live, element } = attachSizedTerminal('s1', startSession().terminalId);
+	const socket = TestSocket.instances[0]!;
+	const green = await solidPngBase64('#00ff00');
+	const blue = await solidPngBase64('#0000ff');
+	const encoder = new TextEncoder();
+	socket.open();
+	socket.receive({ type: 'replay-start', cols: 80, rows: 24 });
+	socket.receive({ type: 'replay-end' });
+	await vi.waitFor(() => expect(live.ready).toBe(true));
+
+	const sixel = '\x1bP0;1;q"1;1;24;24#1;2;100;0;0#1!24~-!24~-!24~-!24~\x1b\\\r\n';
+	const iip = `\x1b]1337;File=inline=1;size=${green.size}:${green.base64}\x07\r\n`;
+	const kitty = `\x1b_Ga=T,f=100,i=1,q=2;${blue.base64}\x1b\\\r\n`;
+	socket.receive(encoder.encode(sixel + iip + kitty).buffer);
+
+	await vi.waitFor(() => {
+		expect(imageLayerColors(element)).toMatchObject({ red: true, green: true, blue: true });
+	});
+});
+
+test('image_protocol_queries_are_suppressed_during_replay_and_answered_when_live', async () => {
+	const { live } = attachSizedTerminal('s1', startSession().terminalId);
+	const socket = TestSocket.instances[0]!;
+	const encoder = new TextEncoder();
+	const binaryReplies = () =>
+		socket.send.mock.calls
+			.map(([data]) => data)
+			.filter((data): data is Uint8Array => data instanceof Uint8Array)
+			.map((data) => new TextDecoder().decode(data));
+
+	socket.open();
+	socket.receive({ type: 'replay-start', cols: 80, rows: 24 });
+	socket.receive(encoder.encode('\x1b[c\x1b_Ga=q,i=7;\x1b\\').buffer);
+	socket.receive({ type: 'replay-end' });
+	await vi.waitFor(() => expect(live.ready).toBe(true));
+	expect(binaryReplies()).toEqual([]);
+
+	socket.receive(encoder.encode('\x1b[c\x1b_Ga=q,i=7;\x1b\\').buffer);
+	await vi.waitFor(() => {
+		const replies = binaryReplies();
+		expect(replies).toContain('\x1b[?62;4;9;22c');
+		expect(replies).toContain('\x1b_Gi=7;OK\x1b\\');
+	});
+});
+
+test('rendered_images_survive_detach_and_reattach_and_clear_on_reconnect', async () => {
+	const pane = startSession();
+	const { live, detach, host, element } = attachSizedTerminal('s1', pane.terminalId);
+	const socket = TestSocket.instances[0]!;
+	const green = await solidPngBase64('#00ff00');
+	socket.open();
+	socket.receive({ type: 'replay-start', cols: 80, rows: 24 });
+	socket.receive({ type: 'replay-end' });
+	await vi.waitFor(() => expect(live.ready).toBe(true));
+	socket.receive(
+		new TextEncoder().encode(`\x1b]1337;File=inline=1;size=${green.size}:${green.base64}\x07`)
+			.buffer
+	);
+	await vi.waitFor(() => expect(imageLayerColors(element).green).toBe(true));
+
+	detach();
+	const reattach = live.attach(host);
+	cleanups.push(reattach);
+	expect(imageLayerColors(element).green).toBe(true);
+
+	live.reconnect();
+	await vi.waitFor(() => expect(imageLayerColors(element).anyOpaque).toBe(false));
+});

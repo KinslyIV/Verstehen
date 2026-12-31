@@ -209,7 +209,8 @@ All under `/api/code`, `/api/terminal`, `/api/terminals`:
   characters, never in server mode). Elsewhere every such path is 404. The `verstehen_token` cookie is
   required (403), except on the two agent routes, which take the pane's token, checked by `code_request_refusal` in [`api/access.py`](../../backend/src/verstehen/api/access.py)
   from `app.py`'s middleware; `code_token(settings)` picks the desktop or verification token. The
-  desktop CSP allows `ws://127.0.0.1:*`.
+  desktop CSP allows `ws://127.0.0.1:*` and `'wasm-unsafe-eval'` in `script-src` for the terminal
+  image addon's bundled WebAssembly Base64 and QOI decoders (without permitting JavaScript `eval`).
 - **The WebSocket** also needs an `Origin` equal to the addressed origin (`websocket_refusal`), is
   refused before `accept` with an HTTP denial, and sends 1000 on exit and 4001 on lag.
 - **Fonts.** macOS uses the default monospace font when Fontconfig is absent. One `fc-list` call per lookup
@@ -296,7 +297,12 @@ All under `/api/code`, `/api/terminal`, `/api/terminals`:
   ANSI palettes) and follows theme changes; when `colors` are set it uses them in both app themes
   (`palette[0..15]` to xterm's `black` through `brightWhite`, `cursorAccent` = background). The
   pane's own background (the padding around xterm) takes the terminal background. xterm uses the
-  `fit` and `web-links` addons.
+  `fit`, `web-links`, and `image` addons. Inline image support (`@xterm/addon-image`, pinned to
+  its matching beta alongside the other `@xterm` packages) is always on with no setting: SIXEL,
+  iTerm2 IIP, and alpha Kitty direct (`t=d`) graphics render on an overlay canvas in both DOM and
+  GPU modes, keep up to 128 MB per terminal (FIFO-evicted with placeholders), stay idle until an
+  image sequence arrives, and suppress query replies during scrollback replay. Images replay on
+  reload only while their raw output remains inside the backend's scrollback byte cap.
 - **Renderer.** xterm uses the DOM renderer by default. **GPU rendering** loads the `webgl` addon
   on attachment, releases its context on detachment, and falls back to DOM on context loss.
   Its glyphs drew as black boxes on Linux/Wayland (xterm.js #5986, mipmapped glyph atlas), fixed
@@ -330,9 +336,10 @@ lag, delivered offset, reconcile, access refusals, WebSocket round trip, fonts),
 `backend/tests/session/test_session_files_api.py`, `backend/tests/store/test_folder_files.py`,
 `backend/tests/sync/test_sync.py`, `backend/tests/shell/folder_picker_probe.py` (offscreen Qt). The
 fixture font `app/src/lib/code/fixtures/verstehen-ligature-test.ttf` was generated for this repo
-(AGPL). Frontend lifecycle tests live in `live-xterm.svelte.test.ts`. The `code-session`,
-`code-session-files`, and `code-terminal-settings` flows cover switching sessions, the Files panel,
-and terminal accessibility settings ([feature map](../feature-map.md#code-sessions)).
+(AGPL). Frontend lifecycle and image tests live in `live-xterm.svelte.test.ts`; the slow CSP check
+lives in `backend/tests/terminal/test_terminal_api.py`. The `code-session`,
+`code-session-files`, and `code-terminal-settings` flows cover switching sessions, inline images,
+the Files panel, and terminal accessibility settings ([feature map](../feature-map.md#code-sessions)).
 
 ## Traps
 

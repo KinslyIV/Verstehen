@@ -1,7 +1,75 @@
-import { access } from 'node:fs/promises';
+import { access, writeFile } from 'node:fs/promises';
 import { basename, resolve } from 'node:path';
+import { deflateSync } from 'node:zlib';
+import type { Locator } from '@playwright/test';
 import { test, expect } from '../fixtures';
 import { expectPrompt, loneMarkerRows } from '../terminal';
+
+function crc32(data: Buffer): number {
+	let crc = 0xffffffff;
+	for (const byte of data) {
+		crc ^= byte;
+		for (let i = 0; i < 8; i++) crc = crc & 1 ? 0xedb88320 ^ (crc >>> 1) : crc >>> 1;
+	}
+	return (crc ^ 0xffffffff) >>> 0;
+}
+
+function pngChunk(type: string, data: Buffer): Buffer {
+	const typeBytes = Buffer.from(type, 'ascii');
+	const length = Buffer.alloc(4);
+	length.writeUInt32BE(data.length, 0);
+	const crc = Buffer.alloc(4);
+	crc.writeUInt32BE(crc32(Buffer.concat([typeBytes, data])), 0);
+	return Buffer.concat([length, typeBytes, data, crc]);
+}
+
+function solidPng(r: number, g: number, b: number, size = 24): Buffer {
+	const ihdr = Buffer.alloc(13);
+	ihdr.writeUInt32BE(size, 0);
+	ihdr.writeUInt32BE(size, 4);
+	ihdr[8] = 8;
+	ihdr[9] = 2;
+	const raw = Buffer.alloc(size * (1 + size * 3));
+	for (let y = 0; y < size; y++) {
+		const row = y * (1 + size * 3);
+		for (let x = 0; x < size; x++) {
+			raw[row + 1 + x * 3] = r;
+			raw[row + 1 + x * 3 + 1] = g;
+			raw[row + 1 + x * 3 + 2] = b;
+		}
+	}
+	return Buffer.concat([
+		Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+		pngChunk('IHDR', ihdr),
+		pngChunk('IDAT', deflateSync(raw)),
+		pngChunk('IEND', Buffer.alloc(0))
+	]);
+}
+
+async function imageLayerColors(pane: Locator) {
+	return pane.evaluate((element) => {
+		const canvas = element.querySelector<HTMLCanvasElement>('.xterm-image-layer-top');
+		const ctx = canvas?.getContext('2d');
+		if (!canvas || !ctx || canvas.width === 0 || canvas.height === 0) {
+			return { red: false, green: false, blue: false };
+		}
+		const { data } = ctx.getImageData(0, 0, canvas.width, canvas.height);
+		let red = false;
+		let green = false;
+		let blue = false;
+		for (let i = 0; i < data.length; i += 4) {
+			const r = data[i]!;
+			const g = data[i + 1]!;
+			const b = data[i + 2]!;
+			if (data[i + 3]! > 200) {
+				if (r > 180 && g < 80 && b < 80) red = true;
+				if (g > 180 && r < 80 && b < 80) green = true;
+				if (b > 180 && r < 80 && g < 80) blue = true;
+			}
+		}
+		return { red, green, blue };
+	});
+}
 
 test.use({ script: 'verify/scripts/health.json', fakeFolderPicker: 'temp' });
 
@@ -245,6 +313,38 @@ test('code-session', async ({ page, projectFolder }) => {
 	await page.keyboard.press('Enter');
 	await expect(page.getByTestId('code-tab')).toHaveCount(1);
 	await expect(panes).toHaveCount(1);
+	await expect(panes.first()).toHaveAttribute('data-terminal-ready', 'true');
+	const greenPng = solidPng(0, 255, 0);
+	const bluePng = solidPng(0, 0, 255);
+	await writeFile(
+		resolve(projectFolder, 'show-images.sh'),
+		[
+			"printf 'SIXEL\\n'",
+			"printf '\\033P0;1;q\"1;1;24;24#1;2;100;0;0#1!24~-!24~-!24~-!24~\\033\\\\\\n'",
+			"printf 'IIP\\n'",
+			`printf '\\033]1337;File=inline=1;size=${greenPng.length}:${greenPng.toString('base64')}\\007\\n'`,
+			"printf 'KITTY\\n'",
+			`printf '\\033_Ga=T,f=100,i=1,q=2;${bluePng.toString('base64')}\\033\\\\\\n'`,
+			"printf 'IMAGES-DONE\\n'"
+		].join('\n') + '\n'
+	);
+	await panes.first().click();
+	await page.keyboard.type('sh show-images.sh');
+	await page.keyboard.press('Enter');
+	await expect(panes.first().locator('.xterm-rows')).toContainText('IMAGES-DONE');
+	await expect
+		.poll(() => imageLayerColors(panes.first()))
+		.toEqual({ red: true, green: true, blue: true });
+	await page.screenshot({
+		path: test.info().outputPath('code-terminal-images.png'),
+		animations: 'disabled'
+	});
+	await page.reload();
+	await expect(panes.first()).toHaveAttribute('data-terminal-ready', 'true');
+	await expect
+		.poll(() => imageLayerColors(panes.first()))
+		.toEqual({ red: true, green: true, blue: true });
+
 	await panes.first().click();
 	await page.keyboard.type('exit');
 	await page.keyboard.press('Enter');
