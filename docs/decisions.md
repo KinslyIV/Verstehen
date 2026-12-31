@@ -1068,8 +1068,9 @@ stale grade.
   shared with external native integrations, end-of-turn hooks that retain prose locally in
   `code_agent_messages`, resumed conversations; [terminal](architecture/terminal.md)).
 - **Demos from Code agents ([plan](plans/code-demos.md)):** Verstehen-only. Code agents show HTML
-  demos with `show_demo` in a **Demos** tab. They stay on the device and are never synced, extracted
-  or put in transcripts ([terminal](architecture/terminal.md#demos-from-code-agents)).
+  demos with `show_demo` in a **Demos** tab, after testing them with `test_demo`. They stay on the
+  device and are never synced, extracted or put in transcripts
+  ([terminal](architecture/terminal.md#demos-from-code-agents)).
 - **Code extraction has no mastery levels:** only ideas explained to or by the learner, with the
   Code extractor prompt; Code is treated like Teaching in the
   graph, and the Code session row syncs as a stub (id, title, kind) while everything else stays on

@@ -1,4 +1,6 @@
 import asyncio
+import base64
+import json
 import logging
 from collections.abc import Awaitable, Callable
 from pathlib import Path
@@ -7,6 +9,7 @@ from weakref import WeakValueDictionary
 
 from verstehen.config import DEMO_LINK_PATH
 from verstehen.jobs.workers.headless import (
+    SCREENSHOT_MAX_HEIGHT,
     DemoRunResult,
     demo_frame_document,
     failure_sections,
@@ -14,6 +17,7 @@ from verstehen.jobs.workers.headless import (
 )
 from verstehen.session.events import Notification, Notifications
 from verstehen.store.code_demos import CodeDemo, CodeDemosStore, TooManyDemos
+from verstehen.store.code_projects import CodeProject
 from verstehen.teaching.chat.demo_tool import DemoRefused
 
 logger = logging.getLogger(__name__)
@@ -21,10 +25,12 @@ logger = logging.getLogger(__name__)
 MAX_DEMO_BYTES = 2 * 1024 * 1024
 MAX_TITLE_LENGTH = 120
 MAX_DEMOS_PER_SESSION = 50
+MAX_TESTED_DRAFTS = 50
+MAX_PROBE_RESULT_LENGTH = 4000
 
 DemoState = Literal["checked", "unchecked", "rejected"]
-# Runs a demo document in a sandboxed frame in a window's engine; raises when none can.
-DemoCheck = Callable[[str], Awaitable[DemoRunResult | None]]
+# Runs (document, probe, screenshot) in a sandboxed frame in a window's engine; raises when none can.
+DemoCheck = Callable[[str, str | None, bool], Awaitable[DemoRunResult | None]]
 
 
 def demo_state(demo: CodeDemo) -> DemoState:
@@ -55,9 +61,55 @@ def edited(source: str, before: str, after: str) -> str:
     return source.replace(before, after, 1)
 
 
+def valid_title(title: str) -> str:
+    title = title.strip()
+    if not title or len(title) > MAX_TITLE_LENGTH:
+        raise DemoRefused(f"`title` must be 1 to {MAX_TITLE_LENGTH} characters.")
+    return title
+
+
+def project_folder(cwd: str | None) -> Path:
+    if cwd is None or not Path(cwd).is_absolute() or not Path(cwd).is_dir():
+        raise DemoRefused(
+            "Pass `cwd`: the absolute path of the project directory you are working in."
+        )
+    return Path(cwd)
+
+
+def project_owner(project: CodeProject) -> str:
+    return f"{project.kind}:{project.path}"
+
+
+def tested_answer(checked: DemoRunResult) -> str:
+    """What `test_demo` says about a run: the verdict, the probe's value and the screenshot."""
+    lines = (
+        ["PASSED: no console errors, no uncaught errors, no failed requests."]
+        if checked.ok
+        else failure_sections(checked)
+    )
+    if checked.probed and not any(
+        error.startswith("probe failed:") for error in checked.page_errors
+    ):
+        value = json.dumps(checked.probe_result, ensure_ascii=False, default=str)
+        if len(value) > MAX_PROBE_RESULT_LENGTH:
+            value = f"{value[:MAX_PROBE_RESULT_LENGTH]}… (cut)"
+        lines.append(f"Probe result: {value}")
+    if checked.screenshot is None:
+        lines.append("No screenshot could be taken.")
+    elif checked.screenshot_cut:
+        lines.append(
+            f"The screenshot is cut at {SCREENSHOT_MAX_HEIGHT} px; the demo is taller."
+        )
+    lines.append(
+        "Nothing is shown to the learner yet: when it is right, call show_demo "
+        "with the same title and no document."
+    )
+    return "\n".join(lines)
+
+
 class CodeDemoService:
-    """Saves the demos Code agents show, checks them, and hands the learner's tab and the
-    browser link what passed. Demos stay on this device and are deleted with their session.
+    """Tests and saves the demos Code agents build, and hands the learner's tab and the browser
+    link what passed. Demos stay on this device; tested drafts live only in memory.
     """
 
     def __init__(
@@ -67,12 +119,16 @@ class CodeDemoService:
         check: DemoCheck,
         link_base: Callable[[], str | None],
         project_session: Callable[[Path], Awaitable[str]],
+        find_project: Callable[[Path], Awaitable[tuple[CodeProject, str | None]]],
     ) -> None:
         self.store = store
         self.notifications = notifications
         self.check = check
         self.link_base = link_base
         self.project_session = project_session
+        self.find_project = find_project
+        # Keyed by (embedded session or external project, title); oldest first.
+        self._tested: dict[tuple[str, str], str] = {}
         self._locks: WeakValueDictionary[tuple[str, str], asyncio.Lock] = (
             WeakValueDictionary()
         )
@@ -102,16 +158,44 @@ class CodeDemoService:
     ) -> str:
         """An embedded pane's demo goes to its own session; an external agent's, to its project's."""
         session_id = pane_session_id
+        owner = None
         if session_id is None:
-            if cwd is None or not Path(cwd).is_absolute() or not Path(cwd).is_dir():
-                raise DemoRefused(
-                    "Pass `cwd`: the absolute path of the project directory you are working in."
-                )
-            session_id = await self.project_session(Path(cwd))
+            folder = project_folder(cwd)
+            project, _ = await self.find_project(folder)
+            owner = project_owner(project)
+            session_id = await self.project_session(folder)
             self.notifications.publish(
                 Notification(type="chats-changed", session_id=session_id)
             )
-        return await self.show(session_id, title, html, before, after)
+        return await self.show(session_id, title, html, before, after, owner)
+
+    async def test_for_agent(
+        self,
+        pane_session_id: str | None,
+        cwd: str | None,
+        title: str,
+        html: str | None,
+        before: str | None,
+        after: str | None,
+        probe: str | None,
+    ) -> tuple[str, bytes | None]:
+        """Run a draft without saving or showing it; the answer and, if one was taken, a screenshot."""
+        title = valid_title(title)
+        session_id = owner = pane_session_id
+        if owner is None:
+            project, session_id = await self.find_project(project_folder(cwd))
+            owner = project_owner(project)
+        document = await self._draft(owner, session_id, title, html, before, after)
+        checked = await self._run_check(document, probe, screenshot=True)
+        if checked is None:
+            return (
+                f'The demo "{title}" could not be tested: no Verstehen window is open to run it. '
+                "Your draft is kept: call test_demo again with the title once one is open. "
+                "It has not been run, so do not claim it works.",
+                None,
+            )
+        image = checked.screenshot and base64.b64decode(checked.screenshot)
+        return tested_answer(checked), image or None
 
     async def show(
         self,
@@ -120,14 +204,27 @@ class CodeDemoService:
         html: str | None,
         before: str | None,
         after: str | None,
+        owner: str | None = None,
     ) -> str:
         """Save and check the agent's demo; the answer tells the agent what happened."""
-        title = title.strip()
-        if not title or len(title) > MAX_TITLE_LENGTH:
-            raise DemoRefused(f"`title` must be 1 to {MAX_TITLE_LENGTH} characters.")
+        title = valid_title(title)
+        tested_key = (owner or session_id, title)
         async with self._lock(session_id, title):
             demo = await self.store.by_title(session_id, title)
-            document = await self._document(session_id, demo, html, before, after)
+            tested = self._tested.get(tested_key)
+            if html is None and before is None and after is None:
+                if tested is None:
+                    raise DemoRefused(
+                        "There is no tested draft with this title (drafts are lost when "
+                        "Verstehen restarts). Send the complete `html`."
+                    )
+                html = tested
+            document = self._document(demo, tested, html, before, after)
+            if (
+                demo is None
+                and await self.store.count(session_id) >= MAX_DEMOS_PER_SESSION
+            ):
+                raise DemoRefused(too_many_demos())
             checked = await self._run_check(document)
             previous = demo.html if demo else None
             if checked is None:
@@ -146,6 +243,7 @@ class CodeDemoService:
                     draft=document,
                     draft_error=failure_summary(checked),
                 )
+            self._tested.pop(tested_key, None)
         self.notifications.publish(
             Notification(type="code-demos-changed", session_id=session_id)
         )
@@ -156,8 +254,38 @@ class CodeDemoService:
             return self._rejected_answer(saved, checked)
         return (
             f'Showing "{title}" in the learner\'s Demos tab. It passed its check; '
-            "to change it, call show_demo again with the same title."
+            "to change it, call test_demo and then show_demo again with the same title."
         )
+
+    async def _draft(
+        self,
+        owner: str,
+        session_id: str | None,
+        title: str,
+        html: str | None,
+        before: str | None,
+        after: str | None,
+    ) -> str:
+        """Keep and return the document to test: `html`, an edit, or else the newest copy."""
+        async with self._lock(session_id or owner, title):
+            demo = (
+                await self.store.by_title(session_id, title)
+                if session_id is not None
+                else None
+            )
+            tested = self._tested.get((owner, title))
+            if html is None and before is None and after is None:
+                html = tested or (demo.source if demo else None)
+                if html is None:
+                    raise DemoRefused(
+                        "There is no draft or demo with this title. Send the complete `html`."
+                    )
+            document = self._document(demo, tested, html, before, after)
+            self._tested.pop((owner, title), None)
+            self._tested[owner, title] = document
+            if len(self._tested) > MAX_TESTED_DRAFTS:
+                del self._tested[next(iter(self._tested))]
+        return document
 
     async def list(self, session_id: str) -> list[CodeDemo]:
         return await self.store.list(session_id)
@@ -209,14 +337,15 @@ class CodeDemoService:
         )
         return True
 
-    async def _document(
+    def _document(
         self,
-        session_id: str,
         demo: CodeDemo | None,
+        tested: str | None,
         html: str | None,
         before: str | None,
         after: str | None,
     ) -> str:
+        """The new document; an edit starts from the tested draft, else the saved newest copy."""
         if html is not None and (before is not None or after is not None):
             raise DemoRefused("Send either `html` or `before` and `after`, not both.")
         if html is None:
@@ -224,19 +353,18 @@ class CodeDemoService:
                 raise DemoRefused(
                     "Send the complete `html`, or `before` and `after` to edit the demo."
                 )
-            if demo is None:
+            source = tested if tested is not None or demo is None else demo.source
+            if source is None:
                 raise DemoRefused(
                     "There is no demo with this title yet. Send the complete `html` first."
                 )
-            html = edited(demo.source, before, after)
+            html = edited(source, before, after)
         elif not html.strip():
             raise DemoRefused("`html` is empty.")
         if len(html.encode()) > MAX_DEMO_BYTES:
             raise DemoRefused(
                 f"The demo is over {MAX_DEMO_BYTES // (1024 * 1024)} MiB; make it smaller."
             )
-        if demo is None and await self.store.count(session_id) >= MAX_DEMOS_PER_SESSION:
-            raise DemoRefused(too_many_demos())
         return html
 
     async def _save(
@@ -263,10 +391,12 @@ class CodeDemoService:
             raise DemoRefused("This Code session no longer exists.")
         return saved
 
-    async def _run_check(self, html: str) -> DemoRunResult | None:
+    async def _run_check(
+        self, html: str, probe: str | None = None, screenshot: bool = False
+    ) -> DemoRunResult | None:
         """The check's result, or None when no window can run it."""
         try:
-            return await self.check(demo_frame_document(html))
+            return await self.check(demo_frame_document(html), probe, screenshot)
         except Exception as error:
             logger.info("A demo could not be checked: %s", error)
             return None
@@ -300,7 +430,7 @@ class CodeDemoService:
             [
                 f'The demo "{demo.title}" did not pass its check. {kept}',
                 *failure_sections(checked),
-                "Your draft is kept: call show_demo again with the same title and `before` and "
-                "`after` (one exact edit of the draft), or send the complete `html`.",
+                "Your draft is kept: call test_demo with the same title and `before` and "
+                "`after` (one exact edit of the draft), or the complete `html`.",
             ]
         )

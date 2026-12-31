@@ -7,7 +7,9 @@ from pydantic import BaseModel, Field
 
 from verstehen.graph.code_transcripts import read_transcript
 from verstehen.store.code_projects import (
+    CodeProject,
     bind_code_project,
+    find_project_session,
     project_candidates,
     resolve_code_project,
 )
@@ -118,6 +120,11 @@ class ExternalConversationService:
                     connection, conversation, messages
                 )
             return ConversationState.from_record(conversation)
+
+    async def find_project(self, cwd: Path) -> tuple[CodeProject, str | None]:
+        """The project containing `cwd` and the session it has or would join; writes nothing."""
+        project = await asyncio.to_thread(resolve_code_project, cwd)
+        return project, await find_project_session(project, self.code_sessions_store)
 
     async def project_session(self, cwd: Path) -> str:
         """The Code session of the project containing `cwd`; the first use of a project creates it."""

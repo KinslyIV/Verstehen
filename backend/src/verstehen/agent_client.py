@@ -9,6 +9,9 @@ from typing import Any
 
 import httpx2
 
+# Longer than the slowest `test_demo`: load, probe and screenshot.
+MCP_TIMEOUT_SECONDS = 180
+
 
 def post_local(path: str, payload: dict[str, Any]) -> dict[str, Any] | None:
     from verstehen.local.client import connect_backend
@@ -29,7 +32,7 @@ def post_local(path: str, payload: dict[str, Any]) -> dict[str, Any] | None:
                     **cwd,
                 },
                 json=payload,
-                timeout=60,
+                timeout=MCP_TIMEOUT_SECONDS if path == "mcp" else 60,
                 trust_env=False,
             )
         except httpx2.ConnectError:

@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Annotated, Literal
 from pydantic import Field
 from pydantic_ai import Tool
 from pydantic_ai.exceptions import ToolFailed
-from pydantic_ai.messages import ToolReturn
+from pydantic_ai.messages import BinaryContent, ToolReturn
 
 from verstehen.store.code_projects import CodeProject, resolve_code_project
 from verstehen.store.code_sessions import CodeSession
@@ -697,26 +697,40 @@ def code_session_tools(
 
 
 def mcp_tool_function(
-    function: Callable[..., Awaitable[str | ToolReturn[str]]],
-) -> Callable[..., Awaitable[str]]:
-    """The tool as MCP clients call it: plain text, since their results are never saved.
-    A `ToolFailed` message reaches them; the SDK hides other exceptions' text.
+    function: Callable[
+        ..., Awaitable[str | ToolReturn[str] | list[str | BinaryContent]]
+    ],
+) -> Callable[..., Awaitable[object]]:
+    """The tool as MCP clients call it: plain text, or text and images for a tool that returns
+    both. A `ToolFailed` message reaches them; the SDK hides other exceptions' text.
     """
+    from mcp.server.mcpserver import Image
     from mcp.server.mcpserver.exceptions import ToolError
 
+    signature = inspect.signature(function, eval_str=True)
+    images = signature.return_annotation == list[str | BinaryContent]
+
     @wraps(function)
-    async def call(*args: object, **kwargs: object) -> str:
+    async def call(*args: object, **kwargs: object) -> object:
         try:
             result = await function(*args, **kwargs)
         except ToolFailed as error:
             raise ToolError(error.message) from error
         if isinstance(result, ToolReturn):
             result = result.return_value
+        if isinstance(result, list):
+            return [
+                Image(data=item.data, format=item.format)
+                if isinstance(item, BinaryContent)
+                else item
+                for item in result
+            ]
         assert isinstance(result, str)
         return result
 
-    signature = inspect.signature(function, eval_str=True)
-    call.__dict__["__signature__"] = signature.replace(return_annotation=str)
+    call.__dict__["__signature__"] = signature.replace(
+        return_annotation=list[str | Image] if images else str
+    )
     return call
 
 
