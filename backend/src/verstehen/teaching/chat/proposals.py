@@ -20,6 +20,7 @@ from verstehen.store.graph import MAX_FOLDER_INSTRUCTIONS, SourceOrganization
 from verstehen.store.settings import (
     COMPACTION_LIMIT_FLOOR,
     MAX_CUSTOM_MATH_SYMBOLS,
+    BoldWeight,
     MathSymbol,
     ModelPick,
     Quizzing,
@@ -184,7 +185,7 @@ class McpToolSelectionChange(Change):
 
 
 class TerminalAppearanceChange(Change):
-    """Change the Code terminals' font, size, ligatures, or colors (desktop app only).
+    """Change the Code terminals' font, size, bold style, ligatures, or colors (desktop app only).
     Give only what changes; `colors` is the complete scheme.
     """
 
@@ -195,12 +196,19 @@ class TerminalAppearanceChange(Change):
     font_size: int | None = Field(
         default=None, ge=MIN_FONT_SIZE, le=MAX_FONT_SIZE, description="Size in px."
     )
+    bold_weight: BoldWeight | None = Field(
+        default=None, description="Weight of bold text: 500, 600, or 700."
+    )
+    bright_bold: bool | None = Field(
+        default=None,
+        description="Whether bold text in ANSI colors 0 to 7 uses the bright colors 8 to 15.",
+    )
     ligatures: bool | None = None
     colors: TerminalColors | None = Field(
         default=None,
         description=(
             "The complete color scheme: background, foreground, cursor, "
-            "selection_background, and the 16 ANSI palette entries (0 to 15), "
+            "selection_background, optional selection_foreground, and the 16 ANSI palette entries (0 to 15), "
             "each as #rrggbb."
         ),
     )
@@ -1009,7 +1017,8 @@ def check_terminal_appearance(
         change = change.model_copy(update={"font_family": family})
     if not change.given():
         raise ProposalRefused(
-            "Give at least one of font_family, font_size, ligatures, colors."
+            "Give at least one of font_family, font_size, bold_weight, bright_bold, "
+            "ligatures, colors."
         )
     fields = change.given()
     current = terminal_look(live.settings.terminal, fields)

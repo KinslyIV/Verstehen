@@ -20,6 +20,8 @@ export interface CommandLine {
 export interface TerminalLook {
 	font_family?: string | null;
 	font_size?: number;
+	bold_weight?: number;
+	bright_bold?: boolean;
 	ligatures?: boolean;
 	colors?: TerminalColors | null;
 }
@@ -267,6 +269,9 @@ function staleTerminalLines(value: Record<string, unknown> | undefined): string[
 	if (value && 'font_family' in value)
 		lines.push(`Font now: ${terminalFontText(value.font_family as string | null)}`);
 	if (value && 'font_size' in value) lines.push(`Size now: ${String(value.font_size)} px`);
+	if (value && 'bold_weight' in value) lines.push(`Bold weight now: ${String(value.bold_weight)}`);
+	if (value && 'bright_bold' in value)
+		lines.push(`Bright colors for bold text now: ${value.bright_bold ? 'On' : 'Off'}`);
 	if (value && 'ligatures' in value) lines.push(`Ligatures now: ${value.ligatures ? 'On' : 'Off'}`);
 	if (value && 'colors' in value)
 		lines.push(`Colors now: ${value.colors ? 'custom' : 'the Verstehen theme'}`);

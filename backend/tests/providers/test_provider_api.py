@@ -53,8 +53,11 @@ def test_catalog_has_no_fake_account_without_script_and_settings_have_defaults(
             "terminal": {
                 "font_family": None,
                 "font_size": 13,
+                "bold_weight": 700,
+                "bright_bold": True,
                 "ligatures": False,
                 "gpu_rendering": False,
+                "scrollback_lines": 10_000,
                 "screen_reader": False,
                 "colors": None,
             },
@@ -196,8 +199,11 @@ def test_settings_writes_validate_catalog_vision_and_whole_fields(tmp_path: Path
             "terminal": {
                 "font_family": None,
                 "font_size": 13,
+                "bold_weight": 700,
+                "bright_bold": True,
                 "ligatures": False,
                 "gpu_rendering": False,
+                "scrollback_lines": 10_000,
                 "screen_reader": False,
                 "colors": None,
             },
@@ -375,8 +381,11 @@ def test_patching_only_the_terminal_group_keeps_other_settings_changed_since(
         terminal = {
             "font_family": None,
             "font_size": 14,
+            "bold_weight": 600,
+            "bright_bold": False,
             "ligatures": True,
             "gpu_rendering": True,
+            "scrollback_lines": 10_000,
             "screen_reader": False,
             "colors": None,
         }
@@ -397,8 +406,11 @@ def test_terminal_settings_round_trip_validate_and_default_a_blank_font(tmp_path
         expected = {
             "font_family": "Fira Code",
             "font_size": 16,
+            "bold_weight": 700,
+            "bright_bold": True,
             "ligatures": True,
             "gpu_rendering": False,
+            "scrollback_lines": 10_000,
             "screen_reader": False,
             "colors": None,
         }
@@ -410,6 +422,16 @@ def test_terminal_settings_round_trip_validate_and_default_a_blank_font(tmp_path
         for size in (7, 33):
             bad = client.patch(
                 "/api/settings", json={"terminal": {**expected, "font_size": size}}
+            )
+            assert bad.status_code == 400
+        bad = client.patch(
+            "/api/settings", json={"terminal": {**expected, "bold_weight": 650}}
+        )
+        assert bad.status_code == 400
+        for lines in (999, 50_001):
+            bad = client.patch(
+                "/api/settings",
+                json={"terminal": {**expected, "scrollback_lines": lines}},
             )
             assert bad.status_code == 400
         assert client.get("/api/settings").json()["terminal"]["font_size"] == 16
@@ -451,6 +473,7 @@ def test_terminal_colors_round_trip_lowercased_and_reset_with_null(tmp_path: Pat
         colors = saved.json()["terminal"]["colors"]
         assert colors["background"] == "#1a1b26" and colors["cursor"] == "#c0caf5"
         assert colors["palette"][15] == "#f0f0f0" and len(colors["palette"]) == 16
+        assert colors["selection_foreground"] is None
         assert client.get("/api/settings").json()["terminal"]["colors"] == colors
         assert client.get("/api/settings").json()["quizzing"] == "free"
         reset = client.patch("/api/settings", json={"terminal": {"colors": None}})

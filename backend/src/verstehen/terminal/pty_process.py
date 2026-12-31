@@ -100,14 +100,23 @@ class ScrollbackBuffer:
                 segment = segment[-self.max_bytes :]
             self._lines.append(segment)
             self._total_bytes += len(segment)
+        self._trim()
+        self._trailing_partial = bool(
+            self._lines and not self._lines[-1].endswith(b"\n")
+        )
+
+    def set_limits(self, max_lines: int, max_bytes: int) -> None:
+        """Change the caps, dropping the oldest lines that no longer fit."""
+        self.max_lines = max_lines
+        self.max_bytes = max_bytes
+        self._trim()
+
+    def _trim(self) -> None:
         while self._lines and (
             len(self._lines) > self.max_lines or self._total_bytes > self.max_bytes
         ):
             dropped = self._lines.popleft()
             self._total_bytes -= len(dropped)
-        self._trailing_partial = bool(
-            self._lines and not self._lines[-1].endswith(b"\n")
-        )
 
     def snapshot(self) -> bytes:
         return b"".join(self._lines)
@@ -307,6 +316,9 @@ class PtyProcess:
             max_subscriber_bytes=max_subscriber_bytes,
             on_exit=on_exit,
         )
+
+    def set_scrollback_limits(self, max_lines: int, max_bytes: int) -> None:
+        self._scrollback.set_limits(max_lines, max_bytes)
 
     def _publish(self, event: TerminalEvent) -> None:
         for subscriber in tuple(self._subscribers):

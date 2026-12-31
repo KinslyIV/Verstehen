@@ -58,7 +58,10 @@ VITEST_GLOBS: dict[str, tuple[str, ...]] = {
         "src/lib/components/setup-dialog.svelte.test.ts",
     ),
     "store": (),
-    "terminal": ("src/lib/code/**/*.test.ts",),
+    "terminal": (
+        "src/lib/code/**/*.test.ts",
+        "src/lib/components/settings-terminal.svelte.test.ts",
+    ),
     "plugins": ("src/lib/plugins/**/*.test.ts",),
     "sync": ("src/lib/components/settings-sync.svelte.test.ts",),
     "shell": (

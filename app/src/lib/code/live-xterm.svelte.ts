@@ -8,6 +8,7 @@ import { decideReconnect } from './reconnect.js';
 import { createReplayGate, type ReplaySize } from './replay-gate.js';
 import { observeTerminalTheme, readTerminalTheme } from './theme.js';
 import {
+	onTerminalSettingsLoaded,
 	terminalFontStack,
 	terminalSettings,
 	watchTerminalSettings
@@ -36,6 +37,7 @@ export class LiveXterm {
 	#sentSize: ReplaySize | undefined;
 	#lastFit: ReplaySize | undefined;
 	#replaying = false;
+	#disposed = false;
 	#ligatureAlias = $state<string | null>(null);
 
 	constructor(
@@ -44,10 +46,12 @@ export class LiveXterm {
 	) {
 		watchTerminalSettings();
 		this.#terminal = new Terminal({
-			scrollback: 10_000,
+			scrollback: terminalSettings.scrollbackLines,
 			theme: readTerminalTheme(terminalSettings.colors),
 			fontFamily: terminalFontStack(terminalSettings.fontFamily),
 			fontSize: terminalSettings.fontSize,
+			fontWeightBold: terminalSettings.boldWeight,
+			drawBoldTextInBrightColors: terminalSettings.brightBold,
 			cursorBlink: true,
 			screenReaderMode: terminalSettings.screenReader,
 			allowProposedApi: true
@@ -70,7 +74,7 @@ export class LiveXterm {
 		this.#fitAndResize();
 		if (firstAttach) {
 			this.#stopSettings = this.#watchSettings();
-			this.reconnect();
+			onTerminalSettingsLoaded(() => this.#connectFirst());
 		}
 		const resizeObserver = new ResizeObserver(() => this.#fitAndResize());
 		resizeObserver.observe(host);
@@ -92,10 +96,18 @@ export class LiveXterm {
 	}
 
 	dispose(): void {
+		this.#disposed = true;
 		this.#detach?.();
 		this.#stopConnection?.();
 		this.#stopSettings?.();
 		this.#terminal.dispose();
+	}
+
+	/** The saved line limit must be set before the replay, which would drop older lines. */
+	#connectFirst(): void {
+		if (this.#disposed) return;
+		this.#terminal.options.scrollback = terminalSettings.scrollbackLines;
+		this.reconnect();
 	}
 
 	#sendResize(): void {
@@ -134,7 +146,16 @@ export class LiveXterm {
 					this.#ligatureAlias
 				);
 				term.options.fontSize = terminalSettings.fontSize;
+				term.options.fontWeightBold = terminalSettings.boldWeight;
 				this.#fitAndResize();
+			});
+
+			$effect(() => {
+				term.options.drawBoldTextInBrightColors = terminalSettings.brightBold;
+			});
+
+			$effect(() => {
+				term.options.scrollback = terminalSettings.scrollbackLines;
 			});
 
 			$effect(() => {
@@ -143,6 +164,7 @@ export class LiveXterm {
 
 			$effect(() => {
 				const family = terminalSettings.fontFamily;
+				const boldWeight = terminalSettings.boldWeight;
 				const element = term.element!;
 				const enabled = terminalSettings.ligatures && family !== null;
 				element.style.fontVariantLigatures = enabled ? '' : 'none';
@@ -150,7 +172,7 @@ export class LiveXterm {
 				if (!enabled) return;
 				let cancelled = false;
 				let undo: (() => void) | undefined;
-				void loadLigatureFont(family).then((font) => {
+				void loadLigatureFont(family, boldWeight).then((font) => {
 					if (cancelled || !font) return;
 					this.#ligatureAlias = font.alias;
 					undo = joinLigatures(term, font);

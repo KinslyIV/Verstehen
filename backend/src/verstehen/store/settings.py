@@ -161,14 +161,20 @@ HexColor = Annotated[
 ]
 
 
+BoldWeight = Literal[500, 600, 700]
+
+
 class TerminalColors(BaseModel):
-    """A full terminal color scheme: strict #rrggbb colors and the 16 ANSI palette entries."""
+    """A full terminal color scheme: strict #rrggbb colors and the 16 ANSI palette entries.
+    Without `selection_foreground`, selected text keeps its own colors.
+    """
 
     model_config = ConfigDict(extra="forbid")
     background: HexColor
     foreground: HexColor
     cursor: HexColor
     selection_background: HexColor
+    selection_foreground: HexColor | None = None
     palette: list[HexColor] = Field(min_length=16, max_length=16)
 
 
@@ -178,8 +184,11 @@ class TerminalSettings(BaseModel):
     model_config = ConfigDict(extra="forbid")
     font_family: str | None = None
     font_size: int = Field(default=13, ge=8, le=32)
+    bold_weight: BoldWeight = 700
+    bright_bold: bool = True
     ligatures: bool = False
     gpu_rendering: bool = False
+    scrollback_lines: int = Field(default=10_000, ge=1_000, le=50_000)
     screen_reader: bool = False
     colors: TerminalColors | None = None
 

@@ -20,7 +20,11 @@ import {
 } from './live-terminals.svelte.js';
 import { LiveXterm } from './live-xterm.svelte.js';
 import TerminalPane from './terminal-pane.svelte';
-import { terminalSettings } from './terminal-settings.svelte.js';
+import {
+	terminalSettings,
+	watchTerminalSettings,
+	onTerminalSettingsLoaded
+} from './terminal-settings.svelte.js';
 
 vi.mock('#lib/api/client.js', async (importOriginal) => ({
 	...(await importOriginal<typeof import('#lib/api/client.js')>()),
@@ -70,19 +74,23 @@ class TestSocket extends EventTarget {
 
 const cleanups: (() => void)[] = [];
 
-beforeEach(() => {
+beforeEach(async () => {
 	TestSocket.instances = [];
 	vi.stubGlobal('WebSocket', TestSocket);
 	vi.mocked(getSettings).mockResolvedValue({} as never);
 	vi.mocked(reconcileCodeSession).mockReset().mockResolvedValue({ layout: {}, panes: [] });
 	gpu.activate.mockClear();
 	gpu.dispose.mockClear();
+	watchTerminalSettings();
+	await new Promise<void>(onTerminalSettingsLoaded);
 });
 
 afterEach(() => {
 	for (const cleanup of cleanups.splice(0).reverse()) cleanup();
 	terminalSettings.screenReader = false;
 	terminalSettings.gpuRendering = false;
+	terminalSettings.boldWeight = 700;
+	terminalSettings.brightBold = true;
 	vi.restoreAllMocks();
 	vi.unstubAllGlobals();
 });
@@ -309,6 +317,26 @@ test('screen_reader_setting_updates_attached_and_hidden_xterms', async () => {
 	await vi.waitFor(() => {
 		expect(first.element.querySelector('.xterm-accessibility')).toBeNull();
 		expect(second.element.querySelector('.xterm-accessibility')).toBeNull();
+	});
+});
+
+test('bold_settings_change_the_color_of_bold_text_in_an_open_terminal', async () => {
+	const { live, element } = attachTerminal('s1', startSession().terminalId);
+	const socket = TestSocket.instances[0]!;
+	socket.open();
+	socket.receive({ type: 'replay-start', cols: 80, rows: 24 });
+	socket.receive(new TextEncoder().encode('\x1b[1;31mbold red').buffer);
+	socket.receive({ type: 'replay-end' });
+	await vi.waitFor(() => expect(live.ready).toBe(true));
+	await vi.waitFor(() =>
+		expect(element.querySelector('.xterm-bold.xterm-fg-9')?.textContent).toBe('bold red')
+	);
+	terminalSettings.brightBold = false;
+	terminalSettings.boldWeight = 600;
+	await vi.waitFor(() => {
+		const text = element.querySelector('.xterm-bold.xterm-fg-1');
+		expect(text?.textContent).toBe('bold red');
+		expect(getComputedStyle(text!).fontWeight).toBe('600');
 	});
 });
 

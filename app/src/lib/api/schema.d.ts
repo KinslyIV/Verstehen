@@ -5726,6 +5726,7 @@ export interface components {
 		/**
 		 * TerminalColors
 		 * @description A full terminal color scheme: strict #rrggbb colors and the 16 ANSI palette entries.
+		 *     Without `selection_foreground`, selected text keeps its own colors.
 		 */
 		TerminalColors: {
 			/** Background */
@@ -5736,6 +5737,8 @@ export interface components {
 			cursor: string;
 			/** Selection Background */
 			selection_background: string;
+			/** Selection Foreground */
+			selection_foreground?: string | null;
 			/** Palette */
 			palette: string[];
 		};
@@ -5757,6 +5760,17 @@ export interface components {
 			 */
 			font_size: number;
 			/**
+			 * Bold Weight
+			 * @default 700
+			 * @enum {integer}
+			 */
+			bold_weight: 500 | 600 | 700;
+			/**
+			 * Bright Bold
+			 * @default true
+			 */
+			bright_bold: boolean;
+			/**
 			 * Ligatures
 			 * @default false
 			 */
@@ -5766,6 +5780,11 @@ export interface components {
 			 * @default false
 			 */
 			gpu_rendering: boolean;
+			/**
+			 * Scrollback Lines
+			 * @default 10000
+			 */
+			scrollback_lines: number;
 			/**
 			 * Screen Reader
 			 * @default false

@@ -172,8 +172,8 @@ retry counts still belong to the same run. `AgyTurn` owns stopping and persisten
   and describes only tools that some agent has selected. `chat/hidden_args.py` shows secret MCP
   argument values (`--token x`, `--api-key=x`, and so on) as `<hidden>` in that listing, in
   proposals, and in stale outcomes; an edit must keep each placeholder, and apply restores it.
-  The `terminal_appearance` change (the Code terminals' `font_family`, `font_size`, `ligatures`,
-  and full `colors`; it applies only the fields given) is desktop only: the proposal is refused where
+  The `terminal_appearance` change (the Code terminals' `font_family`, `font_size`, `bold_weight`,
+  `bright_bold`, `ligatures`, and full `colors`; it applies only the fields given) is desktop only: the proposal is refused where
   `LiveState.terminal_available` is false (no Code token), and an apply there fails. Its tool
   description tells the agent how to port a theme: read the source config, take the app's built-in
   defaults for colors the config leaves out, and convert point sizes to px by × 4/3. A stale check
