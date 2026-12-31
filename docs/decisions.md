@@ -30,6 +30,25 @@ alternative, and the consequence, until the user reviews them at the end of the 
   Alternative: always pin the switch's value. Consequence: after a later discovery, a model
   follows its new reported support unless the learner has corrected it to the opposite value.
 
+**Terminal images.**
+
+- Keep `allowTransparency` off on Code terminals (standard `z >= 0` SIXEL, IIP, and Kitty images
+  render in both DOM and GPU modes; alpha Kitty `z < 0` behind-text placements require DOM mode).
+  Alternative: enable `allowTransparency: true`. Consequence: enabling it disables WebGL's opaque
+  canvas fast path and subpixel glyph rasterization for all text.
+- Leave upstream `@xterm/addon-image`'s Kitty source payload cache unpatched (it keeps source
+  `Blob`s up to 32 MiB each separately from the 128 MB rendered bitmap cap for both undisplayed and
+  placed images: its 256-entry threshold evicts only undisplayed entries down to 128, while placed
+  payloads stay until their rendered bitmap is evicted, deleted, reset on reconnect via `\x18\x1bc`
+  + `ImageAddon.reset()`, or disposed on close/eviction). Alternative: monkey-patch private addon
+  internals or shrink `kittySizeLimit` below 4K uncompressed frames. Consequence: heavy Kitty
+  uploads within one live connection are not strictly bounded by the 128 MB rendered cap when
+  entries have placements.
+- Leave upstream `@xterm/addon-image`'s async SIXEL WASM initialization (`DecoderAsync` inside
+  private `SixelHandler`) unpatched because the addon exposes no public readiness API. Alternative:
+  monkey-patch private `_handlers`/`_dec` fields. Consequence: a cold-start SIXEL replay before
+  WASM finishes initializing on a cached-settings pane can drop the first SIXEL image.
+
 **Agent session context and tools ([plan](plans/agent-session-tools.md)).**
 
 - **Redact `local_only` Code tool results in `_log_upsert` and `EntriesStore`.** When Chat calls

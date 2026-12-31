@@ -15,7 +15,7 @@ from starlette.websockets import WebSocket, WebSocketDisconnect
 from websockets.typing import Origin
 
 from verstehen.api.code import MAX_LAYOUT_BODY_BYTES, MAX_LAYOUT_TABS
-from verstehen.app import create_app
+from verstehen.app import DESKTOP_CSP, create_app
 from verstehen.cli import mint_device_token
 from verstehen.config import TOKEN_COOKIE, Settings, load_settings
 from verstehen.terminal import fonts as terminal_fonts
@@ -1574,3 +1574,31 @@ def test_a_wide_prompt_queued_before_a_narrow_reattach_is_announced_and_settled_
             cols, _, output = receive_sized_output(ws, start, "replay-settled")[-1]
             assert cols == 127
             assert b"__WIDE_QUEUED__" in output
+
+
+@pytest.mark.slow
+def test_desktop_csp_allows_wasm_compilation_without_unsafe_eval():
+    from playwright.sync_api import Route, sync_playwright
+
+    app = "http://127.0.0.1:8420/"
+
+    def serve(route: Route) -> None:
+        route.fulfill(
+            content_type="text/html",
+            headers={"Content-Security-Policy": DESKTOP_CSP},
+            body="<script>"
+            "try { new WebAssembly.Module(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0]));"
+            " window.wasmOk = true; } catch (e) { window.wasmOk = String(e); }"
+            "try { eval('1'); window.evalBlocked = false; }"
+            " catch (e) { window.evalBlocked = true; }"
+            "</script>",
+        )
+
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(channel="chromium")
+        page = browser.new_page()
+        page.route("**/*", serve)
+        page.goto(app)
+        assert page.evaluate("window.wasmOk") is True
+        assert page.evaluate("window.evalBlocked") is True
+        browser.close()

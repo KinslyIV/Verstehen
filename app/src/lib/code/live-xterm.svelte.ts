@@ -2,6 +2,7 @@ import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import { WebLinksAddon } from '@xterm/addon-web-links';
 import { WebglAddon } from '@xterm/addon-webgl';
+import { ImageAddon } from '@xterm/addon-image';
 import { terminalWebSocketUrl } from '#lib/api/client.js';
 import { joinLigatures, loadLigatureFont } from './ligatures.js';
 import { decideReconnect } from './reconnect.js';
@@ -29,6 +30,7 @@ export class LiveXterm {
 
 	#terminal: Terminal;
 	#fit = new FitAddon();
+	#image = new ImageAddon();
 	#host: HTMLElement | undefined;
 	#detach: (() => void) | undefined;
 	#stopSettings: (() => void) | undefined;
@@ -58,6 +60,7 @@ export class LiveXterm {
 		});
 		this.#terminal.loadAddon(this.#fit);
 		this.#terminal.loadAddon(new WebLinksAddon());
+		this.#terminal.loadAddon(this.#image);
 	}
 
 	attach(host: HTMLElement): () => void {
@@ -227,17 +230,17 @@ export class LiveXterm {
 		let lagCloses = 0;
 		let everOpened = false;
 		let exited = false;
-		let gate: ReturnType<typeof createReplayGate>;
+		let gate: ReturnType<typeof createReplayGate> | undefined;
 
 		const connect = () => {
+			gate?.dispose();
 			this.#replaying = false;
 			this.#sentSize = undefined;
-			term.reset();
 			const ws = new WebSocket(terminalWebSocketUrl(this.terminalId, this.#lastFit));
 			let closed = false;
 			const current = () => !disposed && !closed && this.#socket === ws;
 			gate = createReplayGate(term, () => {
-				if (!current()) return;
+				if (disposed || this.#socket !== ws) return;
 				this.#replaying = false;
 				if (this.#host) {
 					this.#fitAndResize();
@@ -245,8 +248,9 @@ export class LiveXterm {
 					term.resize(this.#lastFit.cols, this.#lastFit.rows);
 					this.#sendResize();
 				}
-				this.ready = true;
+				if (!closed) this.ready = true;
 			});
+			gate.reset(() => this.#image.reset());
 			ws.binaryType = 'arraybuffer';
 			this.#socket = ws;
 			let openedAt: number | null = null;
@@ -261,7 +265,7 @@ export class LiveXterm {
 			ws.addEventListener('message', (event) => {
 				if (!current()) return;
 				if (event.data instanceof ArrayBuffer) {
-					term.write(new Uint8Array(event.data));
+					gate?.write(new Uint8Array(event.data));
 					return;
 				}
 				if (typeof event.data !== 'string') return;
@@ -279,15 +283,15 @@ export class LiveXterm {
 				}
 				if (payload?.type === 'replay-start') {
 					this.#replaying = true;
-					gate.start(replaySize(payload.cols, payload.rows), payload.undelivered === true);
+					gate?.start(replaySize(payload.cols, payload.rows), payload.undelivered === true);
 				} else if (payload?.type === 'replay-size')
-					gate.resize(replaySize(payload.cols, payload.rows));
-				else if (payload?.type === 'replay-end') gate.end();
-				else if (payload?.type === 'replay-settled') gate.settle();
+					gate?.resize(replaySize(payload.cols, payload.rows));
+				else if (payload?.type === 'replay-end') gate?.end();
+				else if (payload?.type === 'replay-settled') gate?.settle();
 				else if (payload?.type === 'exit') {
 					exited = true;
 					term.options.cursorBlink = false;
-					term.write('\x1b[?25l');
+					gate?.write('\x1b[?25l');
 					this.onExit(typeof payload.code === 'number' ? payload.code : null);
 				}
 			});
@@ -295,6 +299,7 @@ export class LiveXterm {
 			ws.addEventListener('close', (event) => {
 				if (!current()) return;
 				closed = true;
+				if (!exited) gate?.dispose();
 				this.ready = false;
 				const decision = decideReconnect({
 					exited,
@@ -317,7 +322,7 @@ export class LiveXterm {
 		connect();
 		const sendInput = (encode: (data: string) => Uint8Array<ArrayBuffer>) => (data: string) => {
 			const ws = this.#socket;
-			if (!disposed && gate.allowsInput && ws?.readyState === WebSocket.OPEN) {
+			if (!disposed && gate?.allowsInput && ws?.readyState === WebSocket.OPEN) {
 				ws.send(encode(data));
 			}
 		};
@@ -329,6 +334,7 @@ export class LiveXterm {
 		this.#stopConnection = () => {
 			disposed = true;
 			clearTimeout(retryTimer);
+			gate?.dispose();
 			onData.dispose();
 			onBinary.dispose();
 			const ws = this.#socket;

@@ -781,3 +781,206 @@ def test_attach_splits_output_by_size_and_forgets_sizes_that_left_the_scrollback
         SizedOutput(40, 24, b"later\n"),
         SizedOutput(100, 24, b"last\n"),
     ]
+
+
+@pytest.mark.parametrize(
+    ("opener", "terminator"),
+    [
+        (b'\x1bP0;1;q"1;1;24;24#1;2;100;0;0', b"\x1b\\"),
+        (b"\x1b]1337;File=inline=1;size=100:", b"\x07"),
+        (b"\x1b_Ga=T,f=100,i=1,q=2;", b"\x1b\\"),
+    ],
+)
+def test_oversized_single_line_image_is_discarded_without_breaking_offsets(
+    tmp_path: Path, opener: bytes, terminator: bytes
+):
+    backend = _ScriptedBackend()
+    terminal = PtyProcess(
+        terminal_id="t-img",
+        session_id="s-1",
+        pane_kind="shell",
+        pane_id="p-1",
+        cwd=tmp_path,
+        rows=24,
+        cols=80,
+        backend=backend,
+        max_scrollback_bytes=64,
+    )
+    payload = opener + (b"A" * 120) + terminator
+    backend.output(payload + b"prompt$ ")
+    sub = terminal.attach()
+    assert sub.scrollback == b""
+    assert sub.undelivered == b"prompt$ "
+    assert terminal._scrollback.appended_bytes - len(
+        terminal._scrollback.snapshot()
+    ) == len(payload)
+
+
+def test_oversized_chunked_image_with_split_st_discards_until_prompt():
+    buffer = ScrollbackBuffer(max_lines=10, max_bytes=64)
+    buffer.append(b"\x1b_Ga=T,f=100;" + b"A" * 80)
+    buffer.append(b"B" * 80 + b"\x1b")
+    buffer.append(b"\\prompt$ \n")
+    assert buffer.snapshot() == b"prompt$ \n"
+    assert buffer.appended_bytes - len(buffer.snapshot()) == len(
+        b"\x1b_Ga=T,f=100;" + b"A" * 80 + b"B" * 80 + b"\x1b\\"
+    )
+
+
+def test_trimming_multiline_sixel_strips_orphaned_continuation_lines():
+    buffer = ScrollbackBuffer(max_lines=10, max_bytes=200)
+    buffer.append(b'\x1bP0;1;q"1;1;24;24\n')
+    buffer.append(b"#1;2;100;0;0\n")
+    buffer.append(b"!24~-\x1b\\after\n")
+    buffer.set_limits(max_lines=2, max_bytes=200)
+    assert buffer.snapshot() == b"after\n"
+    assert buffer.appended_bytes - len(buffer.snapshot()) == len(
+        b'\x1bP0;1;q"1;1;24;24\n#1;2;100;0;0\n!24~-\x1b\\'
+    )
+
+
+def test_straddling_image_opener_at_truncation_cut_is_discarded():
+    buffer = ScrollbackBuffer(max_lines=10, max_bytes=32)
+    # 13 bytes before opener -> cut lands at 17, inside the 7-byte OSC 1337 opener.
+    opener = b"\x1b]1337;"
+    data = b"x" * 13 + opener + b"A" * 25 + b"\x07ok\n"
+    buffer.append(data)
+    assert buffer.snapshot() == b"ok\n"
+
+
+def test_image_fitting_within_scrollback_bytes_is_preserved():
+    buffer = ScrollbackBuffer(max_lines=10, max_bytes=200)
+    image = b"\x1b]1337;File=inline=1;size=4:AAAA\x07\n"
+    buffer.append(image)
+    assert buffer.snapshot() == image
+
+
+def test_attaching_during_oversized_image_filters_only_the_new_subscribers_tail(
+    tmp_path: Path,
+):
+    backend = _ScriptedBackend()
+    terminal = PtyProcess(
+        terminal_id="t-mid",
+        session_id="s-1",
+        pane_kind="shell",
+        pane_id="p-1",
+        cwd=tmp_path,
+        rows=24,
+        cols=80,
+        backend=backend,
+        max_scrollback_bytes=64,
+    )
+    existing = terminal.attach()
+    chunk1 = b"\x1b_Ga=T,f=100;" + b"A" * 80
+    chunk2 = b"more\x1b"
+    chunk3 = b"\\prompt$ "
+    backend.output(chunk1)
+    assert terminal._scrollback.snapshot() == b""
+    late = terminal.attach()
+    assert late.scrollback == b""
+    assert late.undelivered == b""
+    backend.output(chunk2)
+    backend.output(chunk3)
+
+    assert asyncio.run(existing.receive()) == TerminalOutput(chunk1, len(chunk1))
+    assert asyncio.run(existing.receive()) == TerminalOutput(
+        chunk2, len(chunk1) + len(chunk2)
+    )
+    assert asyncio.run(existing.receive()) == TerminalOutput(
+        chunk3, len(chunk1) + len(chunk2) + len(chunk3)
+    )
+    assert asyncio.run(late.receive()) == TerminalOutput(
+        b"prompt$ ", terminal._scrollback.appended_bytes
+    )
+
+
+def test_split_aborting_escape_sequence_is_preserved_in_scrollback_and_live_tail(
+    tmp_path: Path,
+):
+    buffer = ScrollbackBuffer(max_lines=10, max_bytes=64)
+    chunk1 = b"\x1b_Ga=T,f=100;" + b"A" * 80
+    chunk2 = b"more\x1b"
+    chunk3 = b"[31mprompt$ \n"
+    buffer.append(chunk1)
+    buffer.append(chunk2)
+    buffer.append(chunk3)
+    assert buffer.snapshot() == b"\x1b[31mprompt$ \n"
+    assert buffer.appended_bytes - len(buffer.snapshot()) == len(chunk1) + len(b"more")
+
+    backend = _ScriptedBackend()
+    terminal = PtyProcess(
+        terminal_id="t-esc",
+        session_id="s-1",
+        pane_kind="shell",
+        pane_id="p-1",
+        cwd=tmp_path,
+        rows=24,
+        cols=80,
+        backend=backend,
+        max_scrollback_bytes=64,
+    )
+    existing = terminal.attach()
+    backend.output(chunk1)
+    late = terminal.attach()
+    backend.output(chunk2)
+    backend.output(chunk3)
+    assert asyncio.run(existing.receive()) == TerminalOutput(chunk1, len(chunk1))
+    assert asyncio.run(existing.receive()) == TerminalOutput(
+        chunk2, len(chunk1) + len(chunk2)
+    )
+    assert asyncio.run(existing.receive()) == TerminalOutput(
+        chunk3, len(chunk1) + len(chunk2) + len(chunk3)
+    )
+    assert asyncio.run(late.receive()) == TerminalOutput(
+        b"\x1b[31mprompt$ \n", terminal._scrollback.appended_bytes
+    )
+
+
+def test_utf8_c1_st_terminates_discarded_sixel_inline_and_across_chunks(
+    tmp_path: Path,
+):
+    opener = b'\x1bP0;1;q"1;1;24;24' + b"A" * 80
+    inline = opener + b"\xc2\xa9more\xc2\x9cprompt$ \n"
+    buffer = ScrollbackBuffer(max_lines=10, max_bytes=64)
+    buffer.append(inline)
+    assert buffer.snapshot() == b"prompt$ \n"
+    assert buffer.appended_bytes - len(buffer.snapshot()) == len(
+        opener + b"\xc2\xa9more\xc2\x9c"
+    )
+
+    chunk2 = b"\xc2\xa9more\xc2"
+    chunk3 = b"\x9cprompt$ \n"
+    split = ScrollbackBuffer(max_lines=10, max_bytes=64)
+    split.append(opener)
+    split.append(chunk2)
+    split.append(chunk3)
+    assert split.snapshot() == b"prompt$ \n"
+    assert split.appended_bytes - len(split.snapshot()) == len(opener + chunk2) + 1
+
+    backend = _ScriptedBackend()
+    terminal = PtyProcess(
+        terminal_id="t-c1",
+        session_id="s-1",
+        pane_kind="shell",
+        pane_id="p-1",
+        cwd=tmp_path,
+        rows=24,
+        cols=80,
+        backend=backend,
+        max_scrollback_bytes=64,
+    )
+    existing = terminal.attach()
+    backend.output(opener)
+    late = terminal.attach()
+    backend.output(chunk2)
+    backend.output(chunk3)
+    assert asyncio.run(existing.receive()) == TerminalOutput(opener, len(opener))
+    assert asyncio.run(existing.receive()) == TerminalOutput(
+        chunk2, len(opener) + len(chunk2)
+    )
+    assert asyncio.run(existing.receive()) == TerminalOutput(
+        chunk3, len(opener) + len(chunk2) + len(chunk3)
+    )
+    assert asyncio.run(late.receive()) == TerminalOutput(
+        b"prompt$ \n", terminal._scrollback.appended_bytes
+    )
