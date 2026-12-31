@@ -1,5 +1,7 @@
 import { callPlugin } from '#lib/api/client.js';
 import { lessonDemoPlacement } from '#lib/layout/lesson-demo-placement.svelte.js';
+import { beforeRemoval } from '#lib/layout/before-removal.js';
+import { layout } from '#lib/layout/tiers.svelte.js';
 import { sidePanelHost } from '#lib/layout/side-panel-host.svelte.js';
 import { sidePanelNotices } from '#lib/layout/side-panel-notices.svelte.js';
 import { drawingPad } from './drawing-pad-link.svelte.js';
@@ -84,12 +86,21 @@ export function createContext(
 			runtime.addCleanup(unregister);
 			return unregister;
 		},
-		lessonItemPlacement: () => lessonDemoPlacement.effective,
-		onLessonItemPlacementChange: (listener) =>
-			runtime.watch(() => lessonDemoPlacement.effective, listener),
+		lessonItems: {
+			placement: () => lessonDemoPlacement.effective,
+			canMove: () => layout.tier !== 'phone',
+			onChange: (listener) =>
+				runtime.watch(() => [lessonDemoPlacement.effective, layout.tier].join(), listener)
+		},
 		panelHosted: (panelId) => sidePanelHost.hosts(panelTab(id, panelId)),
 		onPanelHostChange: (panelId, listener) =>
 			runtime.watch(() => sidePanelHost.hosts(panelTab(id, panelId)), listener),
+		onBeforeRemoval: (element, listener) => {
+			runtime.requireLive();
+			const stop = beforeRemoval.listen(element, listener);
+			runtime.addCleanup(stop);
+			return stop;
+		},
 		openPanel: (panelId, sessionId, itemId = '') => {
 			runtime.requireLive();
 			sidePanelNotices.open({ sessionId, tab: panelTab(id, panelId), itemId, label: '' });

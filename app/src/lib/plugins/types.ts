@@ -281,12 +281,22 @@ export interface PluginAppControls {
 	): Promise<AttachImagesResult>;
 	/** Shows **Send to Drawing Pad** on figures until the plugin stops or the callback is called. */
 	registerDrawingPadSender(sender: DrawingPadSender): () => void;
-	/** The learner's "Show lesson demos in" choice; always `conversation` on the phone, which has no side panel. */
-	lessonItemPlacement(): LessonItemPlacement;
-	onLessonItemPlacementChange(listener: (placement: LessonItemPlacement) => void): () => void;
+	/** Where the learner shows a lesson's demos and notebooks, and whether they can go to the side panel. */
+	readonly lessonItems: {
+		/** `conversation` or `panel`; always `conversation` on the phone. */
+		placement(): LessonItemPlacement;
+		/** False on the phone, which has no side panel to move to. */
+		canMove(): boolean;
+		/** Calls `listener` when either changes. */
+		onChange(listener: () => void): () => void;
+	};
 	/** Whether the panel's tab can be on screen: the side panel is open, or the tab was moved to the main pane. */
 	panelHosted(panelId: string): boolean;
 	onPanelHostChange(panelId: string, listener: (hosted: boolean) => void): () => void;
+	/** Calls `listener` just before the app removes `element` or an ancestor of it, while it is still on the page.
+	 * Live content (an iframe) moved elsewhere then keeps running; after the removal it would restart.
+	 */
+	onBeforeRemoval(element: HTMLElement, listener: () => void): () => void;
 	/** Opens the panel's tab for the open session and shows `itemId` in it, as if the learner opened it. */
 	openPanel(panelId: string, sessionId: string, itemId?: string): void;
 }

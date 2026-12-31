@@ -1,5 +1,7 @@
 const MAX_PARKED = 8;
 const MAX_OPENING = 2;
+/** A notebook scrolled far away waits this long, and only one does. */
+export const AWAY_SECONDS = 60;
 /** Move a live frame; returns false when this browser would have to reload it. */
 export function moveFrame(parent, frame) {
     const target = parent;
@@ -30,14 +32,17 @@ function removeEmptyLot() {
     }
 }
 function drop(entry) {
-    if (release(entry))
+    if (release(entry)) {
         entry.frame.remove();
+        entry.onDrop?.();
+    }
     removeEmptyLot();
 }
 export function dropParked() { for (const entry of [...parked])
     drop(entry); }
-/** Keep a finished notebook running off screen for `ttlSeconds`. */
-export function parkFrame(key, frame, origin, height, ttlSeconds) {
+/** Keep a finished notebook running off screen for `ttlSeconds`; `away` parks are the notebooks scrolled out of
+ * view, of which one waits. `onDrop` runs when it is let go for good: expiry, the limit, or a lost connection. */
+export function parkFrame(key, frame, origin, height, ttlSeconds, { away = false, onDrop } = {}) {
     const doc = frame.ownerDocument;
     const win = doc.defaultView;
     if (!lot?.isConnected) {
@@ -59,13 +64,16 @@ export function parkFrame(key, frame, origin, height, ttlSeconds) {
     frame.contentWindow?.postMessage({ type: "lh-marimo-parked" }, origin);
     const events = new AbortController();
     const timer = win.setTimeout(() => drop(entry), ttlSeconds * 1000);
-    const entry = { key, frame, height, stop() { win.clearTimeout(timer); events.abort(); } };
+    const entry = { key, frame, height, away, onDrop, stop() { win.clearTimeout(timer); events.abort(); } };
     win.addEventListener("message", event => {
         if (event.source === frame.contentWindow && event.origin === origin &&
             (event.data?.type === "lh-marimo-disconnected" || event.data?.type === "lh-marimo-error"))
             drop(entry);
     }, { signal: events.signal });
     parked.push(entry);
+    if (away)
+        for (const other of parked.filter(item => item.away && item !== entry))
+            drop(other);
     while (parked.length > MAX_PARKED)
         drop(parked[0]);
     return true;

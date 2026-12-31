@@ -1,6 +1,6 @@
 import { buildNotebookUrl } from "./contract.js";
 import { message } from "./ui-state.js";
-import { finishOpening, isParked, parkFrame, recallHeight, rememberHeight, requestOpening, takeParked } from "./ui-keepalive.js";
+import { AWAY_SECONDS, finishOpening, isParked, parkFrame, recallHeight, rememberHeight, requestOpening, takeParked } from "./ui-keepalive.js";
 export function element(parent, tag, name, text) {
     const node = parent.ownerDocument.createElement(tag);
     node.className = `lh-marimo-${name}`;
@@ -252,10 +252,31 @@ function addResizeGrip(root, initial, signal, onAuto) {
         },
     };
 }
+/** Keeps the top edge of `root` where it was while `change` resizes it, by scrolling its scroll area. */
+function holdTop(root, change) {
+    const before = root.getBoundingClientRect().top;
+    change();
+    const moved = root.getBoundingClientRect().top - before;
+    if (!moved)
+        return;
+    const win = root.ownerDocument.defaultView;
+    for (let node = root.parentElement; node && node !== root.ownerDocument.documentElement; node = node.parentElement) {
+        const overflow = win.getComputedStyle(node).overflowY;
+        if ((overflow === "auto" || overflow === "scroll") && node.scrollHeight > node.clientHeight) {
+            node.scrollTop += moved;
+            return;
+        }
+    }
+}
+/** `options.place` is `card` (in the conversation) or `panel` (docked in the tab). `options.start` is `near`
+ * (a notebook that just arrived starts when it comes into view), `click` (it waits for Load notebook) or `now`.
+ * `options.onEvicted` runs when a notebook is let go for good while the card stays. */
 export function mountMarimoFrame(container, options) {
     const { store, signal, onState } = options;
+    const place = options.place ?? "card";
     signal.throwIfAborted();
     const root = element(container, "div", "frame");
+    root.dataset.place = place;
     const doc = root.ownerDocument;
     const win = doc.defaultView;
     const banner = element(root, "div", "banner");
@@ -289,16 +310,16 @@ export function mountMarimoFrame(container, options) {
             return;
         expanded = next;
         // A full-screen card is outside the scroll area that decides which lessons start.
-        if (next && !visible) {
-            io?.disconnect();
-            io = undefined;
-            visible = true;
+        if (next && !(started && near)) {
+            started = near = true;
             render();
         }
         postLayout?.();
     }
     const rootWidth = () => root.getBoundingClientRect?.().width ?? 0;
-    const sizer = addResizeGrip(root, recallHeight(win, options.routeSlug, rootWidth()) ?? 540, signal, height => rememberHeight(win, options.routeSlug, rootWidth(), height));
+    // A docked notebook fills the tab; its height is the card's to remember.
+    const sizer = place === "panel" ? { autoResize() { } } :
+        addResizeGrip(root, recallHeight(win, options.routeSlug, rootWidth()) ?? 540, signal, height => rememberHeight(win, options.routeSlug, rootWidth(), height));
     let frame;
     let queued = false, admitted = false;
     // The old lesson stays on screen until its reset copy is ready to replace it.
@@ -331,18 +352,21 @@ export function mountMarimoFrame(container, options) {
         }, 60_000);
     }
     let settling;
-    let visible = typeof win.IntersectionObserver !== "function";
+    let started = options.start === "now";
+    let near = place === "panel" || started || typeof win.IntersectionObserver !== "function";
+    let evicted = false; // The notebook was let go to save memory while its card stays.
     let io;
     const loadHere = button(status, "Load notebook", signal, () => {
-        if (!trusted() || !io || loadHere.hidden)
+        if (!trusted() || loadHere.hidden)
             return;
-        io.disconnect();
-        io = undefined;
-        visible = true;
-        render();
+        holdTop(root, () => {
+            started = near = true;
+            evicted = false;
+            render();
+        });
     });
     loadHere.hidden = true;
-    if (!visible) {
+    if (!near) {
         function containerOf(el) {
             const tree = el.getRootNode?.();
             return el.assignedSlot || el.parentElement || (tree && "host" in tree ? tree.host : null);
@@ -355,23 +379,34 @@ export function mountMarimoFrame(container, options) {
             scrollRoot = containerOf(scrollRoot);
         }
         io = new win.IntersectionObserver(entries => {
-            if (!io || !entries.length)
+            if (!entries.length)
                 return;
             win.clearTimeout(settling);
             const entry = entries[entries.length - 1];
             if (!entry.isIntersecting) {
-                visible = false;
+                near = false;
+                maybePark();
                 render();
                 return;
             }
             const rect = entry.boundingClientRect;
-            const admit = () => { visible = true; render(); };
+            // Only a notebook that just arrived starts by itself; the others wait for Load notebook.
+            const admit = () => { near = true; if (options.start === "near") started = true; render(); };
             if (rect && rect.height > 0 && rect.bottom > 0 && rect.top < win.innerHeight)
                 admit();
             else
                 settling = win.setTimeout(admit, 120);
         }, { root: scrollRoot && scrollRoot !== doc.documentElement ? scrollRoot : null, rootMargin: "700px 0px" });
         io.observe(root);
+    }
+    // A finished notebook scrolled far away is parked, one at a time, and stopped for good when it expires.
+    function maybePark() {
+        const child = frame;
+        if (!child || !keep || place === "panel" || expanded)
+            return;
+        if (doc.activeElement === child || child.contains(doc.activeElement))
+            return;
+        keep("away");
     }
     function applyTheme(node) {
         node.style.backgroundColor = palette.bg;
@@ -439,8 +474,13 @@ export function mountMarimoFrame(container, options) {
         const paletteChanged = palette !== next;
         if (paletteChanged)
             updateTheme(next);
-        root.dataset.inactive = String(!live);
-        loadHere.hidden = !live || visible;
+        const theme = palette.dark ? "dark" : "light";
+        const routeKey = `${runtime.baseUrl}|${options.routeSlug}|${theme}`;
+        const wanted = started && near;
+        const paused = isParked(routeKey);
+        const never = live && !wanted && !frame && !paused && !evicted;
+        root.dataset.inactive = String(!live || never);
+        loadHere.hidden = !live || wanted || paused;
         if (loaded || error)
             clearSettingsWait();
         if (!live) {
@@ -464,13 +504,12 @@ export function mountMarimoFrame(container, options) {
                 `Live Python is off. You can ${store.state.settings.includeCode ? "view or download" : "download"} the source without running it. Review the option below or open Marimo Visualizer settings.`;
             return;
         }
-        const theme = palette.dark ? "dark" : "light";
-        const routeKey = `${runtime.baseUrl}|${options.routeSlug}|${theme}`;
-        if (!visible && !isParked(routeKey)) {
+        if (!frame && !wanted) {
             endStartupWait();
             status.hidden = false;
             onState("idle");
-            progress.textContent = "This notebook starts when it comes into view. You can also load it now.";
+            progress.textContent = paused ? "Paused while it is out of view." : evicted ?
+                "Stopped to save memory. Changes you made in it are reset." : "This notebook runs when you load it.";
             return;
         }
         if (runtime.phase !== "ready" || !runtime.baseUrl) {
@@ -524,9 +563,6 @@ export function mountMarimoFrame(container, options) {
         // notebook leaves it for the waiting callback to pass on.
         if (!kept)
             admitted = false;
-        visible = true;
-        io?.disconnect();
-        io = undefined;
         clearFrame();
         progress.textContent = "Opening notebook…";
         const url = buildNotebookUrl(runtime.baseUrl, options.routeSlug, true, theme, true);
@@ -585,7 +621,7 @@ export function mountMarimoFrame(container, options) {
         function applyHeight() {
             win.clearTimeout(holdTimer);
             holdTimer = undefined;
-            if (nextHeight !== undefined && !expanded)
+            if (nextHeight !== undefined && !expanded && place === "card")
                 sizer.autoResize(nextHeight);
         }
         syncTheme = () => {
@@ -698,6 +734,10 @@ export function mountMarimoFrame(container, options) {
                         status.hidden = true;
                         reveal();
                         stage.dataset.preview = "false";
+                        if (!near) {
+                            maybePark();
+                            render();
+                        }
                     }
                     break;
                 case "lh-marimo-disconnected":
@@ -723,11 +763,22 @@ export function mountMarimoFrame(container, options) {
                     break;
             }
         }, { signal: nav });
-        keep = () => {
+        keep = (kind = "leave") => {
             if (!settled || renderFailed || connection !== "complete")
-                return;
-            if (parkFrame(routeKey, child, origin, nextHeight ?? 0, store.state.settings.sessionTtlSeconds))
-                frame = undefined;
+                return false;
+            const away = kind === "away";
+            const onDrop = () => {
+                options.onEvicted?.();
+                if (signal.aborted)
+                    return;
+                started = false;
+                evicted = true;
+                render();
+            };
+            if (!parkFrame(routeKey, child, origin, nextHeight ?? 0, away ? AWAY_SECONDS : store.state.settings.sessionTtlSeconds, { away, onDrop }))
+                return false;
+            frame = undefined;
+            return true;
         };
         if (kept) {
             nextHeight = kept.height || undefined;
@@ -785,11 +836,13 @@ export function mountMarimoFrame(container, options) {
         win.clearTimeout(settling);
         io?.disconnect();
         dropPrevious();
+        if (frame)
+            options.onEvicted?.();
         clearFrame();
         root.remove();
     }, { once: true });
     const leave = store.ctx.onAppEvent('session-leaving', () => keep?.());
     signal.addEventListener('abort', leave, {once:true});
     store.subscribe(signal, render);
-    return { reload, syncLayout };
+    return { reload, syncLayout, keep: kind => keep?.(kind) ?? false, root };
 }

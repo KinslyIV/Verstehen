@@ -66,6 +66,7 @@
 	import { settingsOverlay } from '#lib/layout/settings-overlay.svelte.js';
 	import { sidePanelNotices, type SidePanelNotice } from '#lib/layout/side-panel-notices.svelte.js';
 	import { layout } from '#lib/layout/tiers.svelte.js';
+	import { beforeRemoval } from '#lib/layout/before-removal.js';
 	import { sidePanelHost } from '#lib/layout/side-panel-host.svelte.js';
 	import LazyView from '#lib/layout/lazy-view.svelte';
 	import { cn } from '#lib/utils.js';
@@ -600,6 +601,12 @@
 		};
 	});
 
+	/** Lets a tab's live content step aside before the tab leaves the page. */
+	function announceRemoval(node: HTMLElement) {
+		beforeRemoval.announce(node);
+		return { duration: 0 };
+	}
+
 	const place = (url?: URL) => (url ? url.pathname + url.search : '');
 	afterNavigate(({ from, to }) => {
 		const request = sidePanelNotices.request;
@@ -655,7 +662,10 @@
 
 {#snippet tabBody(value: string)}
 	{@const panel = tabs.find((tab) => tab.value === value)?.panel}
-	<div class={value === 'plan' ? 'flex min-h-0 flex-1 flex-col' : 'min-h-0 flex-1'}>
+	<div
+		class={value === 'plan' ? 'flex min-h-0 flex-1 flex-col' : 'min-h-0 flex-1'}
+		out:announceRemoval|global
+	>
 		{#if value === 'plan'}
 			{#if plan}
 				{#key plan}<PlanDiagram
