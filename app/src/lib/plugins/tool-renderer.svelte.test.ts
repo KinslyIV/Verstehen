@@ -81,3 +81,26 @@ test('a_failed_mount_falls_back_and_a_fresh_registration_can_retry_the_same_rend
 	runtime.registerToolRenderer(renderer);
 	await expect.element(page.getByTestId('plugin-tool-card')).toHaveTextContent('Recovered');
 });
+
+test('a_renderer_is_told_the_session_the_call_and_whether_it_arrived_while_the_card_was_watched', async () => {
+	const runtime = setup();
+	const mount = vi.fn<ToolRenderer['mount']>();
+	runtime.registerToolRenderer({ toolName: 'lookup', mount });
+	const view = await render(ToolCallCard, {
+		...props,
+		result: undefined,
+		sessionId: 's1',
+		toolCallId: 'c1'
+	});
+	await view.rerender({ ...props, sessionId: 's1', toolCallId: 'c1' });
+	await tick();
+	expect(mount.mock.calls.at(-1)![1]).toMatchObject({
+		sessionId: 's1',
+		toolCallId: 'c1',
+		arrived: true
+	});
+	view.unmount();
+	await render(ToolCallCard, { ...props, sessionId: 's1', toolCallId: 'c1' });
+	await tick();
+	expect(mount.mock.calls.at(-1)![1]).toMatchObject({ arrived: false });
+});
