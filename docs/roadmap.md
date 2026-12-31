@@ -187,9 +187,9 @@ merges.
   once in `make verify`, and again in two of four repeats while another suite pushed the load to 10
   (no failed assertion). The base commit and the Code demos branch took the same time, so no
   change on a branch caused it: the first test ran a real Chromium check plus the whole zoom and invert path.
-  The zoom and invert path is now its own test (`job-demo zoom and invert`) on a seeded demo card, like the
-  third test, with every assertion kept (the invert key is the seeded entry's id instead of the job's). `job-demo` keeps one short test that runs the agent and the real
-  check. On a quiet machine the two tests take 9 s and 7 s.
+  The zoom path is now its own test (`job-demo zoom`) on a seeded demo card, like the third test, with
+  every assertion kept. `job-demo` runs the agent, the real check, and saving the invert choice under
+  the job's own id.
 - **Lesson demos are checked as top-level pages (2026-12-30).** Only Code demos are checked inside the
   sandboxed frame with the display policy. A lesson demo that uses `new Function`, an `http:` resource
   or `localStorage` passes its check and can then fail in the card (the card's frame is sandboxed and

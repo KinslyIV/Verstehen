@@ -2,7 +2,12 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import { getCodeDemo, listCodeDemos, type CodeDemoItem } from '#lib/api/client.js';
 import DemosPanel from './demos-panel.svelte';
-import { CODE_DEMOS_CHANGED, CodeDemosController, clearDemoNotices } from './demos.svelte.js';
+import {
+	CODE_DEMOS_CHANGED,
+	CodeDemosController,
+	forgetDemoNotices,
+	hasDemoNotices
+} from './demos.svelte.js';
 
 vi.mock('#lib/api/client.js', async (original) => ({
 	...(await original<typeof import('#lib/api/client.js')>()),
@@ -36,7 +41,7 @@ beforeEach(() => {
 afterEach(() => {
 	for (const controller of controllers) controller.dispose();
 	controllers = [];
-	clearDemoNotices();
+	for (const id of ['s1', 's2']) forgetDemoNotices(id);
 	vi.resetAllMocks();
 });
 
@@ -149,6 +154,39 @@ test('unnoticed_demos_survive_leaving_the_session_until_the_learner_opens_demos_
 	await vi.waitFor(() => expect(again.loaded).toBe(true));
 	expect(again.unseen).toBe(false);
 	expect(again.chooserDot).toBe(false);
+});
+
+test('a_failure_the_learner_saw_on_the_selected_demo_does_not_come_back_as_unnoticed', async () => {
+	vi.mocked(listCodeDemos).mockResolvedValue([item('a', 'checked'), item('b', 'checked')]);
+	const demos = open();
+	await vi.waitFor(() => expect(demos.selectedId).toBe('a'));
+	vi.mocked(listCodeDemos).mockResolvedValue([item('a', 'rejected', '2'), item('b', 'checked')]);
+	announce('s1');
+	await vi.waitFor(() => expect(demos.failed).toBe(true));
+	demos.noticed();
+	demos.dispose();
+
+	const back = open();
+	await vi.waitFor(() => expect(back.selectedId).toBe('b'));
+	expect(back.chooserDot).toBe(false);
+});
+
+test('only_unnoticed_demos_are_remembered_and_deleting_the_session_forgets_them', async () => {
+	vi.mocked(listCodeDemos).mockResolvedValue([item('a', 'checked')]);
+	const quiet = open();
+	await vi.waitFor(() => expect(quiet.loaded).toBe(true));
+	quiet.dispose();
+	expect(hasDemoNotices('s1')).toBe(false);
+
+	const demos = open();
+	await vi.waitFor(() => expect(demos.loaded).toBe(true));
+	vi.mocked(listCodeDemos).mockResolvedValue([item('b', 'rejected'), item('a', 'checked')]);
+	announce('s1');
+	await vi.waitFor(() => expect(demos.failed).toBe(true));
+	demos.dispose();
+	expect(hasDemoNotices('s1')).toBe(true);
+	forgetDemoNotices('s1');
+	expect(hasDemoNotices('s1')).toBe(false);
 });
 
 test('a_failure_that_was_fixed_while_the_learner_was_away_is_no_longer_waiting', async () => {

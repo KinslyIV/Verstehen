@@ -352,6 +352,25 @@ def test_a_demo_rejected_before_it_ever_passed_says_so_and_shows_the_fix_when_it
     watching_a_link(monkeypatch, server, act)
 
 
+def test_a_link_opened_after_the_first_draft_failed_says_so_and_shows_the_fix(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    failed = demo("Copy", OUT.format("draft")).model_copy(
+        update={"html": None, "draft": OUT.format("draft"), "draft_error": "boom"}
+    )
+    server = LinkServer(failed)
+
+    def act(page: Page) -> None:
+        expect(page.get_by_text("This demo failed its check.")).to_be_visible()
+        expect(page.locator("iframe")).to_have_count(0)
+        settled(page)
+        assert server.page_loads == 1
+        server.change(html=OUT.format("fixed"), draft=None, draft_error=None)
+        shows(page, "fixed")
+
+    watching_a_link(monkeypatch, server, act)
+
+
 def test_a_deleted_demo_is_said_to_be_deleted(monkeypatch: pytest.MonkeyPatch):
     server = LinkServer(demo("Copy", OUT.format("one")))
 

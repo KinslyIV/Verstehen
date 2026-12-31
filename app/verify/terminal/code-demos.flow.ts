@@ -205,12 +205,16 @@ test('code-demos-failure-signals', async ({
 	await expect(page.getByTestId('demos-dot')).toBeVisible();
 	await expect(filesTab(page)).toHaveAttribute('aria-selected', 'true');
 
+	// Seen in Demos, then closed: the next dots can only come from the next failure.
+	await demosTab(page).click();
 	await toggle.click();
 	await expect(toggle).toHaveAttribute('aria-expanded', 'false');
-	await expect(page.getByTestId('panel-toggle-dot')).toBeVisible();
-	await expect(page.getByTestId('header-demos-dot')).toBeVisible();
+	await expect(page.getByTestId('panel-toggle-dot')).toHaveCount(0);
+	await expect(page.getByTestId('header-demos-dot')).toHaveCount(0);
 	const refusedThird = await showDemo({ title: refusals[2][0], html: refusals[2][1] });
 	expect(refusedThird.text).toContain(refusals[2][2]);
+	await expect(page.getByTestId('panel-toggle-dot')).toBeVisible();
+	await expect(page.getByTestId('header-demos-dot')).toBeVisible();
 	await expect(toggle).toHaveAttribute('aria-expanded', 'false');
 	await shot(page, testInfo.outputPath('demos-closed-dot.png'));
 	await page.locator('[data-open-tab="demos"]').click();
@@ -280,6 +284,9 @@ test('code-demos-link', async ({
 	await linkPage.evaluate(() => Object.assign(window, { sameDocument: true }));
 	await useDemoBrowser(request);
 	await expect(page.getByTestId('demo-unchecked')).toHaveCount(0, { timeout: 20_000 });
+	await expect(page.frameLocator('[data-testid="demo-iframe"]').locator('#out')).toHaveText(
+		'saved without a check'
+	);
 	await shot(page, testInfo.outputPath('demos-checked-later.png'));
 	await poll();
 	await linkPage.waitForTimeout(250);

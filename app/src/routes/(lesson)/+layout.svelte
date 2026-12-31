@@ -181,7 +181,7 @@
 	$effect(() => {
 		const demos = watched?.demos;
 		if (!demos) return;
-		if (demosVisible) demos.unseen = false;
+		if (demosVisible) demos.noticed();
 		if (!demos.arrived && !demos.failed) return;
 		untrack(() => {
 			const opensPanel = demos.arrived;

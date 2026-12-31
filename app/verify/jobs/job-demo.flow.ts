@@ -6,7 +6,7 @@ import script from '../scripts/job-demo.json' with { type: 'json' };
 
 test.use({ script: 'verify/scripts/job-demo.json' });
 
-// The demo agent runs and its demo passes a real Chromium check.
+// The demo agent runs, its demo passes a real Chromium check, and its view choice survives a reload.
 test('job-demo', async ({ page, request, appendEntries }) => {
 	await useDemoBrowser(request);
 	const id = await seedTeaching(request, appendEntries, 'Secant slopes');
@@ -23,10 +23,30 @@ test('job-demo', async ({ page, request, appendEntries }) => {
 	await expect.poll(async () => (await iframe.boundingBox())?.height).toBeGreaterThan(200);
 	await demo.locator('#x').fill('2');
 	await expect(demo.locator('#out')).toHaveText('slope = 3.00');
+
+	const invert = card.getByRole('switch', { name: 'Invert demo brightness' });
+	await expect(invert).not.toBeChecked();
+	const savedView = page.waitForResponse(
+		(response) =>
+			response.request().method() === 'PUT' && response.url().includes('/artifact-views/')
+	);
+	await invert.click();
+	const saved = await savedView;
+	expect(saved.ok()).toBe(true);
+	await saved.finished();
+	await expect(iframe).toHaveCSS('filter', /invert/);
+	const { jobs } = await (await request.get(`/api/jobs?session=${id}`)).json();
+	await expect
+		.poll(async () => (await (await request.get(`/api/sessions/${id}`)).json()).artifact_views)
+		.toEqual({ [`steer_${id}_${jobs[0].id}`]: true });
+	await page.reload();
+	const reloaded = page.getByTestId('demo-card');
+	await expect(reloaded.getByRole('switch', { name: 'Invert demo brightness' })).toBeChecked();
+	await expect(reloaded.getByTestId('demo-iframe')).toHaveCSS('filter', /invert/);
 });
 
 // The card is seeded, so this test needs no agent run and no Chromium check.
-test('job-demo zoom and invert', async ({ page, request, appendEntries }, testInfo) => {
+test('job-demo zoom', async ({ page, request, appendEntries }, testInfo) => {
 	const id = await seedTeaching(request, appendEntries, 'Secant slopes');
 	await appendEntries(id, [
 		{
@@ -41,7 +61,6 @@ test('job-demo zoom and invert', async ({ page, request, appendEntries }, testIn
 	await page.goto(`/session/${id}`);
 	const card = page.getByTestId('demo-card');
 	await expect(card).toBeVisible();
-	const iframe = card.getByTestId('demo-iframe');
 	const demo = page.frameLocator('[data-testid="demo-iframe"]');
 	await expect(demo.locator('#out')).toHaveText('slope = 4.00');
 	await demo.locator('#x').fill('2');
@@ -74,25 +93,6 @@ test('job-demo zoom and invert', async ({ page, request, appendEntries }, testIn
 	await expect(page.getByTestId('demo-spacer')).toHaveCount(0);
 	await demo.locator('#x').fill('2');
 	await expect(demo.locator('#out')).toHaveText('slope = 3.00');
-
-	const invert = card.getByRole('switch', { name: 'Invert demo brightness' });
-	await expect(invert).not.toBeChecked();
-	const savedView = page.waitForResponse(
-		(response) =>
-			response.request().method() === 'PUT' && response.url().includes('/artifact-views/')
-	);
-	await invert.click();
-	const saved = await savedView;
-	expect(saved.ok()).toBe(true);
-	await saved.finished();
-	await expect(iframe).toHaveCSS('filter', /invert/);
-	await expect
-		.poll(async () => (await (await request.get(`/api/sessions/${id}`)).json()).artifact_views)
-		.toEqual({ steer_demo: true });
-	await page.reload();
-	const reloaded = page.getByTestId('demo-card');
-	await expect(reloaded.getByRole('switch', { name: 'Invert demo brightness' })).toBeChecked();
-	await expect(reloaded.getByTestId('demo-iframe')).toHaveCSS('filter', /invert/);
 });
 
 function scriptedDemo() {

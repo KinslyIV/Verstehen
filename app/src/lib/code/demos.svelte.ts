@@ -14,9 +14,14 @@ class DemoNotices {
 
 const notices = new SvelteMap<string, DemoNotices>();
 
-/** Forget every session's unnoticed demos (tests start from none). */
-export function clearDemoNotices(): void {
-	notices.clear();
+/** Forget a deleted session's unnoticed demos. */
+export function forgetDemoNotices(sessionId: string): void {
+	notices.delete(sessionId);
+}
+
+/** Whether a session has demos its learner has not noticed. */
+export function hasDemoNotices(sessionId: string): boolean {
+	return notices.has(sessionId);
 }
 
 /** One Code session's demos: the list, the selected demo's checked copy, and what is new.
@@ -70,6 +75,12 @@ export class CodeDemosController {
 		this.unopened.delete(id);
 		this.choose(id);
 		void this.loadHtml();
+	}
+
+	/** The Demos tab is in front, so the learner sees the selected demo and its failure. */
+	noticed(): void {
+		this.unseen = false;
+		if (this.selectedId) this.unopened.delete(this.selectedId);
 	}
 
 	/** The learner opened the chooser, so the failures in it are noticed. */
@@ -153,5 +164,6 @@ export class CodeDemosController {
 	dispose(): void {
 		window.removeEventListener(CODE_DEMOS_CHANGED, this.onChanged);
 		this.lifetime.abort(ABORTED);
+		if (!this.unseen && this.unopened.size === 0) forgetDemoNotices(this.sessionId);
 	}
 }

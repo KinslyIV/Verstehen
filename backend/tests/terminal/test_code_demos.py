@@ -811,7 +811,9 @@ def test_a_demo_rejected_before_it_ever_passed_has_no_copy_to_show(
     run_waiting_checks(client)
 
     assert link_status(client, token)["has_copy"] is False
-    assert visit(client, f"/demos/{token}").status == 404
+    page = visit(client, f"/demos/{token}")
+    assert page.status == 200
+    assert json.loads(demo_json(page.text))["document"] is None
 
 
 def test_the_status_of_a_deleted_demo_is_a_plain_404(

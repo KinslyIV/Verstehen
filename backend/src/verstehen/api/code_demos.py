@@ -38,8 +38,7 @@ LINK_PAGE_SCRIPT = r"""(function () {
   var shown = JSON.parse(document.getElementById('demo').textContent);
   var frame = document.getElementById('frame');
   var note = document.getElementById('note');
-  var address = URL.createObjectURL(new Blob([shown.document], { type: 'text/html' }));
-  frame.src = address;
+  var address = '';
   var statusUrl = location.pathname.replace(/\/$/, '') + '/status';
   var say = function (text) {
     frame.remove();
@@ -47,6 +46,11 @@ LINK_PAGE_SCRIPT = r"""(function () {
     note.textContent = text;
     note.hidden = false;
   };
+  if (shown.document === null) say('This demo failed its check.');
+  else {
+    address = URL.createObjectURL(new Blob([shown.document], { type: 'text/html' }));
+    frame.src = address;
+  }
   var wait = function (ms) { return new Promise(function (done) { setTimeout(done, ms); }); };
   (async function poll() {
     for (;;) {
@@ -117,14 +121,13 @@ async def get_demo(session_id: str, demo_id: str, demos: CodeDemoServiceDependen
 
 
 def link_page(demo: CodeDemo) -> str:
-    """The page behind a demo's link. The demo runs in a sandboxed blob frame, so its own address
-    holds no token and it cannot act as the app; the page's script polls the status route.
+    """The page behind a demo's link. The sandboxed blob frame's address holds no token, and the
+    page's script polls for a newer copy. With no copy to show, it says the demo failed its check.
     """
     html = demo.shown
-    assert html is not None
     name = escape(demo.title)
     shown = {
-        "document": demo_frame_document(html),
+        "document": None if html is None else demo_frame_document(html),
         "revision": demo.revision,
         "poll_ms": int(STATUS_POLL_SECONDS * 1000),
     }
@@ -166,7 +169,7 @@ async def open_demo_link(
         if demo_link_allowed(request, request.app.state.settings)
         else None
     )
-    if demo is None or demo.shown is None:
+    if demo is None:
         return link_not_found()
     return HTMLResponse(
         link_page(demo),

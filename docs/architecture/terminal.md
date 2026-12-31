@@ -243,7 +243,8 @@ database.
   connection. The served copy has its own `revision` (a column of `code_demos`): it grows when a write changes the
   served copy's content and stays when the same content passes its check or a draft is rejected beside
   it, so the page reloads exactly when it shows a stale copy. A demo that never passed removes the frame,
-  revokes its blob URL and says "This demo failed its check."; a 404 does the same with "This demo was
+  revokes its blob URL and says "This demo failed its check." (a link opened after that shows the same notice and keeps
+  polling, so a fix appears); a 404 does the same with "This demo was
   deleted."; an unanswered poll changes nothing. The demo's frame can reach `https:` only, so it never sees this route. `HideDemoLinks` in
   `logs.py` replaces the token in `uvicorn.access` records and drops the status polls.
 - **Frontend.** The Demos tab (`CodeDemosController`, `DemosPanel`) shows the selected demo's checked copy in
