@@ -11,6 +11,7 @@ from verstehen.providers.credentials import ReportedModel
 TIMEOUT_SECONDS = 15
 MAX_RESPONSE_BYTES = 8 * 1024 * 1024
 MAX_MODELS = 10_000
+CODEX_LIST_QUERY = "client_version=1"
 CONTEXT_KEYS = (
     "max_input_tokens",
     "context_length",
@@ -134,16 +135,16 @@ def merge_manual_models(
     return sorted(models.values(), key=lambda model: model.id)
 
 
-async def discover_models(
-    client: httpx2.AsyncClient, base_url: str, api_key: str | None
-) -> list[ReportedModel]:
+async def fetch_list(
+    client: httpx2.AsyncClient, url: str, api_key: str | None
+) -> object:
     """One bounded probe that never follows a redirect; no key means no Authorization."""
     headers = {"authorization": f"Bearer {api_key}"} if api_key else {}
     try:
         with anyio.fail_after(TIMEOUT_SECONDS):
             async with client.stream(
                 "GET",
-                f"{base_url}/models",
+                url,
                 headers=headers,
                 follow_redirects=False,
                 timeout=TIMEOUT_SECONDS,
@@ -172,7 +173,38 @@ async def discover_models(
     except httpx2.HTTPError:
         raise DiscoveryFailed("The endpoint could not be reached.") from None
     try:
-        body = json.loads(content)
+        return json.loads(content)
     except ValueError, RecursionError:
         raise DiscoveryFailed("The endpoint's response was not a model list.") from None
-    return extract_models(body)
+
+
+def codex_context_sizes(body: object) -> dict[str, int]:
+    rows = body.get("models") if isinstance(body, dict) else None
+    sizes: dict[str, int] = {}
+    for row in rows if isinstance(rows, list) else []:
+        size = positive_int(row, ("context_window",))
+        if size and isinstance(slug := row.get("slug"), str):
+            sizes[slug] = size
+    return sizes
+
+
+async def discover_models(
+    client: httpx2.AsyncClient, base_url: str, api_key: str | None
+) -> list[ReportedModel]:
+    """The endpoint's models. CLIProxyAPI reports context sizes only in its Codex-format list,
+    so a list without any size is completed from that one when the server has it.
+    """
+    url = f"{base_url}/models"
+    models = extract_models(await fetch_list(client, url, api_key))
+    if not models or any(model.context_limit for model in models):
+        return models
+    try:
+        sizes = codex_context_sizes(
+            await fetch_list(client, f"{url}?{CODEX_LIST_QUERY}", api_key)
+        )
+    except DiscoveryFailed:
+        return models
+    return [
+        model.model_copy(update={"context_limit": sizes.get(model.id)})
+        for model in models
+    ]

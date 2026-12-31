@@ -36,6 +36,10 @@ alternative, and the consequence, until the user reviews them at the end of the 
   system proxy and certificate environment. Consequence: custom endpoints use direct HTTP
   connections and cannot be reached through a system HTTP proxy.
 
+- **A model list without any context size is completed from the Codex-format list**
+  (`/models?client_version=1`), which CLIProxyAPI answers with sizes. Alternative: LearnHarness's
+  single request, leaving every proxy model at 8,192. Consequence: servers that report no sizes get
+  one extra request on save, and its failure is ignored.
 - **A thinking switch that matches reported support clears the thinking correction.**
   Alternative: always pin the switch's value. Consequence: after a later discovery, a model
   follows its new reported support unless the learner has corrected it to the opposite value.
