@@ -50,6 +50,7 @@
 	import SidebarBehavior from '#lib/components/sidebar-behavior.svelte';
 	import ReconnectingLine from '#lib/components/reconnecting-line.svelte';
 	import TopBar from '#lib/components/top-bar.svelte';
+	import CompactSidebar from '#lib/components/compact-sidebar.svelte';
 	import PluginActions, { type ActionSurface } from '#lib/plugins/plugin-actions.svelte';
 	import { plugins } from '#lib/plugins/plugins.svelte.js';
 	import type { AttachDestination, AttachImagesResult } from '#lib/plugins/types.js';
@@ -57,13 +58,24 @@
 	import { layout } from '#lib/layout/tiers.svelte.js';
 	import LazyView from '#lib/layout/lazy-view.svelte';
 	import { cn } from '#lib/utils.js';
-	import { topBar } from '#lib/layout/top-bar.svelte.js';
+	import { compactMode } from '#lib/layout/compact-mode.svelte.js';
 
 	const loadFilesPanel = () => import('#lib/files/files-panel.svelte');
 	const loadNotesPanel = () => import('#lib/files/notes-panel.svelte');
 
 	let { children }: { children: Snippet } = $props();
 	let sidebarOpen = $state(!document.cookie.split('; ').includes(`${SIDEBAR_COOKIE_NAME}=false`));
+	let sidebarRoot = $state<HTMLElement | null>(null);
+	const floatingSidebar = {
+		active: () => compactMode.active,
+		revealed: () => compactMode.left.revealed,
+		setRevealed: (revealed: boolean) =>
+			revealed ? compactMode.left.open() : compactMode.left.close()
+	};
+	/** Ctrl+B is bold in a rich-text editor and belongs to a terminal, so neither toggles the sidebar. */
+	const keepsCtrlB = (event: KeyboardEvent) =>
+		(event.target instanceof HTMLElement && event.target.isContentEditable) ||
+		isTerminalFocused(event.target);
 	let panelOpen = $state(localStorage.getItem('verstehen-right-panel-open') === 'true');
 
 	const baseTabs = [
@@ -355,7 +367,7 @@
 	let workspace: HTMLElement;
 	let opener: string | undefined;
 	function restoreSidebarTriggerFocus(event: MouseEvent) {
-		if (drawer || event.detail !== 0) return;
+		if (drawer || compactMode.active || event.detail !== 0) return;
 		void tick().then(() => {
 			document.querySelector<HTMLElement>('[data-slot="sidebar-trigger"]')?.focus();
 		});
@@ -557,7 +569,7 @@
 		data-panel-toggle
 		class={cn(
 			'text-muted-foreground hover:text-foreground aria-expanded:bg-transparent',
-			topBar.compact && 'size-7'
+			compactMode.slim && 'size-7'
 		)}
 		onclick={() => void toggleFromHeader()}
 	>
@@ -593,9 +605,15 @@
 	{/key}
 {/snippet}
 
-<Sidebar.Provider bind:open={sidebarOpen} class="h-svh overflow-hidden">
+<Sidebar.Provider
+	bind:open={sidebarOpen}
+	floating={floatingSidebar}
+	ignoresShortcut={keepsCtrlB}
+	class="h-svh overflow-hidden"
+>
 	<SidebarBehavior />
-	<Sidebar.Root collapsible="offcanvas">
+	<CompactSidebar region={sidebarRoot} />
+	<Sidebar.Root bind:ref={sidebarRoot} collapsible="offcanvas">
 		<Sidebar.Header class="gap-0.5 px-2.5 pt-[calc(var(--safe-top)+0.5rem)] pb-0.5">
 			<div class="mb-1 flex h-8 items-center justify-between gap-2 pr-0.5 pl-2">
 				<span class="truncate text-sm font-semibold tracking-tight text-foreground">Verstehen</span>
@@ -717,7 +735,7 @@
 						{#if drawer || !sidebarOpen}
 							<Sidebar.Trigger
 								title="Toggle sidebar (Ctrl+B)"
-								aria-expanded={drawer ? undefined : false}
+								aria-expanded={drawer ? undefined : compactMode.active && compactMode.left.revealed}
 								onclick={restoreSidebarTriggerFocus}
 							/>
 						{/if}
@@ -827,7 +845,7 @@
 											title={value === 'side-chat' ? 'Side chat (Ctrl+J)' : label}
 											class={cn(
 												'gap-1.5 px-2 text-[13px] text-muted-foreground',
-												topBar.compact && 'h-7'
+												compactMode.slim && 'h-7'
 											)}
 											data-open-tab={value}
 											onclick={() => void toggleFromHeader(value)}
@@ -931,7 +949,7 @@
 										aria-label={`Move ${shownPanelMeta.label} to main pane`}
 										title={`Move ${shownPanelMeta.label} to main pane`}
 										data-testid="move-to-main"
-										class={topBar.compact ? 'size-7' : undefined}
+										class={compactMode.slim ? 'size-7' : undefined}
 										onclick={() => moveToMain(shownPanelMeta.value)}
 									>
 										<ArrowLeftToLine class="size-4" />

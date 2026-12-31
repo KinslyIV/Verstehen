@@ -89,12 +89,16 @@ See [storage](architecture/store.md#learnharness-import-and-export).
   the picture to Ask, Side chat, or the Drawing Pad, or copies it. Its choices wait for review in
   [decisions](decisions.md#waiting-for-your-review). Pen and touch drawing are not yet checked by
   hand.
-- **[The slimmer top bar, auto-hide and PDF Copy](plans/top-bar-and-pdf-copy.md)** are built: the
-  desktop bar is 36 px (the Files, PDF and Notes toolbars under it 33 px), can hide until the pointer reaches the top edge (off by default;
-  Settings → Appearance, [top bar](architecture/frontend-shell.md#top-bar)), and **Copy** in the
+- **[The slimmer top bar, compact mode and PDF Copy](plans/top-bar-and-pdf-copy.md)** are built: the
+  desktop bar is 36 px (the Files, PDF and Notes toolbars under it 33 px), **Compact mode**
+  ([plan](plans/compact-mode.md), off by default; Settings → Appearance,
+  [compact mode](architecture/frontend-shell.md#compact-mode-and-the-top-bar)) hides the sidebar
+  and the bars until the pointer reaches the left or top edge, and **Copy** in the
   PDF area bar puts the picture on the clipboard, which also makes **Select area** available in
   Code sessions and syllabus pages. Not yet checked by hand: pasting a copied area into another
-  program from the installed app (QtWebEngine), and the pin's look in a very narrow Code bar.
+  program from the installed app (QtWebEngine), the pin's look in a very narrow Code bar, and
+  compact mode in the installed app (QtWebEngine, the Arch laptop). Its choices wait for review in
+  [decisions](decisions.md#compact-mode-plan).
 - On phones, quiz feedback stacks below the answer, and short question and practice docks
   scroll to show the submit arrow while typing. Practice recap actions leave room for the
   scroll button. Graph selection controls wrap, and the Chains view gives labels more space.

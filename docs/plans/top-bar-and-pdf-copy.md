@@ -1,5 +1,8 @@
 # Slimmer top bar, auto-hide, and PDF area copy
 
+> The hide setting is replaced by [compact mode](compact-mode.md), which hides the sidebar too; the
+> rest of this plan stands.
+
 Approved by the user on 2026-12-30. One PR, frontend only. LearnHarness has neither an auto-hiding
 bar nor an in-app PDF viewer, so both are Verstehen-only.
 

@@ -1,8 +1,9 @@
-import { mkdir } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import type { Page, WebSocket } from '@playwright/test';
 import { test, expect } from '../fixtures';
 import { createSession } from '../compaction';
+import { openFilesTab } from '../files';
 import { expectPrompt } from '../terminal';
 
 test.use({
@@ -14,25 +15,45 @@ test.use({
 });
 
 const bars = (page: Page) => page.getByTestId('top-bar');
+const sidebar = (page: Page) => page.locator('[data-slot="sidebar"]');
+const sidebarBox = async (page: Page) =>
+	(await page.locator('[data-slot="sidebar-container"]').boundingBox())!;
 const hiddenBars = (page: Page) => page.locator('[data-testid="top-bar"][data-hidden]');
 /** The area under the main top bar: the last child of the bar's column. */
 const content = (page: Page) => bars(page).first().locator('xpath=../../../../*[last()]');
 const box = async (locator: ReturnType<Page['locator']>) => (await locator.boundingBox())!;
 
-/** Every bar is hidden: both halves hide together. */
+/** The sidebar and every bar are hidden: the two edges hide separately, but all of it is out of sight. */
 async function expectAllHidden(page: Page) {
 	await expect(bars(page)).not.toHaveCount(0);
 	await expect(hiddenBars(page)).toHaveCount(await bars(page).count());
+	await expect(sidebar(page)).toHaveAttribute('data-floating', 'hidden');
 }
 
-/** Moves the pointer to the top edge, then waits for both bars to slide in. */
+/** Moves the pointer to the top edge, then waits for both bars to slide in. The sidebar stays out. */
 async function revealWithPointer(page: Page) {
 	await page.mouse.move(800, 300);
 	await page.mouse.move(400, 2);
 	await expect(hiddenBars(page)).toHaveCount(0);
+	await expect(sidebar(page)).toHaveAttribute('data-floating', 'hidden');
 }
 
-test('top-bar', async ({ page, request, setOffline, appendEntries, dataDirectory }, testInfo) => {
+/** Moves the pointer to the left edge, then waits for the sidebar to slide in. The bars stay out. */
+async function revealSidebarWithPointer(page: Page) {
+	await page.mouse.move(800, 300);
+	await page.mouse.move(1, 400);
+	await expect(sidebar(page)).toHaveAttribute('data-floating', 'revealed');
+	await expect.poll(async () => (await sidebarBox(page)).x).toBe(0);
+	await expect(hiddenBars(page)).toHaveCount(await bars(page).count());
+}
+
+test('compact-mode', async ({
+	page,
+	request,
+	setOffline,
+	appendEntries,
+	dataDirectory
+}, testInfo) => {
 	test.setTimeout(90_000);
 	const shot = (name: string) =>
 		page.screenshot({ path: testInfo.outputPath(name), animations: 'disabled' });
@@ -73,17 +94,50 @@ test('top-bar', async ({ page, request, setOffline, appendEntries, dataDirectory
 	for (const bar of await bars(page).all()) expect((await box(bar)).height).toBe(36);
 	expect((await box(content(page))).y).toBe(36);
 	await expect(page.getByTestId('top-bar-pin')).toHaveCount(0);
+	await expect(sidebar(page)).not.toHaveAttribute('data-floating');
+	expect((await sidebarBox(page)).x).toBe(0);
+	expect((await box(content(page))).x).toBeGreaterThan(200);
 	await shot('lesson-pinned.png');
 
-	// Auto-hide on: the bars leave the layout and the content takes the full height.
+	// Ctrl+B is bold in Notes: it leaves the sidebar alone, with the sidebar pinned and in compact mode.
+	await mkdir(resolve(dataDirectory, 'notes'), { recursive: true });
+	await writeFile(resolve(dataDirectory, 'notes', 'inbox.md'), 'Slopes are rates of change.\n');
+	await openFilesTab(page);
+	await page.getByRole('tab', { name: 'Notes' }).click();
+	await page
+		.getByTestId('notes-tree')
+		.getByRole('button', { name: 'inbox.md', exact: true })
+		.click();
+	const note = page.getByTestId('note-editor').locator('.ProseMirror');
+	await note.click();
+	await page.keyboard.press('Control+a');
+	await page.keyboard.press('Control+b');
+	await expect(note.locator('strong')).toContainText('Slopes are rates of change.');
+	await expect(sidebar(page)).toHaveAttribute('data-state', 'expanded');
+	expect((await sidebarBox(page)).x).toBe(0);
+
+	// Compact mode on: the sidebar and the bars leave the layout and the content takes the whole window.
 	await page.getByRole('link', { name: 'Settings', exact: true }).click();
-	await page.getByRole('switch', { name: 'Hide the top bar' }).click();
+	await page.getByRole('switch', { name: 'Compact mode' }).click();
 	await page.keyboard.press('Escape');
 	await expectAllHidden(page);
+	expect((await box(content(page))).x).toBe(0);
 	expect((await box(content(page))).y).toBe(0);
 	expect((await box(content(page))).height).toBe(900);
 	await expect(bars(page).first()).not.toBeInViewport();
+	await expect.poll(async () => (await sidebarBox(page)).x).toBeLessThan(0);
+	await expect
+		.poll(async () => (await sidebarBox(page)).x + (await sidebarBox(page)).width)
+		.toBeLessThanOrEqual(0);
+	expect(await page.evaluate(() => document.cookie)).not.toContain('sidebar_state');
 	await shot('lesson-hidden.png');
+
+	await note.click();
+	await page.keyboard.press('Control+a');
+	await page.keyboard.press('Control+b');
+	await expect(note.locator('strong')).toHaveCount(0);
+	await page.waitForTimeout(500);
+	await expectAllHidden(page);
 
 	// The pointer at the top edge slides both bars over the content, which keeps its size.
 	const before = await box(content(page));
@@ -94,6 +148,30 @@ test('top-bar', async ({ page, request, setOffline, appendEntries, dataDirectory
 	await page.mouse.move(800, 500);
 	await expectAllHidden(page);
 	expect(await box(content(page))).toEqual(before);
+
+	// The left edge slides in only the sidebar, over the content, which keeps its size.
+	await revealSidebarWithPointer(page);
+	expect(await box(content(page))).toEqual(before);
+	await shot('sidebar-revealed.png');
+	await page.mouse.move(800, 500);
+	await expectAllHidden(page);
+	expect(await box(content(page))).toEqual(before);
+
+	// The top-left corner belongs to the top edge, which never opens the bars over the revealed sidebar.
+	await page.mouse.move(800, 300);
+	await page.mouse.move(1, 1);
+	await expect(hiddenBars(page)).toHaveCount(0);
+	await expect(sidebar(page)).toHaveAttribute('data-floating', 'hidden');
+	await page.mouse.move(800, 500);
+	await expectAllHidden(page);
+	await page.keyboard.press('Control+b');
+	await expect(sidebar(page)).toHaveAttribute('data-floating', 'revealed');
+	await page.mouse.move(100, 1);
+	await page.waitForTimeout(500);
+	await expect(hiddenBars(page)).toHaveCount(await bars(page).count());
+	await shot('sidebar-keyboard-revealed.png');
+	await page.keyboard.press('Control+b');
+	await expectAllHidden(page);
 
 	// A notice stays where it is: the revealed bar floats below it and nothing moves.
 	await setOffline(true);
@@ -113,6 +191,37 @@ test('top-bar', async ({ page, request, setOffline, appendEntries, dataDirectory
 	await setOffline(false);
 	await expect(notice).toHaveCount(0, { timeout: 30_000 });
 	expect(await box(content(page))).toEqual(before);
+
+	// The sidebar stays while a menu or dialog it opened is open, and while a field in it is edited.
+	await revealSidebarWithPointer(page);
+	await sidebar(page)
+		.getByRole('link', { name: /Derivatives/ })
+		.click({ button: 'right' });
+	await expect(page.getByRole('menuitem', { name: 'Delete' })).toBeVisible();
+	await page.mouse.move(1300, 500);
+	await page.waitForTimeout(600);
+	await expect(sidebar(page)).toHaveAttribute('data-floating', 'revealed');
+	await shot('sidebar-menu-open.png');
+	await page.getByRole('menuitem', { name: 'Delete' }).click();
+	await expect(page.getByTestId('delete-session-dialog')).toBeVisible();
+	await page.mouse.move(1300, 500);
+	await page.waitForTimeout(600);
+	await expect(sidebar(page)).toHaveAttribute('data-floating', 'revealed');
+	await shot('sidebar-dialog-open.png');
+	await page.getByTestId('delete-cancel').click();
+	await page.mouse.move(800, 500);
+	await expectAllHidden(page);
+	await page.keyboard.press('Control+Shift+f');
+	await expect(sidebar(page)).toHaveAttribute('data-floating', 'revealed');
+	await expect(page.getByTestId('session-search')).toBeFocused();
+	await page.keyboard.type('Deriv');
+	await page.mouse.move(800, 500);
+	await page.waitForTimeout(600);
+	await expect(sidebar(page)).toHaveAttribute('data-floating', 'revealed');
+	await shot('sidebar-search.png');
+	await page.keyboard.press('Escape');
+	await page.keyboard.press('Escape');
+	await expectAllHidden(page);
 
 	// A rename the server refuses shows its reason under the field, and the bar stays open.
 	await page.route(`**/api/sessions/${lesson}`, (route) =>
@@ -140,8 +249,12 @@ test('top-bar', async ({ page, request, setOffline, appendEntries, dataDirectory
 	await page.mouse.move(800, 500);
 	await expectAllHidden(page);
 
-	// Keyboard focus reaches the hidden bar and reveals it.
+	// Keyboard focus reaches the hidden sidebar and the hidden bar, and reveals each.
 	await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+	await page.keyboard.press('Tab');
+	await expect(sidebar(page)).toHaveAttribute('data-floating', 'revealed');
+	await expect(hiddenBars(page)).toHaveCount(await bars(page).count());
+	await shot('sidebar-tab-focus.png');
 	for (let step = 0; step < 80; step++) {
 		await page.keyboard.press('Tab');
 		if (await page.evaluate(() => !!document.activeElement?.closest('[data-testid="top-bar"]')))
@@ -153,7 +266,7 @@ test('top-bar', async ({ page, request, setOffline, appendEntries, dataDirectory
 	await page.mouse.click(800, 500);
 	await expectAllHidden(page);
 
-	// The choice is kept: a Code session opens with the bar hidden.
+	// The choice is kept: a Code session opens in compact mode.
 	const workspace = resolve(dataDirectory, 'workspace');
 	await mkdir(workspace);
 	const created = await page.request.post('/api/code/sessions', { data: { folder: workspace } });
@@ -173,7 +286,7 @@ test('top-bar', async ({ page, request, setOffline, appendEntries, dataDirectory
 	const resizesBefore = await resizesSettled();
 	await shot('code-hidden.png');
 
-	// Revealing it and hiding it again sends the terminal no resize.
+	// Revealing the bars or the sidebar and hiding them again sends the terminal no resize.
 	await revealWithPointer(page);
 	await shot('code-revealed.png');
 	expect(await box(screen)).toEqual(terminal);
@@ -188,12 +301,28 @@ test('top-bar', async ({ page, request, setOffline, appendEntries, dataDirectory
 	await pane.click();
 	await expectAllHidden(page);
 	expect(await box(screen)).toEqual(terminal);
+	await revealSidebarWithPointer(page);
+	expect(await box(screen)).toEqual(terminal);
+	await shot('code-sidebar-revealed.png');
+	await page.mouse.move(800, 600);
+	await expectAllHidden(page);
 	await resizesSettled();
 	expect(resizes).toHaveLength(resizesBefore);
 
-	// The Settings switch brings the bar back into the layout; the terminal resizes exactly once.
+	// Ctrl+B belongs to the terminal: it reaches the program and leaves the sidebar alone.
+	await pane.click();
+	await page.keyboard.type('cat -v');
+	await page.keyboard.press('Enter');
+	await page.keyboard.press('Control+b');
+	await expect(pane).toContainText('^B');
+	await page.keyboard.press('Control+c');
+	await page.waitForTimeout(500);
+	await expectAllHidden(page);
+	expect(resizes).toHaveLength(resizesBefore);
+
+	// The Settings switch brings the sidebar and the bars back into the layout; the terminal resizes exactly once.
 	await page.getByRole('link', { name: 'Settings', exact: true }).click();
-	const hide = page.getByRole('switch', { name: 'Hide the top bar' });
+	const hide = page.getByRole('switch', { name: 'Compact mode' });
 	await expect(hide).toBeChecked();
 	await shot('settings-switch.png');
 	await hide.click();
@@ -203,6 +332,8 @@ test('top-bar', async ({ page, request, setOffline, appendEntries, dataDirectory
 	await expect(hiddenBars(page)).toHaveCount(0);
 	await expect(bars(page)).toHaveCount(2);
 	for (const bar of await bars(page).all()) expect((await box(bar)).height).toBe(36);
+	await expect(sidebar(page)).not.toHaveAttribute('data-floating');
+	expect((await sidebarBox(page)).x).toBe(0);
 	await expect.poll(async () => (await box(screen)).height).toBeLessThan(terminal.height);
 	await expect.poll(() => resizes.length).toBe(resizesBefore + 1);
 	await resizesSettled();

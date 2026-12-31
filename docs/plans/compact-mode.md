@@ -32,7 +32,7 @@ auto-hiding bar nor an auto-hiding sidebar). It replaces the "Hide the top bar" 
 
 ## Checks
 
-- Vitest for each rule above. The `top-bar` flow covers both sides: hidden, sidebar revealed alone,
+- Vitest for each rule above. The `compact-mode` flow (renamed from `top-bar`) covers both sides: hidden, sidebar revealed alone,
   top bar revealed alone, unchanged terminal size, pin and Settings. `Ctrl+B` bolds in Notes with the
   sidebar unchanged.
 - Docs: `frontend-shell.md`, `decisions.md`, feature map, `status.md`.

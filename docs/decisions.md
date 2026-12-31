@@ -14,6 +14,39 @@ constraint. A new decision replaces the one it contradicts. History lives in git
 Orchestrator decisions made during implementation wait here, each with what was decided, the
 alternative, and the consequence, until the user reviews them at the end of the milestone.
 
+**Compact mode ([plan](plans/compact-mode.md)).** <a id="compact-mode-plan"></a>
+
+- The top-left corner belongs to the top edge: the top row of the window reveals the bars, and the
+  left edge starts below it, so a pointer flung into the corner never opens both. Alternative: the
+  corner opens the sidebar, or both. Consequence: reaching the sidebar needs the pointer a few
+  pixels lower on the left edge.
+- The top edge ignores a pointer over the floating sidebar, so the sidebar's own top never opens the
+  bars under it. Alternative: let it. Consequence: the bars are reachable at the top edge only
+  where the sidebar is not (right of 16 rem).
+- One shared `HidingEdge` class serves both edges and one `EdgeWatch` component serves each edge
+  region (edge coordinates, the frame strip), and the old `TopBar` singleton and `autoHide` are
+  gone. The `localStorage` key keeps its old name `verstehen-top-bar-auto-hide` so a device that
+  hid the top bar starts in compact mode. Alternative: a new key with the old one read as a
+  fallback. Consequence: the key's name no longer says what it holds.
+- The sidebar hides and shows with a slide of 150 ms like the bars (not instant, unlike the pinned
+  sidebar); a revealed floating sidebar has a shadow and sits at `z-40`, under dialogs and menus.
+  Alternative: instant. Consequence: none for terminals, the slide moves no layout.
+- Any open dialog, menu or popover holds the revealed sidebar, not only ones the sidebar opened, so
+  Settings (opened from the sidebar's footer) holds it while it is open; it hides about 250 ms after
+  the dialog closes. Alternative: track which control launched each overlay. Consequence: a dialog
+  opened by something else while the sidebar is revealed keeps it revealed until it closes.
+- A drag in the sidebar holds it from `dragstart` until `dragend`; as a native drag sends no
+  pointer events, the next pointer move also ends the hold if the end event was lost (a dropped row
+  re-rendered away).
+- A click outside the sidebar ends a `Ctrl+B` opening unless a dialog or menu is open, and
+  `Escape` hides the sidebar while nothing else is open (the search field's own first `Escape`
+  still only leaves the field). Closing it moves focus out of it so focus does not keep it open.
+  In compact mode the sidebar's trigger no longer moves keyboard focus to the first trigger.
+- `Ctrl+B` is ignored while a rich-text editor (`contenteditable`) has focus, in compact mode or
+  not. In a terminal it already never reached the window (the pane stops its keydown events), so
+  the new guard there only makes that explicit. Inputs and text areas still toggle the sidebar.
+- The pin button's label is now "Pin sidebar and top bar" (test id `top-bar-pin` kept).
+
 **Terminal images.**
 
 - Keep `allowTransparency` off on Code terminals (standard `z >= 0` SIXEL, IIP, and Kitty images
@@ -79,20 +112,21 @@ alternative, and the consequence, until the user reviews them at the end of the 
 - Chat cannot propose the stored lines, like GPU rendering. Alternative: add it to the proposal.
   Consequence: the learner changes it in Settings.
 
-**Top bar and PDF Copy ([plan](plans/top-bar-and-pdf-copy.md)).**
+**Top bar and PDF Copy ([plan](plans/top-bar-and-pdf-copy.md)).** Its hide setting became
+[compact mode](#compact-mode-plan), which also hides the sidebar.
 
-- The slim bar and auto-hide apply only to the desktop tier with a fine pointer, so touch laptops
+- The slim bar and compact mode apply only to the desktop tier with a fine pointer, so touch laptops
   keep the 48 px bar (its buttons are touch-sized) and cannot enable hiding (it needs hover).
   Alternative: slim and hide on every desktop-tier window. Consequence: a touch-first desktop
   window never gets the setting.
-- The pin button shows only while auto-hide is on, and turns it off; Settings turns it on. It is also hidden when the main bar is narrower than 24 rem (a wide right panel over a
+- The pin button shows only in compact mode, and turns it off; Settings turns it on. It is also hidden when the main bar is narrower than 24 rem (a wide right panel over a
   Code session), where it overlapped the Code controls. The Settings switch always works.
   Alternative: always show it. Consequence: a very narrow main area cannot be unpinned from the bar.
 - A revealed main bar floats below the notices (Reconnecting, plugin failure), never over them
   (its slide is clipped to its own height, below the notices), and nothing in the layout moves on
   reveal or hide. The right panel has no notices, so its bar
   shows at the very top. Alternative: cover the notice, or push it down, which resizes the content.
-- The top edge is found from pointer coordinates (within 3 px of the window's top, over a bar's
+- The top edge (and, in compact mode, the left edge) is found from pointer coordinates (within 3 px of the window's top, over a bar's
   width) instead of an element, so no click or drag meant for a terminal, a PDF or the panel
   separator is swallowed. It never reveals while a button is held. A frame under the pointer
   (an inline demo, a plugin view) gets the moves instead of the page, so the frame last entered is
@@ -117,7 +151,7 @@ alternative, and the consequence, until the user reviews them at the end of the 
   mouse click leaves on a button does not. An open menu, a field being edited and an alert in the
   bar also hold it. Alternative: any focus holds. Consequence: after clicking a bar button the bar
   hides once the pointer leaves instead of staying until focus moves.
-- Turning auto-hide on hides the bars at once.
+- Turning compact mode on hides the bars and the sidebar at once.
   Focus that a mouse click or a script gives a control in a bar neither reveals nor holds it.
 - Copy hands the clipboard a promise of the PNG inside the click (`ClipboardItem` with a promise),
   so no early write is needed. If the area changes while it renders, the write is refused and

@@ -1,4 +1,4 @@
-import { mount, tick, unmount } from 'svelte';
+import { mount, tick, unmount, type Component } from 'svelte';
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import { cdp, page, userEvent, server, type Locator } from 'vitest/browser';
@@ -6,6 +6,7 @@ import Root from './(lesson)/+page.svelte';
 import PluginActions from '#lib/plugins/plugin-actions.svelte';
 import Lesson from './lesson-test-harness.svelte';
 import SessionThreadPage from './session-thread-test-page.svelte';
+import CompactLeftFramePage from './compact-left-frame-page.svelte';
 import TopBarEdgePage from './top-bar-edge-page.svelte';
 import TopBarFramePage from './top-bar-frame-page.svelte';
 import TopBarOverlayPage from './top-bar-overlay-page.svelte';
@@ -17,7 +18,8 @@ import { scheduleCleanup } from '#lib/layout/idle-cleanup.js';
 import type { Notification } from '#lib/api/client.js';
 import { returnPath } from '#lib/layout/return-path.svelte.js';
 import { settingsOverlay } from '#lib/layout/settings-overlay.svelte.js';
-import { EDGE_PX, topBar } from '#lib/layout/top-bar.svelte.js';
+import { compactMode } from '#lib/layout/compact-mode.svelte.js';
+import { EDGE_PX } from '#lib/layout/hiding-edge.svelte.js';
 import { plugins } from '#lib/plugins/plugins.svelte.js';
 import { questionBatch } from '#lib/questions/question-fixtures.js';
 import appHtml from '../app.html?raw';
@@ -174,7 +176,7 @@ beforeEach(() => {
 		.mockReset()
 		.mockImplementation(async (id: string, title: string) => ({ id, title }));
 	settingsOverlay.close();
-	topBar.set(false);
+	compactMode.set(false);
 	sessionStorage.clear();
 	returnPath.reset();
 	sessionRequests.mockClear();
@@ -749,7 +751,7 @@ test('the_top_bar_is_36px_on_desktop_and_48px_on_a_phone', async () => {
 });
 
 test('a_hidden_top_bar_gives_the_content_its_height_and_revealing_it_resizes_nothing', async () => {
-	topBar.set(true);
+	compactMode.set(true);
 	await render(Lesson, { page: SessionThreadPage });
 	const header = page.getByTestId('top-bar').first();
 	const column = contentArea().parentElement!;
@@ -769,7 +771,7 @@ test('a_hidden_top_bar_gives_the_content_its_height_and_revealing_it_resizes_not
 });
 
 test('hidden_top_bar_controls_stay_reachable_by_keyboard', async () => {
-	topBar.set(true);
+	compactMode.set(true);
 	await render(Lesson, { page: SessionThreadPage });
 	const header = page.getByTestId('top-bar').first();
 	await expect.element(header).toHaveAttribute('data-hidden');
@@ -781,7 +783,7 @@ test('hidden_top_bar_controls_stay_reachable_by_keyboard', async () => {
 	expect(contentArea().getBoundingClientRect().top).toBe(0);
 });
 
-test('the_pin_button_shows_only_while_auto_hide_is_on_and_turns_it_off', async () => {
+test('the_pin_button_shows_only_in_compact_mode_and_turns_it_off', async () => {
 	const { default: Settings } = await import('#lib/components/settings.svelte');
 	await render(Lesson, { page: SessionThreadPage });
 	const header = page.getByTestId('top-bar').first();
@@ -790,32 +792,32 @@ test('the_pin_button_shows_only_while_auto_hide_is_on_and_turns_it_off', async (
 	await expect.element(pin).not.toBeInTheDocument();
 
 	const screen = await render(Settings);
-	const hide = screen.getByRole('switch', { name: 'Hide the top bar' });
+	const hide = screen.getByRole('switch', { name: 'Compact mode' });
 	await hide.click();
 	expect(localStorage.getItem('verstehen-top-bar-auto-hide')).toBe('on');
 	await expect.element(header).toHaveAttribute('data-hidden');
 	await expect.element(pin).toBeInTheDocument();
 
 	(pin.element() as HTMLElement).click();
-	expect(topBar.autoHide).toBe(false);
+	expect(compactMode.on).toBe(false);
 	expect(localStorage.getItem('verstehen-top-bar-auto-hide')).toBeNull();
 	await expect.element(hide).not.toBeChecked();
 	await expect.element(header).not.toHaveAttribute('data-hidden');
 	await expect.element(pin).not.toBeInTheDocument();
 });
 
-test('top_bar_auto_hide_is_offered_only_on_the_desktop_tier', async () => {
+test('compact_mode_is_offered_only_on_the_desktop_tier', async () => {
 	const { default: Settings } = await import('#lib/components/settings.svelte');
 	await page.viewport(900, 800);
 	const screen = await render(Settings);
 	await expect.element(screen.getByRole('switch', { name: 'Adapt question layout' })).toBeVisible();
 	await expect
-		.element(screen.getByRole('switch', { name: 'Hide the top bar' }))
+		.element(screen.getByRole('switch', { name: 'Compact mode' }))
 		.not.toBeInTheDocument();
 });
 
 test('a_revealed_bar_floats_below_a_notice_and_nothing_moves', async () => {
-	topBar.set(true);
+	compactMode.set(true);
 	plugins.actionFailure = { plugin: 'Hello', action: 'Greet', message: 'broke' };
 	try {
 		await render(Lesson, { page: SessionThreadPage });
@@ -856,7 +858,7 @@ test('a_revealed_bar_floats_below_a_notice_and_nothing_moves', async () => {
 });
 
 test('the_revealed_bar_stays_above_a_full_width_overlay_and_below_dialogs', async () => {
-	topBar.set(true);
+	compactMode.set(true);
 	await render(Lesson, { page: TopBarOverlayPage });
 	const header = page.getByTestId('top-bar').first();
 	expect(document.elementFromPoint(600, 200)).toBe(page.getByTestId('overlay-40').element());
@@ -871,7 +873,7 @@ test('the_revealed_bar_stays_above_a_full_width_overlay_and_below_dialogs', asyn
 });
 
 test('the_top_edge_never_swallows_pointer_events_meant_for_the_content', async () => {
-	topBar.set(true);
+	compactMode.set(true);
 	await render(Lesson, { page: TopBarEdgePage });
 	const header = page.getByTestId('top-bar').first();
 	const button = page.getByTestId('edge-button').element();
@@ -918,7 +920,7 @@ test.each([
 			host.remove();
 		});
 	}
-	topBar.set(true);
+	compactMode.set(true);
 	const bars = page.getByTestId('top-bar');
 	const owner = inPanel ? bars.nth(1) : bars.first();
 	const column = owner
@@ -941,7 +943,7 @@ test.each([
 });
 
 test('the_top_edge_of_a_frame_reveals_the_bar_with_a_strip_of_the_hosts_own', async () => {
-	topBar.set(true);
+	compactMode.set(true);
 	await render(Lesson, { page: TopBarFramePage });
 	const header = page.getByTestId('top-bar').first();
 	const strip = page.getByTestId('top-bar-frame-edge');
@@ -962,7 +964,7 @@ test('the_top_edge_of_a_frame_reveals_the_bar_with_a_strip_of_the_hosts_own', as
 });
 
 test('a_frame_scrolled_up_to_the_edge_under_a_still_pointer_gets_the_strip', async () => {
-	topBar.set(true);
+	compactMode.set(true);
 	await render(Lesson, { page: TopBarScrolledFramePage });
 	const header = page.getByTestId('top-bar').first();
 	const strip = page.getByTestId('top-bar-frame-edge');
@@ -999,7 +1001,7 @@ test('a_frame_scrolled_up_to_the_edge_under_a_still_pointer_gets_the_strip', asy
 });
 
 test('a_frame_resized_to_the_edge_under_a_still_pointer_gets_the_strip', async () => {
-	topBar.set(true);
+	compactMode.set(true);
 	await render(Lesson, { page: TopBarScrolledFramePage });
 	const strip = page.getByTestId('top-bar-frame-edge');
 	const frame = page.getByTestId('frame');
@@ -1056,7 +1058,7 @@ async function failRename(header: Locator) {
 
 test('a_failed_rename_shows_its_whole_reason_under_even_a_very_narrow_bar', async () => {
 	await render(Lesson, { sessionId: 'one' });
-	topBar.set(true);
+	compactMode.set(true);
 	await tick();
 	const header = page.getByTestId('top-bar').first();
 	(header.element() as HTMLElement).style.width = '180px';
@@ -1084,7 +1086,7 @@ test.each([
 	['an empty title', '']
 ])('a_failed_rename_ended_by_%s_clears_its_reason_and_lets_the_bar_hide', async (_, title) => {
 	await render(Lesson, { sessionId: 'one' });
-	topBar.set(true);
+	compactMode.set(true);
 	const header = page.getByTestId('top-bar').first();
 	await failRename(header);
 	await header.getByRole('textbox').fill(title);
@@ -1095,15 +1097,15 @@ test.each([
 	await expect.element(header).toHaveAttribute('data-hidden');
 });
 
-test('turning_auto_hide_off_stops_measuring_the_hovered_frame', async () => {
-	topBar.set(true);
+test('turning_compact_mode_off_stops_measuring_the_hovered_frame', async () => {
+	compactMode.set(true);
 	await render(Lesson, { page: TopBarScrolledFramePage });
 	const frame = page.getByTestId('frame');
 	await userEvent.hover(frame);
 	const measured = vi.spyOn(frame.element(), 'getBoundingClientRect');
 	document.dispatchEvent(new Event('scroll'));
 	expect(measured).toHaveBeenCalled();
-	topBar.set(false);
+	compactMode.set(false);
 	await tick();
 	measured.mockClear();
 	document.dispatchEvent(new Event('scroll'));
@@ -1115,7 +1117,7 @@ test.each(['one', 'code-local'])(
 	async (sessionId) => {
 		const screen = await render(Lesson, { sessionId });
 		await screen.getByRole('button', { name: 'Toggle right panel' }).click();
-		topBar.set(true);
+		compactMode.set(true);
 		pointerAt(1);
 		const bars = page.getByTestId('top-bar');
 		await expect.poll(() => bars.elements().length).toBe(2);
@@ -1173,7 +1175,7 @@ test.each([
 	async (sessionId, open) => {
 		const screen = await render(Lesson, { sessionId });
 		if (open) await screen.getByRole('button', { name: 'Toggle right panel' }).click();
-		topBar.set(true);
+		compactMode.set(true);
 		const bars = page.getByTestId('top-bar');
 		await expect.poll(() => bars.elements().length).toBe(open ? 2 : 1);
 		const clipped: string[] = [];
@@ -1206,7 +1208,7 @@ test('closing_the_right_panel_while_its_bar_is_hovered_lets_the_bars_hide', asyn
 	const screen = await render(Lesson, { page: SessionThreadPage });
 	const toggle = screen.getByRole('button', { name: 'Toggle right panel' });
 	await toggle.click();
-	topBar.set(true);
+	compactMode.set(true);
 	const bars = page.getByTestId('top-bar');
 	await expect.poll(() => bars.elements().length).toBe(2);
 	pointerAt(1);
@@ -1219,7 +1221,7 @@ test('closing_the_right_panel_while_its_bar_is_hovered_lets_the_bars_hide', asyn
 });
 
 test('the_pointer_handler_reads_no_layout_for_a_held_button_or_a_pointer_off_the_edge', async () => {
-	topBar.set(true);
+	compactMode.set(true);
 	await render(Lesson, { page: SessionThreadPage });
 	const header = page.getByTestId('top-bar').first();
 	const root = header.element().parentElement!.parentElement!.parentElement!;
@@ -1250,4 +1252,288 @@ test('the_phone_tab_screen_stays_above_the_lesson', async () => {
 	expect(
 		document.elementFromPoint(box.left + box.width / 2, box.top + 100)?.closest('section')
 	).toBe(tab.element());
+});
+
+const sidebarContainer = () =>
+	document.querySelector<HTMLElement>('[data-slot="sidebar-container"]')!;
+const sidebarRegion = () => document.querySelector<HTMLElement>('[data-slot="sidebar"]')!;
+const floating = () => sidebarRegion().dataset.floating;
+const bars = () => page.getByTestId('top-bar');
+const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** A pointer move to a point of the window, seen by the element under it as a real move is. */
+function pointerTo(x: number, y: number, buttons = 0) {
+	const target = document.elementFromPoint(x, y) ?? document.body;
+	target.dispatchEvent(
+		new PointerEvent('pointermove', { clientX: x, clientY: y, buttons, bubbles: true })
+	);
+}
+
+/** Starts in compact mode with the lesson rendered, the sidebar hidden and the real pointer off it. */
+async function renderCompact(pageToRender: Component = SessionThreadPage) {
+	compactMode.set(true);
+	const screen = await render(Lesson, { page: pageToRender });
+	await expect.poll(floating).toBe('hidden');
+	await userEvent.hover(document.body);
+	return screen;
+}
+
+const pressCtrlB = () => userEvent.keyboard('{Control>}b{/Control}');
+
+test('compact_mode_takes_the_sidebar_and_the_bars_out_of_the_layout_and_keeps_the_saved_state', async () => {
+	await renderCompact();
+	await expect.poll(() => sidebarContainer().getBoundingClientRect().right).toBeLessThanOrEqual(0);
+	await expect.poll(() => barBox().bottom).toBeLessThanOrEqual(0);
+	const content = contentArea().getBoundingClientRect();
+	expect(content.left).toBe(0);
+	expect(content.top).toBe(0);
+	expect(sidebarRegion().dataset.state).toBe('expanded');
+
+	await pressCtrlB();
+	await expect.poll(floating).toBe('revealed');
+	expect(sidebarRegion().dataset.state).toBe('expanded');
+	expect(document.cookie).not.toContain('sidebar_state');
+	await pressCtrlB();
+	await expect.poll(floating).toBe('hidden');
+	expect(document.cookie).not.toContain('sidebar_state');
+});
+
+test('the_left_edge_reveals_only_the_sidebar_and_the_top_edge_only_the_bars', async () => {
+	await renderCompact();
+	const header = bars().first();
+	const before = contentArea().getBoundingClientRect().toJSON();
+
+	pointerTo(1, 400);
+	await expect.poll(floating).toBe('revealed');
+	await expect.poll(() => sidebarContainer().getBoundingClientRect().left).toBe(0);
+	await expect.element(header).toHaveAttribute('data-hidden');
+	expect(contentArea().getBoundingClientRect().toJSON()).toEqual(before);
+
+	pointerTo(900, 400);
+	await expect.poll(floating).toBe('hidden');
+	pointerTo(900, 1);
+	await expect.element(header).not.toHaveAttribute('data-hidden');
+	expect(floating()).toBe('hidden');
+	expect(contentArea().getBoundingClientRect().toJSON()).toEqual(before);
+});
+
+test('the_top_left_corner_reveals_the_bars_and_not_the_sidebar', async () => {
+	await renderCompact();
+	pointerTo(1, 1);
+	await expect.element(bars().first()).not.toHaveAttribute('data-hidden');
+	await pause(400);
+	expect(floating()).toBe('hidden');
+});
+
+test('the_top_edge_does_not_reveal_the_bars_while_the_pointer_is_over_the_floating_sidebar', async () => {
+	await renderCompact();
+	await pressCtrlB();
+	await expect.poll(() => sidebarContainer().getBoundingClientRect().left).toBe(0);
+	pointerTo(100, 1);
+	await pause(400);
+	await expect.element(bars().first()).toHaveAttribute('data-hidden');
+	pointerTo(700, 1);
+	await expect.element(bars().first()).not.toHaveAttribute('data-hidden');
+});
+
+test('the_left_edge_never_reveals_while_a_button_is_held', async () => {
+	await renderCompact();
+	pointerTo(1, 400, 1);
+	await pause(400);
+	expect(floating()).toBe('hidden');
+});
+
+test('the_floating_sidebar_stays_above_the_content_and_below_dialogs', async () => {
+	await renderCompact(TopBarOverlayPage);
+	pointerTo(1, 400);
+	await expect.poll(() => sidebarContainer().getBoundingClientRect().left).toBe(0);
+	expect(document.elementFromPoint(100, 400)?.closest('[data-slot="sidebar-container"]')).toBe(
+		sidebarContainer()
+	);
+	const dialog = document.body.appendChild(document.createElement('div'));
+	dialog.style.cssText = 'position:fixed;inset:0;z-index:50';
+	expect(document.elementFromPoint(100, 400)).toBe(dialog);
+	dialog.remove();
+});
+
+test('the_pointer_on_the_sidebar_holds_it_open_until_it_leaves', async () => {
+	await renderCompact();
+	pointerTo(1, 400);
+	await expect.poll(floating).toBe('revealed');
+	await userEvent.hover(sidebarContainer());
+	await pause(500);
+	expect(floating()).toBe('revealed');
+	await userEvent.hover(document.body);
+	await expect.poll(floating).toBe('hidden');
+});
+
+test('a_menu_the_sidebar_opened_holds_it_open_while_the_pointer_is_elsewhere', async () => {
+	const screen = await renderCompact();
+	pointerTo(1, 400);
+	await expect.poll(floating).toBe('revealed');
+	await screen.getByRole('button', { name: 'Choose session type' }).click();
+	await expect.element(screen.getByRole('menuitem', { name: 'Chat' })).toBeVisible();
+	sidebarRegion().dispatchEvent(new PointerEvent('pointerleave'));
+	await pause(600);
+	expect(floating()).toBe('revealed');
+
+	await userEvent.keyboard('{Escape}');
+	(document.activeElement as HTMLElement).blur();
+	await userEvent.click(document.body);
+	await expect.poll(floating).toBe('hidden');
+});
+
+test('a_dialog_the_sidebar_launched_holds_it_open_until_it_closes', async () => {
+	await renderCompact();
+	pointerTo(1, 400);
+	await expect.poll(floating).toBe('revealed');
+	const dialog = document.body.appendChild(document.createElement('div'));
+	dialog.dataset.slot = 'dialog-content';
+	dialog.dataset.state = 'open';
+	await userEvent.hover(document.body);
+	await pause(600);
+	expect(floating()).toBe('revealed');
+	dialog.remove();
+	await expect.poll(floating).toBe('hidden');
+});
+
+test('a_field_being_edited_in_the_sidebar_holds_it_open_but_a_mouse_click_on_a_link_does_not', async () => {
+	const screen = await renderCompact();
+	pointerTo(1, 400);
+	await expect.poll(floating).toBe('revealed');
+	const search = screen.getByRole('textbox', { name: 'Search sessions' });
+	await search.click();
+	await userEvent.hover(document.body);
+	await pause(600);
+	expect(floating()).toBe('revealed');
+	(search.element() as HTMLElement).blur();
+	await expect.poll(floating).toBe('hidden');
+
+	pointerTo(1, 400);
+	await expect.poll(floating).toBe('revealed');
+	const link = screen.getByRole('link', { name: 'Knowledge graph' });
+	(link.element() as HTMLElement).addEventListener('click', (event) => event.preventDefault());
+	await link.click();
+	await userEvent.hover(document.body);
+	await expect.poll(floating).toBe('hidden');
+});
+
+test('a_drag_in_the_sidebar_holds_it_open_until_it_ends', async () => {
+	await renderCompact();
+	await pressCtrlB();
+	await expect.poll(floating).toBe('revealed');
+	sidebarContainer().dispatchEvent(new DragEvent('dragstart', { bubbles: true }));
+	await pause(600);
+	expect(floating()).toBe('revealed');
+	sidebarContainer().dispatchEvent(new DragEvent('dragend', { bubbles: true }));
+	await expect.poll(floating).toBe('hidden');
+});
+
+test('ctrl_b_keeps_the_sidebar_open_until_ctrl_b_a_click_outside_escape_or_the_pointer_passing_over_it', async () => {
+	await renderCompact();
+	const open = async () => {
+		await pressCtrlB();
+		await expect.poll(floating).toBe('revealed');
+	};
+	await open();
+	pointerTo(900, 400);
+	await pause(600);
+	expect(floating()).toBe('revealed');
+
+	await pressCtrlB();
+	await expect.poll(floating).toBe('hidden');
+
+	await open();
+	await userEvent.click(document.body);
+	await expect.poll(floating).toBe('hidden');
+
+	await open();
+	await userEvent.keyboard('{Escape}');
+	await expect.poll(floating).toBe('hidden');
+
+	await open();
+	await userEvent.hover(sidebarContainer());
+	await userEvent.hover(document.body);
+	await expect.poll(floating).toBe('hidden');
+});
+
+test('ctrl_shift_f_reveals_the_sidebar_with_the_search_field_focused', async () => {
+	const screen = await renderCompact();
+	await userEvent.keyboard('{Control>}{Shift>}f{/Shift}{/Control}');
+	await expect.poll(floating).toBe('revealed');
+	await expect.element(screen.getByRole('textbox', { name: 'Search sessions' })).toHaveFocus();
+});
+
+test('tab_reaches_the_hidden_sidebar_and_reveals_it', async () => {
+	await renderCompact();
+	await userEvent.tab();
+	expect(sidebarContainer().contains(document.activeElement)).toBe(true);
+	await expect.poll(floating).toBe('revealed');
+});
+
+test('the_sidebar_buttons_do_what_ctrl_b_does', async () => {
+	const screen = await renderCompact();
+	const toggle = () =>
+		(screen.getByRole('button', { name: 'Toggle Sidebar' }).element() as HTMLElement).click();
+	toggle();
+	await expect.poll(floating).toBe('revealed');
+	toggle();
+	await expect.poll(floating).toBe('hidden');
+});
+
+test.each([
+	['compact', true],
+	['pinned', false]
+])('ctrl_b_never_toggles_the_sidebar_from_an_editor_or_a_terminal_when_%s', async (_, compact) => {
+	compactMode.set(compact);
+	await render(Lesson, { page: SessionThreadPage });
+	const state = () => (compact ? floating() : sidebarRegion().dataset.state);
+	const initial = state();
+
+	const editor = document.body.appendChild(document.createElement('div'));
+	editor.contentEditable = 'true';
+	const terminal = document.body.appendChild(document.createElement('div'));
+	terminal.className = 'xterm';
+	const field = terminal.appendChild(document.createElement('textarea'));
+	onTestFinished(() => {
+		editor.remove();
+		terminal.remove();
+	});
+	for (const target of [editor, field]) {
+		target.focus();
+		await pressCtrlB();
+		await pause(300);
+		expect(state()).toBe(initial);
+	}
+	(document.activeElement as HTMLElement).blur();
+	await pressCtrlB();
+	await expect.poll(state).not.toBe(initial);
+});
+
+test('the_left_edge_of_a_frame_reveals_the_sidebar_with_a_strip_of_the_hosts_own', async () => {
+	await renderCompact(CompactLeftFramePage);
+	const strip = page.getByTestId('sidebar-frame-edge');
+	await expect.element(strip).not.toBeInTheDocument();
+
+	await userEvent.hover(page.getByTestId('frame'));
+	await expect.element(strip).toBeInTheDocument();
+	const box = strip.element().getBoundingClientRect();
+	expect(box.width).toBe(EDGE_PX);
+	expect(box.left).toBe(0);
+	expect(floating()).toBe('hidden');
+
+	await userEvent.hover(strip);
+	await expect.poll(floating).toBe('revealed');
+	await userEvent.hover(document.body);
+	await expect.poll(floating).toBe('hidden');
+	await expect.element(strip).not.toBeInTheDocument();
+});
+
+test('compact_mode_does_not_apply_to_a_tablet_and_shows_no_pin', async () => {
+	compactMode.set(true);
+	await page.viewport(900, 800);
+	await render(Lesson, { page: SessionThreadPage });
+	await expect.poll(() => barBox().height).toBe(48);
+	expect(sidebarRegion()?.dataset.floating).toBeUndefined();
+	expect(document.querySelector('[data-testid="top-bar-pin"]')).toBeNull();
 });

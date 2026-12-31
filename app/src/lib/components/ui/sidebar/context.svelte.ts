@@ -18,6 +18,16 @@ export type SidebarStateProps = {
 	 * the sub-components and any `bind:` references.
 	 */
 	setOpen: (open: boolean) => void;
+
+	/** True for a Ctrl+B that belongs to something else, such as an editor or a terminal. */
+	ignoresShortcut?: (event: KeyboardEvent) => boolean;
+
+	/** Compact mode: the sidebar floats over the page and `setRevealed` shows it, leaving `open` alone. */
+	floating?: {
+		active: Getter<boolean>;
+		revealed: Getter<boolean>;
+		setRevealed: (revealed: boolean) => void;
+	};
 };
 
 class SidebarState {
@@ -40,12 +50,27 @@ class SidebarState {
 		return this.#isMobile.current;
 	}
 
+	get floating(): boolean {
+		return this.props.floating?.active() ?? false;
+	}
+
+	get revealed(): boolean {
+		return this.props.floating?.revealed() ?? false;
+	}
+
 	// Event handler to apply to the `<svelte:window>`
 	handleShortcutKeydown = (e: KeyboardEvent) => {
-		if (e.key === SIDEBAR_KEYBOARD_SHORTCUT && (e.metaKey || e.ctrlKey)) {
-			e.preventDefault();
-			this.toggle();
-		}
+		if (e.key !== SIDEBAR_KEYBOARD_SHORTCUT || !(e.metaKey || e.ctrlKey)) return;
+		if (this.props.ignoresShortcut?.(e)) return;
+		e.preventDefault();
+		this.toggle();
+	};
+
+	/** Shows the sidebar: the floating one in compact mode, else opens it (or the phone drawer). */
+	show = () => {
+		if (this.floating) this.props.floating?.setRevealed(true);
+		else if (this.#isMobile.current) this.openMobile = true;
+		else this.setOpen(true);
 	};
 
 	setOpenMobile = (value: boolean) => {
@@ -53,6 +78,7 @@ class SidebarState {
 	};
 
 	toggle = () => {
+		if (this.floating) return this.props.floating?.setRevealed(!this.revealed);
 		return this.#isMobile.current ? (this.openMobile = !this.openMobile) : this.setOpen(!this.open);
 	};
 }
