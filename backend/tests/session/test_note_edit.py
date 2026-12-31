@@ -331,7 +331,7 @@ def test_an_edit_over_the_known_context_limit_is_refused(tmp_path: Path):
             resolve = turns.resolver_service.resolve
 
             async def limited(role, session=None):
-                return replace(await resolve(role, session), context_limit=17_000)
+                return replace(await resolve(role, session), context_limit=1_000)
 
             service.resolver_service.resolve = limited
             input = NoteEditInput(session_id=session_id, instruction="Edit")

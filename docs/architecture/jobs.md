@@ -28,7 +28,8 @@ Backend, `backend/src/verstehen/`:
 
 Frontend, `app/src/lib/jobs/`: `feed.svelte.ts` (the session's job feed), `jobs-panel.svelte` (the
 right panel's Jobs tab with End), and the cards (`dispatch-card`, `marker-card`, `brief-card`,
-`visual-card`, `demo-card` in a sandboxed iframe, `invert-switch`).
+`visual-card`, `demo-card`, `invert-switch`). `demo-frame.svelte` is the sandboxed iframe with its
+message bridge and error chip, shared by `demo-card` and the Code session's Demos tab.
 
 The app resolves access and reads each PDF snapshot before passing its bytes to the child.
 A single child performs one operation at a time and exits after five idle seconds, releasing
@@ -131,6 +132,16 @@ native MuPDF errors to their built-in Python base type without importing the lib
   `backend/tests/fixtures/workers/demo_runs.json` (a clean demo, console and uncaught errors,
   blocked schemes, failed requests including fetch and XHR in any frame, HTTP error statuses, probe
   values, a demo over 2 MB, and more); `test_demo_runners.py` runs every fixture against both.
+- **Code demos reuse the runner, in a frame.** `CodeDemoService` ([terminal](terminal.md#demos-from-code-agents))
+  checks an agent's `show_demo` with the same `DemoRunnerProvider` and `sandboxed=True` (`DemoRunner`,
+  `DemoRun.sandboxed` on the window channel). The runner loads `demo_frame_document(html)` (meta CSP from
+  `DEMO_FRAME_POLICY`) inside `<iframe sandbox="allow-scripts">`, the same frame and policy the Demos tab and the
+  browser link use, so `new Function`, `http:` resources and `localStorage` fail the check; errors and failed
+  requests inside the frame are reported by both runners (`demo_frame_runs.json`, run against both). Playwright
+  launches with `SANDBOXED_FRAME_ARGS` (full Chromium aborts on sandboxed frames when site isolation is off).
+  The probe is not available in this mode. A runner that cannot run, such as the desktop with no window open,
+  leaves the demo unchecked until the service retries it. **Lesson demos are still checked as top-level pages**
+  (see the roadmap gap).
 - **The Qt demo runner** (`desktop/demo_runner.py`) runs on the window process's Qt thread while
   jobs run in the [backend process](frontend-shell.md#desktop-processes), which asks over their
   private socket (with no window open, the check fails and says so). In the window a queued signal starts the check, and an asyncio future carries the
@@ -149,7 +160,7 @@ native MuPDF errors to their built-in Python base type without importing the lib
   `demoLoadMargin`, twice the viewport's height, recomputed on resize) mounts the `<iframe srcdoc>` only when the card is near
   and replaces it with a placeholder of the last measured height when it is far (`demoFrameMounted`).
   A zoomed demo is never unloaded; the error banner shows only while the frame is loaded, and a
-  remounted frame starts without the previous frame's error (`resetDemoFrameError`).
+  remounted frame starts without the previous frame's error (the frame owns its bridge state).
 - **Zoom.** `demo-card.svelte` zooms in place: its own `<dialog>` is opened with `showModal()` and
   a spacer (`demo-spacer`) holds the card's height in the transcript, so the iframe is never
   remounted and its live state survives. The sandboxed demo cannot hand Escape to the page, so the

@@ -44,7 +44,10 @@ async def check_all(runner: DesktopDemoRunner) -> dict[str, dict]:
         runner = through_the_channel(runner)  # type: ignore[assignment]
     if "--concurrent" in sys.argv:
         results = await asyncio.gather(
-            *(runner(demo["html"], demo["probe"]) for demo in DEMOS)
+            *(
+                runner(demo["html"], demo["probe"], demo.get("sandboxed", False))
+                for demo in DEMOS
+            )
         )
         return {
             demo["name"]: result.model_dump()
@@ -52,7 +55,7 @@ async def check_all(runner: DesktopDemoRunner) -> dict[str, dict]:
         }
     results = {}
     for demo in DEMOS:
-        result = await runner(demo["html"], demo["probe"])
+        result = await runner(demo["html"], demo["probe"], demo.get("sandboxed", False))
         results[demo["name"]] = result.model_dump()
     return results
 

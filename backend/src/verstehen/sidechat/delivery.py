@@ -9,7 +9,7 @@ from verstehen.store.model_identity import ModelIdentity
 from verstehen.store.rewinds import RemovedContent, unused_id
 from verstehen.store.side_chats import SideExchange, SideThread
 from verstehen.teaching.compaction import (
-    COMPACTION_RESERVE_TOKENS,
+    context_budget,
     effective_limit,
     projected_context_tokens,
 )
@@ -177,6 +177,6 @@ def side_context_fits(
     budget = (
         effective_limit(compaction_limit, None)
         if context_limit is None
-        else max(1, context_limit - COMPACTION_RESERVE_TOKENS)
+        else context_budget(context_limit)
     )
     return projected_context_tokens(entries, system_prompt, model) <= budget

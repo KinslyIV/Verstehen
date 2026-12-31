@@ -146,6 +146,9 @@ retry counts still belong to the same run. `AgyTurn` owns stopping and persisten
   `read_folder_syllabus`, `get_current_session`, and `list_attached_files`) live in
   `chat/knowledge_tools.py`, `chat/syllabus_tools.py`, and `chat/session_search.py`, served at
   `/api/code/mcp` (embedded) and `/api/code/external/mcp` (external, via `verstehen mcp`).
+  Code agents also get `show_demo` (`chat/demo_tool.py`, passed to `knowledge_mcp_server` as
+  `code_tools`, never in the Chat agent's tools) and a "Showing demos" section in `code/10-tools.md`;
+  see [terminal](terminal.md#demos-from-code-agents).
 - **Chat sessions** (`kind = "chat"`) skip probing, planning, extraction, and plugin `turn-settled`
   observers (plugin agent hooks that target `chat` apply) and run the
   general chat agent (`teaching/chat/agent.py`): `chat/*.md` plus `CHAT_SHARED_FRAGMENTS` (voice,

@@ -79,9 +79,10 @@ All of this is merged into `main` (`v0.3.7`), except where marked.
 1. **Release `dev` → `main`** with green CI, then tag the next version.
 2. **M11b Smaller features and later providers.** Remaining items from the
    [LH catch-up list](#lh-catch-up); the activity dock, including a working Activity tab,
-   themes as shadcn theme variables, API keys, a custom endpoint, Copilot
+   themes as shadcn theme variables, API keys, Copilot
    (Pydantic AI has a device-code flow), and Grok (Pydantic AI's `xai` is API-key only, so a
-   subscription login would be our own code).
+   subscription login would be our own code). Multiple desktop [custom endpoints](plans/custom-endpoints.md)
+   are implemented.
 3. **Session terminal** ([plan](plans/session-terminal.md), approved): a shell tab in Teaching,
    Practice, and Chat sessions.
 4. **Code follow-ups:** *suggest a lesson* (a Launch Card from coding) and marking code-born ideas
@@ -155,11 +156,18 @@ are known gaps until a milestone ports them or a decision records the difference
 
 ## Known gaps
 
+- **Codex lesson verification under CPU contention.** While the scoped pytest run was active on
+  Pixal, `codex-lessons` spent 14.3 seconds in fixture startup and hit Playwright's 30-second test
+  limit after reaching the final research screenshot. Run the browser flows and scoped checks
+  sequentially on Pixal to avoid this contention.
+
 - **Side chat checks under load (2026-12-31).** During Live voice verification,
   `side-chat-share` reached the 30-second flow limit before checking delivery markers.
   `touching_a_mermaid_diagram_quotes_its_fenced_source` timed out waiting for lazy
-  diagram rendering. The diagram appeared in the failure screenshot. The new Live
-  tests and flow passed in those runs.
+  diagram rendering. The diagram appeared in the failure screenshot. The same test timed out
+  during custom endpoint verification while the scoped pytest run was active, alongside a
+  timeout in `code_is_colored_for_both_themes_where_webassembly_is_refused`. The new Live
+  tests and flow passed in the original runs.
 
 - **Desktop startup under load (2026-12-31).** During Live voice verification on Pixal,
   four parallel pytest workers and a concurrent frontend build exceeded the handshake
@@ -202,6 +210,30 @@ merges.
   6 to 8 s hot. That flow now waits for the answer, and is two tests, because one took 29 to 33 s
   of its 30 s even at 77 °C. Check the temperature before reading a timeout
   as a bug.
+- **Load flakes found in a scoped `SLOW=1` check (2026-12-30).** One `make check AREA='terminal jobs
+  session store teaching shell' SLOW=1` run on Pixal (929 s) failed four tests; all passed alone. Two used
+  `proposal_context` (fixed, see the two tests above); the others:
+  - `test_an_idle_conversation_is_closed` (fixed): the test read `service.conversations[session_id]`
+    after the turn ended, but the 0.2 s idle timer starts inside the turn, so under load the
+    conversation was already closed (`KeyError`; reproduced by shortening the timer to 0.02 s). The test
+    now records the conversation when it starts.
+  - `test_the_window_reconnects_to_a_backend_a_client_started` (fixed): the probe waited for the page's
+    answer to `runJavaScript` with a 15 s limit inside a retry loop, and a page that is reloading never
+    answers, so one attempt used the whole budget (1 failure in 4 and in 6 runs under six busy loops;
+    8 of 8 after the fix). The OpenGL lines in its output are Qt's normal offscreen messages
+    (`--disable-gpu`, no GL context), not the cause; a real desktop window has a GL context.
+- **`job-demo` took 22-27 s of its 30 s timeout at load 8 (2026-12-31); fixed.** Both of its tests failed
+  once in `make verify`, and again in two of four repeats while another suite pushed the load to 10
+  (no failed assertion). The base commit and the Code demos branch took the same time, so no
+  change on a branch caused it: the first test ran a real Chromium check plus the whole zoom and invert path.
+  The zoom path is now its own test (`job-demo zoom`) on a seeded demo card, like the third test, with
+  every assertion kept. `job-demo` runs the agent, the real check, and saving the invert choice under
+  the job's own id.
+- **Lesson demos are checked as top-level pages (2026-12-30).** Only Code demos are checked inside the
+  sandboxed frame with the display policy. A lesson demo that uses `new Function`, an `http:` resource
+  or `localStorage` passes its check and can then fail in the card (the card's frame is sandboxed and
+  its page CSP forbids those). The fix is to pass `sandboxed=True` for lesson demos too and re-record
+  `demo_runs.json`.
 - **Flaky pinned-session test (2026-12-30).**
   `pinning_keeps_the_original_row_and_allows_renaming_from_the_shortcut` ran out of time once in an
   `AREA=shell` run on Pixal at load 5.4 (16 s, then the **Rename** click got 137 ms). It passed

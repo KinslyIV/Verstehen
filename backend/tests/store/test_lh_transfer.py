@@ -1142,6 +1142,39 @@ def test_extraction_usage_bucket_counts_keep_two_identical_calls_and_reimport_ad
     asyncio.run(scenario())
 
 
+def test_custom_endpoint_usage_exports_the_model_without_the_local_account_id(tmp_path):
+    from datetime import UTC, datetime
+
+    from verstehen.store.usage import UsageRecord, UsageStore
+
+    async def scenario():
+        async with transfer(tmp_path) as (service, folder):
+            await seed(service, chat())
+            for role in ("prober", "extractor"):
+                await UsageStore(service.database).append(
+                    UsageRecord(
+                        request_id=role,
+                        role=role,
+                        session_id="session",
+                        account="custom:3f2c",
+                        model="qwen:8b",
+                        input_tokens=5,
+                        output_tokens=2,
+                        cache_read_tokens=0,
+                        cache_write_tokens=0,
+                        reasoning_tokens=0,
+                        created_at=datetime(2026, 12, 1, 10, 0, 1, tzinfo=UTC),
+                    )
+                )
+            await apply(service, folder, "export")
+            exported = read_folder(folder).chats[0]
+            assert exported.turns is not None and exported.extractions is not None
+            assert [turn.model for turn in exported.turns] == ["custom:qwen:8b"]
+            assert exported.extractions[0].stages.extractor.model == "custom:qwen:8b"
+
+    asyncio.run(scenario())
+
+
 def test_shared_jobs_export_as_independent_lh_records_and_reimport_reuses_original_links(
     tmp_path,
 ):

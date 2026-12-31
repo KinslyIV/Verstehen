@@ -806,6 +806,7 @@ test('a_crop_that_cannot_be_rendered_says_so_and_keeps_the_rectangle', async () 
 
 test('ctrl_f_opens_the_pdf_search_and_ctrl_shift_f_is_left_to_the_session_search', async () => {
 	const screen = await mount({ zoom: 1 });
+	await expect.element(screen.getByTestId('pdf-viewer')).toBeVisible();
 	const viewer = screen.getByTestId('pdf-viewer').element() as HTMLElement;
 	const press = (shiftKey: boolean) => {
 		const event = new KeyboardEvent('keydown', {

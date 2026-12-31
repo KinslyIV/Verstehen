@@ -34,13 +34,14 @@ export function jobTitle(job: JobRecord): string {
 export const providerLabel: Record<string, string> = {
 	chatgpt: 'ChatGPT',
 	claude_code: 'Claude Code',
-	codex: 'Codex'
+	codex: 'Codex',
+	custom: 'Custom endpoint'
 };
 
 /** LearnHarness's `planCostLabel` for unpriced runs: the plan name, else a dash. */
 export function jobCostLabel(job: JobRecord): string {
 	const kind = job.usage?.account_kind;
-	return kind === 'chatgpt' || kind === 'codex' ? providerLabel[kind] : '—';
+	return kind === 'chatgpt' || kind === 'codex' || kind === 'custom' ? providerLabel[kind] : '—';
 }
 
 export function totalCostLabel(jobs: JobRecord[]): string {
@@ -211,11 +212,6 @@ export function reduceDemoBridgeState(state: DemoBridgeState, data: unknown): De
 /** How far above and below the transcript viewport a demo frame stays loaded: twice its height. */
 export function demoLoadMargin(viewportHeight: number): string {
 	return `${Math.round(viewportHeight * 2)}px 0px`;
-}
-
-/** A demo frame's error ends with the frame; its measured height stays so the layout does not move. */
-export function resetDemoFrameError(state: DemoBridgeState): DemoBridgeState {
-	return state.error === null ? state : { ...state, error: null };
 }
 
 /** Whether a demo card keeps its iframe mounted: near the viewport, or zoomed (never unloaded). */

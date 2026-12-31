@@ -114,7 +114,7 @@ vi.mock('#lib/api/client.js', async (original) => {
 		getCodexStatus: async () => ({ state: 'not_installed', installed: false, signed_in: false }),
 		getSettings: async () => ({
 			models: {},
-			background: { chatgpt: true, claude_code: true, antigravity: true, codex: true }
+			background: { chatgpt: true, claude_code: true, antigravity: true, codex: true, custom: true }
 		}),
 		getSyncStatus: async () => ({
 			enabled: false,
@@ -1378,6 +1378,7 @@ test('a_menu_the_sidebar_opened_holds_it_open_while_the_pointer_is_elsewhere', a
 	expect(floating()).toBe('revealed');
 
 	await userEvent.keyboard('{Escape}');
+	await expect.element(screen.getByRole('menuitem', { name: 'Chat' })).not.toBeInTheDocument();
 	(document.activeElement as HTMLElement).blur();
 	await userEvent.click(document.body);
 	await expect.poll(floating).toBe('hidden');

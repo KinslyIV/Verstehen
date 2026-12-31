@@ -1,0 +1,72 @@
+[
+  {
+    "name": "a clean demo",
+    "html": "<!doctype html><title>t</title><p id=o>hello</p><script>document.getElementById('o').textContent='ok'</script>",
+    "ok": true,
+    "needles": []
+  },
+  {
+    "name": "new Function",
+    "html": "<script>new Function('return 1')()</script>",
+    "ok": false,
+    "needles": [
+      "unsafe-eval"
+    ]
+  },
+  {
+    "name": "an http script",
+    "html": "<script src=\"http://example.invalid/lib.js\"></script>",
+    "ok": false,
+    "needles": [
+      "http://example.invalid/lib.js"
+    ]
+  },
+  {
+    "name": "an http image",
+    "html": "<img src=\"http://example.invalid/x.png\">",
+    "ok": false,
+    "needles": [
+      "http://example.invalid/x.png"
+    ]
+  },
+  {
+    "name": "an http fetch",
+    "html": "<script>fetch('http://example.invalid/data.json').catch(() => {})</script>",
+    "ok": false,
+    "needles": [
+      "http://example.invalid/data.json"
+    ]
+  },
+  {
+    "name": "localStorage",
+    "html": "<script>localStorage.getItem('k')</script>",
+    "ok": false,
+    "needles": [
+      "localStorage"
+    ]
+  },
+  {
+    "name": "a console error in the frame",
+    "html": "<script>console.error('framed boom')</script>",
+    "ok": false,
+    "needles": [
+      "framed boom"
+    ]
+  },
+  {
+    "name": "an uncaught error in the frame",
+    "html": "<script>throw new Error('framed uncaught')</script>",
+    "ok": false,
+    "needles": [
+      "framed uncaught"
+    ]
+  },
+  {
+    "name": "a web page in a nested frame",
+    "html": "<iframe src=\"https://example.invalid/page\"></iframe>",
+    "ok": false,
+    "needles": [
+      "Content Security Policy"
+    ]
+  }
+]

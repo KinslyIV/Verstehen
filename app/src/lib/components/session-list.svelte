@@ -27,6 +27,7 @@
 	} from '#lib/api/client.js';
 	import { clientMode } from '#lib/api/connection.js';
 	import { forgetCodeSession } from '#lib/code/live-terminals.svelte.js';
+	import { forgetDemoNotices } from '#lib/code/demos.svelte.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as ContextMenu from '#lib/components/ui/context-menu/index.js';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
@@ -198,6 +199,7 @@
 	});
 	async function removed(id: string) {
 		forgetCodeSession(id);
+		forgetDemoNotices(id);
 		deleteComposerDraft(sessionDraftKey(id));
 		markLeaving(id);
 		rows.removed(id);

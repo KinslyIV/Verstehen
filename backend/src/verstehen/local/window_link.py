@@ -35,6 +35,10 @@ class WindowError(RuntimeError):
     """The window could not do what was asked, or no window is open."""
 
 
+class WindowClosed(WindowError):
+    """The window closed before it answered."""
+
+
 class WindowLink:
     """One attached window and the requests it is answering."""
 
@@ -72,8 +76,8 @@ class WindowLink:
             future.get_loop().call_soon_threadsafe(fail, future, window_closed())
 
 
-def window_closed() -> WindowError:
-    return WindowError("The Verstehen window closed.")
+def window_closed() -> WindowClosed:
+    return WindowClosed("The Verstehen window closed.")
 
 
 def fail(future: asyncio.Future[JsonValue], error: Exception) -> None:
@@ -101,6 +105,8 @@ class Windows:
     def __init__(self) -> None:
         self._links: dict[str, WindowLink] = {}
         self.note_picker = WindowNotePicker(self)
+        # Called from the thread that attaches the window.
+        self.on_attach: Callable[[], None] = lambda: None
 
     @property
     def count(self) -> int:
@@ -108,6 +114,7 @@ class Windows:
 
     def attach(self, link: WindowLink) -> None:
         self._links[link.id] = link
+        self.on_attach()
 
     def detach(self, link: WindowLink) -> None:
         self._links.pop(link.id, None)
@@ -122,10 +129,17 @@ class Windows:
             raise WindowError("No Verstehen window is open.")
         return await link.call(call)
 
-    async def demo_runner(self, html: str, probe: str | None = None) -> DemoRunResult:
-        return DemoRunResult.model_validate(
-            await self.call(DemoRun(html=html, probe=probe))
-        )
+    async def demo_runner(
+        self, html: str, probe: str | None = None, sandboxed: bool = False
+    ) -> DemoRunResult:
+        """Run the demo in a window; if that window closes meanwhile, run it again in another one."""
+        call = DemoRun(html=html, probe=probe, sandboxed=sandboxed)
+        while True:
+            try:
+                return DemoRunResult.model_validate(await self.call(call))
+            except WindowClosed:
+                if not self._links:
+                    raise
 
     async def folder_picker(self) -> str | None:
         return OPTIONAL_PATH.validate_python(await self.call(PickFolder()))

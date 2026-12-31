@@ -119,6 +119,29 @@ class ExternalConversationService:
                 )
             return ConversationState.from_record(conversation)
 
+    async def project_session(self, cwd: Path) -> str:
+        """The Code session of the project containing `cwd`; the first use of a project creates it."""
+        project = await asyncio.to_thread(resolve_code_project, cwd)
+        while True:
+            async with self.database.read() as connection:
+                bound = await self.code_sessions_store.project_session(
+                    connection, project.kind, str(project.path)
+                )
+            if bound is not None:
+                return bound
+            candidates = await project_candidates(
+                project, None, self.code_sessions_store
+            )
+            async with self.database.transaction() as connection:
+                await bind_code_project(
+                    connection,
+                    project,
+                    None,
+                    candidates,
+                    self.sessions_store,
+                    self.code_sessions_store,
+                )
+
     async def capture(
         self, key: ConversationKey, snapshot: TranscriptSnapshot
     ) -> ConversationState | None:

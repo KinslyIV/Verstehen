@@ -218,7 +218,7 @@ def test_output_floor_needs_every_condition(changes: dict[str, object]):
         (90_000, 50_000, 33_616),
         (90_000, 120_000, 90_000),
         (90_000, None, 90_000),
-        (None, 16_384, 1),
+        (None, 16_384, 8_192),
     ],
 )
 def test_effective_limit_caps_the_setting_only_when_model_context_is_known(
@@ -261,6 +261,18 @@ def test_cut_keeps_about_twenty_thousand_tokens_at_a_model_visible_boundary():
     later = UserEntry(text="Latest learner message")
     compacted = marker(later, later)
     assert compaction_cut_index([*entries, later, compacted]) == 4
+
+
+def test_compaction_cut_scales_the_tail_for_small_contexts():
+    entries = [UserEntry(text="x" * 4_000) for _ in range(24)]
+    middle = entries[:12]
+    assert compaction_cut_index(middle, context_limit=16_384) == 7
+    assert compaction_cut_index(middle, context_limit=200_000) == 0
+    assert (
+        compaction_cut_index(entries, context_limit=200_000)
+        == compaction_cut_index(entries)
+        == 4
+    )
 
 
 def failed(stop_reason: Literal["error", "aborted"], text: str = "") -> AssistantEntry:
@@ -505,6 +517,33 @@ async def wait_for_summary(service, session_id: str):
     assert task is not None
     await asyncio.wait_for(asyncio.shield(task), 3)
     assert service.runtimes.get(session_id).compaction is None
+
+
+@pytest.mark.parametrize(
+    ("context", "turns", "kept"), [(16_384, 12, 7), (200_000, 24, 4)]
+)
+def test_compaction_saves_the_first_kept_entry_for_the_model_context(
+    tmp_path: Path, context: int, turns: int, kept: int
+):
+    async def scenario():
+        async with turn_service_context(
+            tmp_path, scripted(tmp_path, [{"text": "Checkpoint"}])
+        ) as (service, session_id):
+            history = [UserEntry(text="x" * 4_000) for _ in range(turns)]
+            await configure_history(
+                service, session_id, [*history, reply(tokens=35_000)]
+            )
+            resolved = await service.resolver_service.resolve("prober")
+            resolved.context_limit = context
+            await service.compaction_service.ensure_compacted(
+                session_id, "prober", resolved
+            )
+            saved = active_compaction(await service.entries_store.list(session_id))
+            assert saved is not None
+            assert isinstance(saved.details, dict)
+            assert saved.details["first_kept_entry_id"] == history[kept].entry_id
+
+    asyncio.run(scenario())
 
 
 def test_second_compaction_summarizes_prior_summary_and_intervening_history(

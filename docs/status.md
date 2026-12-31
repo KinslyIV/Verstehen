@@ -24,6 +24,16 @@ See [storage](architecture/store.md#learnharness-import-and-export).
 
 ## Where we are
 
+- **[Demos from Code agents](plans/code-demos.md), step 1 (HTML demos)** is built: Claude Code,
+  Codex and pi panes, and external agents, call `show_demo` and the demo appears in the Code
+  session's **Demos** tab after a check inside the same sandboxed frame it is shown in, with a
+  private browser link when no window can run it (the check then runs when a window attaches).
+  See [terminal](architecture/terminal.md#demos-from-code-agents). The plugin panel API and the
+  Marimo notebooks (step 2) are not started. Not yet checked with a real Claude Code, Codex or pi
+  or on the laptop's desktop window.
+- **[Custom endpoints](plans/custom-endpoints.md)** are available in desktop Settings → Accounts.
+  Add multiple OpenAI-compatible servers, correct model metadata, and select their models in
+  Main, Cheap, or Vision. Address edits keep model picks and rotate the reasoning identity. See [providers](architecture/providers.md#custom-endpoints).
 - Code terminals render inline images (SIXEL, iTerm2 IIP, and alpha Kitty direct graphics) via
   `@xterm/addon-image` with no new setting; `DESKTOP_CSP` adds `'wasm-unsafe-eval'` for its
   WebAssembly Base64 and QOI decoders ([terminal](architecture/terminal.md)).
@@ -70,6 +80,9 @@ See [storage](architecture/store.md#learnharness-import-and-export).
 - Desktop: a dead or hung page no longer blocks closing or quitting, a dead page offers
   **Reload**, and two instances started together both start
   ([frontend shell](architecture/frontend-shell.md)). Not yet checked by hand on the laptop.
+- `/verstehen` in Oh My Pi no longer answers "Verstehen is unavailable": the transcript reader
+  accepts the title line Oh My Pi writes before the session header
+  ([graph](architecture/graph.md)). Not yet checked by hand inside Oh My Pi.
 - **0.4.1** is released. Reopening a Code session [replays its terminal](architecture/terminal.md)
   at the sizes the output was written for, so a narrow pane no longer loses output or cuts the
   prompt. In a short window the mouse wheel scrolls the question card again.

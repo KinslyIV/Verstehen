@@ -81,6 +81,8 @@ export type PromptSegments = components['schemas']['PromptSegments'];
 export type PluginInfo = components['schemas']['PluginInfo'];
 export type PluginList = components['schemas']['PluginList'];
 export type CodeSessionDetail = components['schemas']['CodeSessionDetail'];
+export type CodeDemoItem = components['schemas']['DemoItem'];
+export type CodeDemoDetail = components['schemas']['DemoDetail'];
 export type TerminalAgent = components['schemas']['TerminalAgent'];
 export type PaneKind = TerminalAgent['kind'];
 export type ReconciledLayout = components['schemas']['ReconciledLayout'];
@@ -763,6 +765,35 @@ export async function setModelSlot(
 export async function setSessionModel(id: string, model: ModelPick): Promise<void> {
 	await requestSettled(sessionPath(id), { method: 'PATCH', json: { model } });
 }
+export type CustomEndpoint = components['schemas']['CustomEndpoint'];
+export type EndpointInput = components['schemas']['EndpointInput'];
+export type OverrideInput = components['schemas']['OverrideInput'];
+
+export function listCustomEndpoints(): Promise<CustomEndpoint[]> {
+	return requestJson('/api/accounts/custom');
+}
+
+export function saveCustomEndpoint(body: EndpointInput, id?: string): Promise<CustomEndpoint> {
+	return requestJson(
+		id ? `/api/accounts/custom/${encodeURIComponent(id)}` : '/api/accounts/custom',
+		{
+			method: id ? 'PUT' : 'POST',
+			json: body
+		}
+	);
+}
+
+export function updateCustomModel(id: string, body: OverrideInput): Promise<CustomEndpoint> {
+	return requestJson(`/api/accounts/custom/${encodeURIComponent(id)}/model`, {
+		method: 'PUT',
+		json: body
+	});
+}
+
+export async function removeCustomEndpoint(id: string): Promise<void> {
+	await requestSettled(`/api/accounts/custom/${encodeURIComponent(id)}`, { method: 'DELETE' });
+}
+
 export async function listChatGPTAccounts(): Promise<Account[]> {
 	return requestJson('/api/accounts/chatgpt');
 }
@@ -1248,6 +1279,17 @@ export async function restoreCodeSession(
 	signal?: AbortSignal
 ): Promise<ReconciledLayout> {
 	return requestJson(`${codeSessionPath(id)}/restore`, { method: 'POST', json: {}, signal });
+}
+export async function listCodeDemos(id: string, signal?: AbortSignal): Promise<CodeDemoItem[]> {
+	return (await requestJson<{ demos: CodeDemoItem[] }>(`${codeSessionPath(id)}/demos`, { signal }))
+		.demos;
+}
+export async function getCodeDemo(
+	id: string,
+	demoId: string,
+	signal?: AbortSignal
+): Promise<CodeDemoDetail> {
+	return requestJson(`${codeSessionPath(id)}/demos/${encodeURIComponent(demoId)}`, { signal });
 }
 export async function listTerminalAgents(signal?: AbortSignal): Promise<TerminalAgent[]> {
 	return (await requestJson<{ agents: TerminalAgent[] }>('/api/terminal/agents', { signal }))

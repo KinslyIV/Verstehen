@@ -40,7 +40,7 @@ alternative, and the consequence, until the user reviews them at the end of the 
   re-rendered away).
 - A click outside the sidebar ends a `Ctrl+B` opening unless a dialog or menu is open, and
   `Escape` hides the sidebar while nothing else is open, before the page acts on it (it does not also
-  ask to abort a turn). A terminal keeps its `Escape`, and a sidebar field's `Escape` only leaves the
+  ask to abort a turn). A terminal and an open menu keep their `Escape`, and a sidebar field's `Escape` only leaves the
   field. Closing it moves focus out of it so focus does not keep it open.
   In compact mode the sidebar's trigger no longer moves keyboard focus to the first trigger.
   Both triggers (bar and sidebar) show in compact mode, whatever the saved sidebar state.
@@ -50,6 +50,36 @@ alternative, and the consequence, until the user reviews them at the end of the 
   not. In a terminal it already never reached the window (the pane stops its keydown events), so
   the new guard there only makes that explicit. Inputs and text areas still toggle the sidebar.
 - The pin button's label is now "Pin sidebar and top bar" (test id `top-bar-pin` kept).
+
+**Custom endpoints ([plan](plans/custom-endpoints.md)).**
+
+- **The edit form can remove a saved key at the same address.** Alternative: require
+  removing and re-adding the account to go keyless. Consequence: switching to keyless
+  keeps existing picks and corrections if discovery or its typed-ID fallback succeeds.
+- **Model ordering ignores advertised image support.** Alternative: order reported image
+  support first, as LearnHarness does. Consequence: every model uses the same ordering
+  and remains selectable for Vision.
+- **Custom Chat Completions sends no OpenAI organization or project headers and shares no HTTP cookies.**
+  Alternative: inherit the SDK's OpenAI environment defaults and browser-style cookie behavior.
+  Consequence: endpoint requests use that endpoint's address and configured bearer only.
+
+- **Use a persisted reasoning identity that changes with the address.** Alternative: use the
+  stable account id for reasoning as well as model picks. Consequence: saved picks survive an
+  address change, and saved thinking stays with the previous destination.
+- **Cap the retained compaction tail at half the usable context budget.** Alternative: keep
+  LearnHarness’s fixed 20,000-token tail. Consequence: small models can cut history early,
+  while unknown contexts and budgets of 40,000 or more keep the previous tail.
+- **Disable HTTP environment settings for custom endpoints.** Alternative: inherit the
+  system proxy and certificate environment. Consequence: custom endpoints use direct HTTP
+  connections and cannot be reached through a system HTTP proxy.
+
+- **A model list without any context size is completed from the Codex-format list**
+  (`/models?client_version=1`), which CLIProxyAPI answers with sizes. Alternative: LearnHarness's
+  single request, leaving every proxy model at 8,192. Consequence: servers that report no sizes get
+  one extra request on save, and its failure is ignored.
+- **A thinking switch that matches reported support clears the thinking correction.**
+  Alternative: always pin the switch's value. Consequence: after a later discovery, a model
+  follows its new reported support unless the learner has corrected it to the opposite value.
 
 **Terminal images.**
 
@@ -183,6 +213,37 @@ syntax and requires the learner to trust the hooks. Other clients use `/verstehe
 - Open the matched source message with one neighboring message on each side. This keeps
   unrelated conversation text out of the graph dialog. Generic clients must use unique
   conversation ids. Their prose and identifiers remain local, with opaque references in the graph.
+
+**Demos from Code agents ([plan](plans/code-demos.md), step 1).** Choices made where the plan was
+silent, each with the alternative:
+
+- The link page is complete and finishes loading. Its own script polls `GET /demos/{token}/status`
+  every 10 seconds, which keeps an idle backend alive without a held connection; the demo's own
+  frame has `connect-src https:` only and cannot reach it. A held request needed shutdown handling and
+  a connection per open page, and one never-ending response kept the tab's spinner running.
+- The served copy has a `revision` column (in migration 0039) that the page compares on
+  every poll. Comparing `updated_at` or the state missed a copy that passed and was followed by a failing
+  draft between two polls, and reloaded when the same content passed its check.
+- The desktop page's CSP carries a `media-src` equal to the demo policy's (plus `'self'`), because a
+  demo's frame inherits the page's policy; a test fails if the page policy is stricter than the demo
+  policy.
+- The link route is `GET /demos/{token}`, outside `/api`. Everything it refuses (unknown token,
+  non-loopback `Host`, server mode, no Code token) is the same plain 404.
+- Limits: 2 MiB per demo, 120 characters per title and 50 demos per session. The 51st is refused
+  until a title is reused.
+- Any error from the check engine, including no runner at all, saves the demo as unchecked. The
+  backend retries the waiting demos when it starts, when a window attaches, when settings are saved
+  and when the Chromium download finishes (not when the learner opens the session).
+- The check runs the demo in the same sandboxed frame and policy as the tab and link. Lesson demos
+  keep their top-level check (roadmap gap).
+- **External agents may name any project.** An external agent's `cwd` can create or reach any
+  project's Code session: one local-backend token serves them, and they can already read every
+  session. The consequence is that a misbehaving external agent can put a demo (or a Code session) in a
+  project it was not started in. No per-project authorization is added.
+- A rejected draft is stored beside the last working copy, so `before` and `after` edit the newest text.
+- The link is only returned for an unchecked demo.
+- A demo that arrives while the learner is on another page raises no signal; the tab shows it later.
+- On a phone the Demos tab only gets the dot and never opens by itself.
 
 **Cross-device jobs.** SSH setup authorizes mapping management on the existing laptop pairing
 instead of replacing its token. A laptop connected with a pairing code can still sync and list
@@ -1004,6 +1065,9 @@ stale grade.
   Code, Codex, and pi panes are Code agents (the appended `code/` prompt, 8 read-only MCP tools
   shared with external native integrations, end-of-turn hooks that retain prose locally in
   `code_agent_messages`, resumed conversations; [terminal](architecture/terminal.md)).
+- **Demos from Code agents ([plan](plans/code-demos.md)):** Verstehen-only. Code agents show HTML
+  demos with `show_demo` in a **Demos** tab. They stay on the device and are never synced, extracted
+  or put in transcripts ([terminal](architecture/terminal.md#demos-from-code-agents)).
 - **Code extraction has no mastery levels:** only ideas explained to or by the learner, with the
   Code extractor prompt; Code is treated like Teaching in the
   graph, and the Code session row syncs as a stub (id, title, kind) while everything else stays on
@@ -1048,6 +1112,14 @@ stale grade.
   Consequence: a few unused rows can stay; deleting a folder locally removes its row at once.
 
 ### Providers and models
+
+- **Desktop custom endpoints** ([plan](plans/custom-endpoints.md)). LearnHarness has one
+  endpoint with a separate credential binding. Verstehen supports several accounts and keeps
+  address and key in one atomic private record. Every listed model is vision-selectable,
+  requests omit an output cap, and corrections cover runtime context and thinking support.
+  Context falls back to 8,192 when unreported. Compaction, side chat, and note edits reserve
+  at most half of a small context. The server has no custom endpoint accounts or keys.
+
 
 - **Accounts are first class:** any number of ChatGPT accounts at once; every pick names an account
   and a model. LH has one active ChatGPT account.

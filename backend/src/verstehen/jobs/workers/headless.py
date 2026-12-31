@@ -1,6 +1,7 @@
 import asyncio
 import json
 from collections.abc import Callable
+from html import escape
 from typing import Protocol
 
 from pydantic import BaseModel, Field, JsonValue
@@ -9,6 +10,34 @@ ALLOWED_SCHEMES = frozenset({"http", "https", "data", "blob", "about"})
 SETTLE_SECONDS = 2
 LOAD_TIMEOUT_SECONDS = 30
 NO_BROWSER = "No render engine available: no Chromium-family browser was found. Set one in Settings → Tools → Demo browser, install Chromium, or use “Download Chromium for demos” there. (Verification is mandatory — demos are never delivered untested.)"
+
+
+# What a Code demo may load and run, wherever it is shown: https scripts, styles and images,
+# and no eval, plain http, workers or framed web pages. The check, the tab and the link all use it.
+DEMO_FRAME_POLICY = (
+    "default-src 'none'; script-src 'unsafe-inline' https:; style-src 'unsafe-inline' https:; "
+    "img-src data: blob: https:; font-src data: https:; media-src data: blob: https:; "
+    "connect-src https:; base-uri 'none'; form-action 'none'"
+)
+
+
+# Playwright switches site isolation off, and Chromium then aborts on a sandboxed frame.
+SANDBOXED_FRAME_ARGS = ["--disable-features=IsolateSandboxedIframes"]
+
+
+def demo_frame_document(html: str) -> str:
+    """The demo behind the frame policy. The policy comes first, so nothing in the demo can precede it."""
+    meta = f'<meta http-equiv="Content-Security-Policy" content="{DEMO_FRAME_POLICY}">'
+    return f"<!doctype html>{meta}{html}"
+
+
+def sandboxed_host_page(document: str) -> str:
+    """A page holding `document` in `sandbox="allow-scripts"`, as the Demos tab shows it."""
+    return (
+        '<!doctype html><meta charset="utf-8"><style>html,body{margin:0;height:100%}'
+        "iframe{border:0;width:100%;height:100%}</style>"
+        f'<iframe sandbox="allow-scripts" srcdoc="{escape(document)}"></iframe>'
+    )
 
 
 def scheme_allowed(url: str) -> bool:
@@ -29,9 +58,13 @@ class DemoRunResult(BaseModel):
 
 
 class DemoRunner(Protocol):
-    """Loads a demo document in a browser and reports what went wrong, like Playwright's `run_demo`."""
+    """Loads a demo document in a browser and reports what went wrong, like Playwright's `run_demo`.
+    `sandboxed` runs it in a sandboxed frame, as the Demos tab does, and takes no probe.
+    """
 
-    async def __call__(self, html: str, probe: str | None = None) -> DemoRunResult: ...
+    async def __call__(
+        self, html: str, probe: str | None = None, sandboxed: bool = False
+    ) -> DemoRunResult: ...
 
 
 # Gives the runner for the configured demo browser path, or None when no browser is available.
@@ -44,19 +77,26 @@ class PlaywrightDemoRunner:
     def __init__(self, executable: str) -> None:
         self.executable = executable
 
-    async def __call__(self, html: str, probe: str | None = None) -> DemoRunResult:
-        return await run_demo(html, self.executable, probe)
+    async def __call__(
+        self, html: str, probe: str | None = None, sandboxed: bool = False
+    ) -> DemoRunResult:
+        return await run_demo(html, self.executable, probe, sandboxed)
 
 
 async def run_demo(
-    html: str, executable: str, probe: str | None = None
+    html: str, executable: str, probe: str | None = None, sandboxed: bool = False
 ) -> DemoRunResult:
     from playwright.async_api import async_playwright
+
+    if sandboxed and probe:
+        raise ValueError("A sandboxed demo cannot be probed.")
 
     result = DemoRunResult(probed=bool(probe))
     async with async_playwright() as playwright:
         browser = await playwright.chromium.launch(
-            executable_path=executable, headless=True
+            executable_path=executable,
+            headless=True,
+            args=SANDBOXED_FRAME_ARGS if sandboxed else [],
         )
         try:
             context = await browser.new_context()
@@ -86,7 +126,9 @@ async def run_demo(
             await page.route("**/*", guard)
             try:
                 await page.set_content(
-                    html, wait_until="load", timeout=LOAD_TIMEOUT_SECONDS * 1000
+                    sandboxed_host_page(html) if sandboxed else html,
+                    wait_until="load",
+                    timeout=LOAD_TIMEOUT_SECONDS * 1000,
                 )
                 await asyncio.sleep(SETTLE_SECONDS)
                 if probe:
@@ -121,14 +163,8 @@ def failure_summary(result: DemoRunResult | None) -> str:
     return summarize_counts(result) + (" — " + " | ".join(details) if details else "")
 
 
-def format_run_result(result: DemoRunResult) -> str:
-    if result.ok:
-        probe = (
-            f" Probe result: {json.dumps(result.probe_result, separators=(',', ':'))}."
-            if result.probed
-            else ""
-        )
-        return f"PASSED: no console errors, no uncaught errors, no failed requests.{probe} If you are satisfied, finish with your notes; otherwise keep improving and re-test."
+def failure_sections(result: DemoRunResult) -> list[str]:
+    """The failed check's summary line and each list of errors, ready to join with newlines."""
     sections = [f"FAILED: {summarize_counts(result)}."]
     for label, values in [
         ("Console errors", result.console_errors),
@@ -139,6 +175,20 @@ def format_run_result(result: DemoRunResult) -> str:
             sections.append(
                 label + ":\n" + "\n".join(f"- {value}" for value in values[:10])
             )
+    return sections
+
+
+def format_run_result(result: DemoRunResult) -> str:
+    if result.ok:
+        probe = (
+            f" Probe result: {json.dumps(result.probe_result, separators=(',', ':'))}."
+            if result.probed
+            else ""
+        )
+        return f"PASSED: no console errors, no uncaught errors, no failed requests.{probe} If you are satisfied, finish with your notes; otherwise keep improving and re-test."
     return "\n".join(
-        [*sections, "Fix the document (write_demo) and re-test (run_demo)."]
+        [
+            *failure_sections(result),
+            "Fix the document (write_demo) and re-test (run_demo).",
+        ]
     )

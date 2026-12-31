@@ -22,7 +22,7 @@ auto-hiding bar nor an auto-hiding sidebar). It replaces the "Hide the top bar" 
 7. **Keyboard.** `Ctrl+B` shows or hides the floating sidebar; opened this way it stays until
    `Ctrl+B` again, a click outside, `Escape`, or the pointer entering and leaving it.
    `Ctrl+Shift+F` reveals it with the search field focused. Tab reaches its controls while hidden and
-   reveals it. The sidebar buttons in the bar and in the sidebar do the same as `Ctrl+B`.
+   reveals it (an open question takes `Tab` first, as in LearnHarness). The sidebar buttons in the bar and in the sidebar do the same as `Ctrl+B`.
 8. **`Ctrl+B` belongs to bold in Notes**, in and out of compact mode: it never toggles the sidebar
    while a rich-text editor has focus, nor in a terminal, which needs it for Neovim and tmux.
 9. **Pin.** The pin in the top bar shows only in compact mode. It turns the mode off, bringing back

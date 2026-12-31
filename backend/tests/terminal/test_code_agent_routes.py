@@ -38,6 +38,7 @@ MCP_HEADERS = {
     "Content-Type": "application/json",
 }
 MCP_TOOLS = {
+    "show_demo",
     "list_graph_nodes",
     "read_graph_node",
     "list_sessions_and_folders",
@@ -124,7 +125,7 @@ def open_pane(client: Backend, tmp_path: Path, kind: str = "claude"):
     return session_id, terminal
 
 
-def test_the_mcp_endpoint_lists_the_read_only_tools_for_a_pane_token(
+def test_the_mcp_endpoint_lists_the_read_only_tools_and_show_demo_for_a_pane_token(
     client: Backend, tmp_path: Path
 ):
     open_pane(client, tmp_path)

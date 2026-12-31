@@ -13,6 +13,7 @@ class DemoRun(Message):
     method: Literal["demo-run"] = "demo-run"
     html: str
     probe: str | None = None
+    sandboxed: bool = False
 
 
 class PickFolder(Message):

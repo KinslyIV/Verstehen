@@ -1,0 +1,1 @@
+-- Synced background settings gain custom endpoints; older peers must fail the schema handshake.

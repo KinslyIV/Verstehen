@@ -1120,7 +1120,9 @@ def test_workers_receive_the_configured_thinking_level(tmp_path: Path):
     doc.save(str(pdf_path))
     doc.close()
 
-    async def fake_demo_runner(html: str, probe: str | None = None) -> DemoRunResult:
+    async def fake_demo_runner(
+        html: str, probe: str | None = None, sandboxed: bool = False
+    ) -> DemoRunResult:
         return DemoRunResult(ok=True)
 
     async def scenario():

@@ -47,6 +47,9 @@ Inbound sync uses `insert_usage` directly to avoid echoing those rows. LearnHarn
 
 `store/atomic.py` writes to a temporary file in the destination directory, flushes it to disk
 and replaces the target. Credentials, model catalogs and plugin state request mode `0600`.
+Migration 0038 advances the sync schema for the custom endpoint background flag. A peer on an
+older schema receives a 409 at the handshake.
+
 Credential temporary files keep the protected `.credentials-` prefix so the tutor cannot read
 them even after an interrupted write. Sync uses the same helper for prompt and image files.
 
@@ -74,6 +77,7 @@ including during active sessions; it does not evict live application state.
 | `code_agent_conversations` | 0014 | the conversation each Code agent pane resumes (`session_id`, `pane_id`, agent, conversation id, transcript path); deleted with the pane or session; never synced |
 | `code_agent_conversation_history` | 0015 | every conversation a Code session has had (`PRIMARY KEY (session_id, conversation_id)`), recorded by the same hook as the resume row and changed by neither closing a pane nor `/clear`; the migration copies the 0014 rows, one per conversation (earliest timestamp, the latest pane's agent and pane, the latest non-null transcript path); extraction and coverage read it; deleted with the session; never synced |
 | `code_agent_messages` | 0037 | locally retained learner and agent prose from embedded Code agent turns, keyed by `(session_id, conversation_id, message_id)` with cascade delete on `code_agent_conversation_history`; skips inserts when the matching external conversation is paused; never synced |
+| `code_demos` | 0039 | a Code session's HTML demos, one per `(session_id, title)`: the last copy that passed its check (`html`), a newer rejected or unchecked `draft` with its `draft_error`, and a unique random `link_token`, and a `revision` of the served copy (it grows only when that copy's content changes); `ON DELETE CASCADE` from `code_sessions`; never synced; `save` enforces the 50-demo limit in its own transaction |
 | `code_projects`, `external_code_conversations`, `external_code_messages` | 0036 | local project binding, activation per agent and conversation, and retained user and assistant prose keyed by stable message id within the conversation. Deleted with the local Code session and never synced |
 | `session_files` | 0016 | `session_id` (cascade delete), `attachments` and `viewer_state` JSON, `updated_at`; local only. The migration also raised the schema version because `UserEntry.references` now syncs inside entries, so older peers are refused at the handshake |
 | `session_notes` | 0023 | `session_id` (cascade delete), `state` JSON (open note `paths`, `active_path`), `updated_at`; local only. The note files stay on disk. The new table raised the schema version, so older peers are refused at the handshake |

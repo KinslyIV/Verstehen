@@ -46,10 +46,11 @@
 		edge.release();
 	}
 
-	/** Runs before the page's own Escape (such as aborting a turn), but leaves it to terminals and sidebar fields. */
+	/** Runs before the page's own Escape (such as aborting a turn), but leaves it to terminals, menus and sidebar fields. */
 	function keyDown(event: KeyboardEvent) {
 		if (event.key !== 'Escape' || event.isComposing || !edge.revealed || hasOpenOverlay()) return;
 		if (isTerminalFocused(event.target)) return;
+		if (event.target instanceof Element && event.target.closest('[role="menu"]')) return;
 		if (event.target instanceof HTMLInputElement && region?.contains(event.target)) return;
 		event.preventDefault();
 		event.stopPropagation();

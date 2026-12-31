@@ -916,7 +916,9 @@ def test_pdf_reader_has_no_default_iteration_cap_and_honors_an_explicit_one(
 
 @pytest.mark.parametrize("max_steps", [None, 3])
 def test_demo_builder_has_no_default_step_cap_and_honors_an_explicit_one(max_steps):
-    async def runner(html: str, probe: str | None = None) -> DemoRunResult:
+    async def runner(
+        html: str, probe: str | None = None, sandboxed: bool = False
+    ) -> DemoRunResult:
         return DemoRunResult()
 
     model, requests = counted(

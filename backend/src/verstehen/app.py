@@ -30,7 +30,9 @@ from verstehen.api.chatgpt import router as chatgpt_router
 from verstehen.api.claude_code import router as claude_code_router
 from verstehen.api.code import router as code_router
 from verstehen.api.code_agent import router as code_agent_router
+from verstehen.api.code_demos import router as code_demos_router
 from verstehen.api.codex import router as codex_router
+from verstehen.api.custom_endpoints import router as custom_endpoints_router
 from verstehen.api.demo_browser import router as demo_browser_router
 from verstehen.api.external_agents import ExternalAgents
 from verstehen.api.external_agents import router as external_agents_router
@@ -81,7 +83,7 @@ from verstehen.jobs.workers.browser import (
     BrowserDownloadService,
     playwright_runner_provider,
 )
-from verstehen.jobs.workers.headless import DemoRunner
+from verstehen.jobs.workers.headless import DemoRunner, DemoRunResult
 from verstehen.lh_transfer.service import TransferService
 from verstehen.memory import trim_memory
 from verstehen.pdf.client import pdf_worker
@@ -98,6 +100,7 @@ from verstehen.providers.claude_code.adapter import ClaudeCodeAccountAdapter
 from verstehen.providers.codex.adapter import CodexAccountAdapter
 from verstehen.providers.codex.sign_in import CodexSignInService
 from verstehen.providers.credentials import CredentialsStore
+from verstehen.providers.custom.adapter import CustomEndpointAdapter
 from verstehen.providers.fake import FakeAccountAdapter
 from verstehen.providers.policy import ProviderPolicy
 from verstehen.providers.resolve import ResolverService
@@ -105,6 +108,7 @@ from verstehen.providers.search_keys import SearchKeysService
 from verstehen.providers.service import ProviderService
 from verstehen.session.antigravity import AntigravityService
 from verstehen.session.antigravity_mcp import ANTIGRAVITY_MCP_PATH, antigravity_mcp_app
+from verstehen.session.code_demos import CodeDemoService
 from verstehen.session.events import Notification, Notifications
 from verstehen.session.external_conversations import ExternalConversationService
 from verstehen.session.files import SessionFilesService
@@ -127,6 +131,7 @@ from verstehen.session.turns import TurnService
 from verstehen.session.upload_pins import UploadPins
 from verstehen.sidechat.service import SideChatService
 from verstehen.store.artifact_views import ArtifactViewsStore
+from verstehen.store.code_demos import CodeDemosStore
 from verstehen.store.code_projects import find_project_session
 from verstehen.store.code_sessions import (
     CodeAgentConversationsStore,
@@ -165,6 +170,7 @@ from verstehen.teaching.chat import (
     ChatSearchKeysStatus,
     chat_tools,
 )
+from verstehen.teaching.chat.demo_tool import demo_tool
 from verstehen.teaching.chat.knowledge_tools import knowledge_mcp_server
 from verstehen.teaching.chat.session_search import SessionSearch
 from verstehen.teaching.prompts import compose_instructions
@@ -185,6 +191,7 @@ DESKTOP_CSP = (
     "style-src 'self' 'unsafe-inline' https:; "
     "img-src 'self' data: blob: 'unsafe-inline' https:; "
     "font-src 'self' data: 'unsafe-inline' https:; "
+    "media-src 'self' data: blob: https:; "
     "frame-src 'self' http://127.0.0.2:*; "
     "connect-src 'self' http://127.0.0.1:* ws://127.0.0.1:* 'unsafe-inline' https:"
 )
@@ -284,7 +291,12 @@ def create_app(
                 credentials_store, on_invalidated=catalog_store.forget
             )
             state.browser_download_service = browser_download_service = (
-                None if settings.desktop else BrowserDownloadService(settings.data_dir)
+                None
+                if settings.desktop
+                else BrowserDownloadService(
+                    settings.data_dir,
+                    lambda: state.code_demo_service.start_pending_checks(),
+                )
             )
             callback_port = CallbackPort()
             chatgpt_sign_in_service = ChatGPTSignInService(
@@ -301,6 +313,11 @@ def create_app(
                 settings.codex_command,
                 on_invalidated=catalog_store.forget,
             )
+            custom_adapter = CustomEndpointAdapter(
+                credentials_store, on_invalidated=catalog_store.forget
+            )
+            state.custom_adapter = custom_adapter
+            custom_adapters = [] if settings.server else [custom_adapter]
             state.live_call_lock = asyncio.Lock()
             state.codex_sign_in_service = codex_sign_in_service = CodexSignInService(
                 codex_adapter
@@ -310,6 +327,7 @@ def create_app(
                     FakeAccountAdapter(settings.fake_model_script),
                     *([antigravity_adapter] if settings.agy_command else []),
                     *([codex_adapter] if settings.codex_command else []),
+                    *custom_adapters,
                 ]
                 if settings.fake_model_script
                 else [
@@ -317,6 +335,7 @@ def create_app(
                     claude_code_adapter,
                     antigravity_adapter,
                     codex_adapter,
+                    *custom_adapters,
                 ]
             )
             accounts_service = AccountsService(adapters)
@@ -735,6 +754,7 @@ def create_app(
             state.server_proxy = server_proxy
             state.server_install_service = server_install_service
             state.server_oauth_service = server_oauth_service
+            shutdown.push_async_callback(custom_adapter.close)
             shutdown.push_async_callback(chatgpt_adapter.close)
             shutdown.push_async_callback(chatgpt_sign_in_service.close)
             shutdown.push_async_callback(codex_adapter.close)
@@ -779,6 +799,22 @@ def create_app(
             delivery_service.start_watching(job_runner.reconcile)
             settled_watcher = asyncio.create_task(watch_settled_turns())
             shutdown.push_async_callback(cancel_task, settled_watcher)
+            external_conversations = ExternalConversationService(database)
+
+            async def check_demo(document: str) -> DemoRunResult | None:
+                settings_now = await settings_store.read()
+                runner = job_runner.demo_runner_provider(settings_now.demo_browser)
+                return None if runner is None else await runner(document, None, True)
+
+            state.code_demo_service = code_demo_service = CodeDemoService(
+                CodeDemosStore(database),
+                notifications,
+                check_demo,
+                lambda: terminal_service.api_url,
+                external_conversations.project_session,
+            )
+            shutdown.push_async_callback(code_demo_service.close)
+            code_demo_service.start_pending_checks()
             knowledge_server = partial(
                 knowledge_mcp_server,
                 read_sessions=sessions_store.list,
@@ -795,6 +831,7 @@ def create_app(
                 list_syllabus_folder_ids=syllabi_store.list_folder_ids,
                 read_code_messages=read_code_messages,
                 session_search=session_search,
+                code_tools=(demo_tool(code_demo_service.show_for_agent),),
             )
             state.code_mcp = code_mcp = LazyMcpApp(
                 lambda: knowledge_server().streamable_http_app(
@@ -809,7 +846,7 @@ def create_app(
                 )
             if code_available:
                 state.external_agents = external_agents = ExternalAgents(
-                    ExternalConversationService(database),
+                    external_conversations,
                     code_instructions,
                     notifications,
                     extraction_service,
@@ -970,6 +1007,7 @@ def create_app(
     app.include_router(session_notes_router)
     app.include_router(lh_transfer_router)
     app.include_router(code_router)
+    app.include_router(code_demos_router)
     app.include_router(integrations_router)
     app.include_router(code_agent_router)
     app.include_router(external_agents_router)
@@ -994,6 +1032,7 @@ def create_app(
     app.include_router(claude_code_router)
     app.include_router(chatgpt_router)
     app.include_router(codex_router)
+    app.include_router(custom_endpoints_router)
     if settings.desktop and settings.spa_dir is not None:
 
         @app.middleware("http")
