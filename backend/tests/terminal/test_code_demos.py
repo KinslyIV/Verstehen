@@ -1,4 +1,5 @@
 import asyncio
+import base64
 import json
 import logging
 import subprocess
@@ -11,6 +12,7 @@ from typing import Any
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from pydantic import JsonValue
 
 from backend.tests.terminal.test_code_agent_routes import (
     BASE_URL,
@@ -34,7 +36,11 @@ from verstehen.local.lifetime import Activity, ActivityMiddleware
 from verstehen.local.server import check_demos_when_a_window_attaches
 from verstehen.local.window_link import WindowLink, Windows
 from verstehen.logs import HideDemoLinks
-from verstehen.session.code_demos import MAX_DEMO_BYTES, MAX_DEMOS_PER_SESSION
+from verstehen.session.code_demos import (
+    MAX_DEMO_BYTES,
+    MAX_DEMOS_PER_SESSION,
+    MAX_TESTED_DRAFTS,
+)
 from verstehen.session.events import Notification, Notifications, ShownDemo
 from verstehen.store.code_demos import TooManyDemos
 from verstehen.teaching.chat.demo_tool import DemoRefused
@@ -42,6 +48,7 @@ from verstehen.teaching.chat.demo_tool import DemoRefused
 COOKIE = {"Cookie": f"{TOKEN_COOKIE}={DESKTOP_TOKEN}"}
 GOOD = "<!doctype html><title>t</title><p id=out>slope = 2</p>"
 BROKEN = "<!doctype html><p>BROKEN</p>"
+PNG = b"\x89PNG a screenshot"
 
 
 class Window:
@@ -50,14 +57,23 @@ class Window:
     def __init__(self) -> None:
         self.open = True
         self.checked: list[str] = []
+        self.runs: list[tuple[str | None, bool]] = []  # (probe, screenshot)
+        self.probe_value: JsonValue = None
 
-    async def __call__(self, html: str) -> DemoRunResult | None:
+    async def __call__(
+        self, html: str, probe: str | None = None, screenshot: bool = False
+    ) -> DemoRunResult | None:
         if not self.open:
             raise RuntimeError("No Verstehen window is open.")
         self.checked.append(html)
-        if "BROKEN" in html:
-            return DemoRunResult(console_errors=["ReferenceError: boom"])
-        return DemoRunResult()
+        self.runs.append((probe, screenshot))
+        errors = ["ReferenceError: boom"] if "BROKEN" in html else []
+        return DemoRunResult(
+            console_errors=errors,
+            probed=bool(probe),
+            probe_result=self.probe_value,
+            screenshot=base64.b64encode(PNG).decode() if screenshot else None,
+        )
 
 
 @pytest.fixture
@@ -94,6 +110,15 @@ def answer(result: dict[str, Any]) -> str:
 
 def show(client: Backend, **arguments: Any) -> dict[str, Any]:
     return call_tool(client, "show_demo", {"title": "Slope", **arguments})
+
+
+def try_out(client: Backend, **arguments: Any) -> dict[str, Any]:
+    return call_tool(client, "test_demo", {"title": "Slope", **arguments})
+
+
+def code_sessions_of(client: Backend) -> list[dict[str, Any]]:
+    sessions = client.get("/api/sessions", headers=COOKIE).json()["sessions"]
+    return [session for session in sessions if session["kind"] == "code"]
 
 
 def demos_of(client: Backend, session_id: str) -> list[dict[str, Any]]:
@@ -238,12 +263,22 @@ def test_both_code_mcp_endpoints_offer_show_demo_with_its_runtime_contract_and_t
         "after",
         "cwd",
     }
+    assert set(tools["test_demo"]["inputSchema"]["properties"]) == {
+        "title",
+        "html",
+        "before",
+        "after",
+        "probe",
+        "cwd",
+    }
+    assert "test_demo" in description
+    assert "screenshot" in tools["test_demo"]["description"]
 
     async def chat_tool_names() -> set[str]:
         built = await client.app.state.turn_service.build_chat_tools()
         return {tool.name for tool in built}
 
-    assert "show_demo" not in client.run(chat_tool_names)
+    assert not {"show_demo", "test_demo"} & client.run(chat_tool_names)
 
 
 def test_an_embedded_agents_demo_goes_to_its_own_session_and_shows_in_the_tab(
@@ -330,12 +365,12 @@ def test_a_session_deleted_while_its_demo_is_checked_announces_nothing(
     service = client.app.state.code_demo_service
     check = service.check
 
-    async def deleted_meanwhile(html: str):
+    async def deleted_meanwhile(html: str, *run: object):
         async with service.store.database.transaction() as connection:
             await connection.execute(
                 "DELETE FROM code_demos WHERE session_id = ?", (session_id,)
             )
-        return await check(html)
+        return await check(html, *run)
 
     service.check = deleted_meanwhile
     published = []
@@ -553,7 +588,7 @@ def test_a_check_that_arrives_while_one_runs_is_not_lost(
     service = client.app.state.code_demo_service
     started, release = asyncio.Event(), asyncio.Event()
 
-    async def slow(document: str) -> DemoRunResult | None:
+    async def slow(document: str, *run: object) -> DemoRunResult | None:
         started.set()
         await release.wait()
         raise RuntimeError("No Verstehen window is open.")
@@ -570,6 +605,169 @@ def test_a_check_that_arrives_while_one_runs_is_not_lost(
 
     client.run(scenario)
     assert {d["state"] for d in demos_of(client, session_id)} == {"checked"}
+
+
+def test_testing_a_demo_answers_with_the_probe_result_and_a_screenshot_and_saves_nothing(
+    client: Backend, tmp_path: Path, window: Window
+):
+    session_id, _ = open_pane(client, tmp_path)
+    published = []
+    client.app.state.notifications.publish = published.append
+    window.probe_value = {"slope": 2}
+
+    result = try_out(client, html=GOOD, probe="slope()")
+
+    assert not result["isError"]
+    text, image = result["content"]
+    assert "PASSED" in text["text"] and 'Probe result: {"slope": 2}' in text["text"]
+    assert image["type"] == "image" and image["mimeType"] == "image/png"
+    assert base64.b64decode(image["data"]) == PNG
+    assert "structuredContent" not in result
+    assert window.runs == [("slope()", True)]
+    assert window.checked == [demo_frame_document(GOOD)]
+    assert demos_of(client, session_id) == [] and published == []
+
+
+def test_a_failed_test_lists_the_errors_and_a_long_probe_result_is_cut(
+    client: Backend, tmp_path: Path, window: Window
+):
+    open_pane(client, tmp_path)
+    window.probe_value = "x" * 5000
+
+    result = try_out(client, html=BROKEN, probe="everything()")
+
+    text = answer(result)
+    assert not result["isError"]
+    assert "FAILED: 1 console error" in text and "ReferenceError: boom" in text
+    value = text.split("Probe result: ")[1].splitlines()[0]
+    assert value == '"' + "x" * 3999 + "… (cut)"
+
+
+def test_an_external_agents_test_creates_no_code_session(
+    client: Backend, tmp_path: Path, window: Window
+):
+    project = tmp_path / "external"
+    project.mkdir()
+    published = []
+    client.app.state.notifications.publish = published.append
+    place = {"title": "Slope", "cwd": str(project)}
+
+    tested = call_tool(client, "test_demo", {**place, "html": GOOD}, external=True)
+
+    assert not tested["isError"] and "PASSED" in answer(tested)
+    assert tested["content"][1]["type"] == "image"
+    assert code_sessions_of(client) == [] and published == []
+
+    shown = call_tool(client, "show_demo", place, external=True)
+
+    assert "passed its check" in answer(shown)
+    (session,) = code_sessions_of(client)
+    (item,) = demos_of(client, session["id"])
+    assert detail_of(client, session["id"], item["id"])["html"] == GOOD
+    assert window.runs[-1] == (None, False)
+
+
+def test_an_external_show_without_a_tested_draft_creates_no_code_session(
+    client: Backend, tmp_path: Path, window: Window
+):
+    project = tmp_path / "external"
+    project.mkdir()
+    published = []
+    client.app.state.notifications.publish = published.append
+
+    refused = call_tool(
+        client, "show_demo", {"title": "Slope", "cwd": str(project)}, external=True
+    )
+
+    assert refused["isError"] and "Send the complete `html`" in answer(refused)
+    assert code_sessions_of(client) == [] and published == []
+    assert window.checked == []
+
+
+def test_a_tested_draft_is_edited_probed_again_and_shown_by_its_title_alone(
+    client: Backend, tmp_path: Path, window: Window
+):
+    session_id, _ = open_pane(client, tmp_path)
+    try_out(client, html=GOOD)
+    try_out(client, before="slope = 2", after="slope = 3")
+    try_out(client, probe="another()")
+    edited_draft = GOOD.replace("slope = 2", "slope = 3")
+    assert window.checked[-1] == demo_frame_document(edited_draft)
+    assert window.runs[-1] == ("another()", True)
+
+    shown = show(client, before="slope = 3", after="slope = 4")
+
+    assert "passed its check" in answer(shown)
+    (item,) = demos_of(client, session_id)
+    assert detail_of(client, session_id, item["id"])["html"] == edited_draft.replace(
+        "slope = 3", "slope = 4"
+    )
+    assert window.runs[-1] == (None, False)
+    again = show(client)
+    assert again["isError"] and "Send the complete `html`" in answer(again)
+
+
+def test_the_title_alone_shows_the_tested_draft_over_the_saved_demo(
+    client: Backend, tmp_path: Path, window: Window
+):
+    session_id, _ = open_pane(client, tmp_path)
+    show(client, html=GOOD)
+    try_out(client, before="slope = 2", after="slope = 5")
+
+    show(client)
+
+    (item,) = demos_of(client, session_id)
+    assert "slope = 5" in detail_of(client, session_id, item["id"])["html"]
+
+
+def test_without_a_tested_draft_edits_start_from_the_saved_demo_and_a_title_alone_is_refused(
+    client: Backend, tmp_path: Path, window: Window
+):
+    session_id, _ = open_pane(client, tmp_path)
+    show(client, html=GOOD)
+    try_out(client, html=BROKEN)
+    client.app.state.code_demo_service._tested.clear()  # As after a restart.
+
+    refused = show(client)
+
+    assert refused["isError"] and "Send the complete `html`" in answer(refused)
+    try_out(client, before="slope = 2", after="slope = 7")
+    assert window.checked[-1] == demo_frame_document(GOOD.replace("2", "7"))
+    nothing = try_out(client, title="Unknown")
+    assert nothing["isError"] and "Send the complete `html`" in answer(nothing)
+    (item,) = demos_of(client, session_id)
+    assert detail_of(client, session_id, item["id"])["html"] == GOOD
+
+
+def test_without_a_window_a_demo_is_not_reported_as_tested_and_the_draft_is_kept(
+    client: Backend, tmp_path: Path, window: Window
+):
+    session_id, _ = open_pane(client, tmp_path)
+    window.open = False
+
+    result = try_out(client, html=GOOD)
+
+    assert len(result["content"]) == 1
+    text = answer(result)
+    assert "could not be tested: no Verstehen window is open" in text
+    assert "PASSED" not in text
+    assert demos_of(client, session_id) == []
+    window.open = True
+    assert "PASSED" in answer(try_out(client))
+
+
+def test_only_the_newest_tested_drafts_are_kept(
+    client: Backend, tmp_path: Path, window: Window
+):
+    open_pane(client, tmp_path)
+    for number in range(MAX_TESTED_DRAFTS):
+        try_out(client, title=f"Demo {number}", html=GOOD)
+    try_out(client, title="Demo 0")  # Testing again makes it the newest.
+
+    try_out(client, title="One more", html=GOOD)
+
+    assert not try_out(client, title="Demo 0")["isError"]
+    assert try_out(client, title="Demo 1")["isError"]
 
 
 def test_an_external_agent_names_its_project_directory_and_reuses_one_session(
@@ -1021,7 +1219,7 @@ def test_concurrent_calls_cannot_pass_the_session_limit_but_updates_still_work(
     everyone_checking = asyncio.Event()
     release = asyncio.Event()
 
-    async def gated(document: str) -> DemoRunResult | None:
+    async def gated(document: str, *run: object) -> DemoRunResult | None:
         nonlocal started
         started += 1
         if started == 8:
@@ -1102,7 +1300,7 @@ def test_a_window_attaching_before_the_unchecked_save_commits_still_gets_the_dem
     attached = False
 
     async def window_attaching_during_the_check(
-        document: str,
+        document: str, *run: object
     ) -> DemoRunResult | None:
         nonlocal attached
         if not attached:
@@ -1127,7 +1325,7 @@ def test_a_failing_engine_is_tried_once_per_unchecked_save_and_not_in_a_loop(
     calls = 0
     service = client.app.state.code_demo_service
 
-    async def failing(document: str) -> DemoRunResult | None:
+    async def failing(document: str, *run: object) -> DemoRunResult | None:
         nonlocal calls
         calls += 1
         raise RuntimeError("No engine.")

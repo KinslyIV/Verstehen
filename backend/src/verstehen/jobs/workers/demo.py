@@ -1,8 +1,10 @@
+import base64
 from typing import Annotated
 
 from pydantic import Field
-from pydantic_ai import Agent
+from pydantic_ai import Agent, BinaryContent
 from pydantic_ai.exceptions import UsageLimitExceeded
+from pydantic_ai.messages import ToolReturn
 from pydantic_ai.models import Model
 from pydantic_ai.settings import ModelSettings
 from pydantic_ai.usage import UsageLimits
@@ -17,6 +19,7 @@ from verstehen.jobs.workers.common import (
 )
 from verstehen.jobs.workers.headless import (
     NO_BROWSER,
+    SCREENSHOT_MAX_HEIGHT,
     DemoRunner,
     DemoRunResult,
     failure_summary,
@@ -53,8 +56,26 @@ THE HOUSE RULE — never deliver untested:
 
 Never claim success you did not see: a PASSED run_demo is the only definition of done."""
 
+LOOK_INSTRUCTIONS = """run_demo also shows you a screenshot of the demo. Look at it before you finish: if something is
+cut off, overlapping, unreadable or blank, fix it and run_demo again."""
+
 WRITE_DESCRIPTION = "Write the complete self-contained HTML document for the demo (overwrites any previous version). Always follow with run_demo to test it headlessly."
 RUN_DESCRIPTION = "Headlessly execute the current demo in a browser and report console errors, uncaught errors, and failed requests. Optionally pass a probe expression to assert on page state."
+
+
+def shown(result: DemoRunResult) -> list[str | BinaryContent]:
+    """The screenshot as the builder sees it, after the run's text."""
+    assert result.screenshot
+    cut = (
+        f", cut at {SCREENSHOT_MAX_HEIGHT} px (it is taller)"
+        if result.screenshot_cut
+        else ""
+    )
+    png = base64.b64decode(result.screenshot)
+    return [
+        f"The demo as it looks now{cut}:",
+        BinaryContent(data=png, media_type="image/png"),
+    ]
 
 
 async def run_demo_builder(
@@ -84,6 +105,7 @@ async def run_demo_builder(
         ]
     )
     note = on_activity or ignore_activity
+    looks = model.profile.get("supports_image_input", True)
     current = tested = ""
     last_result: DemoRunResult | None = None
 
@@ -110,27 +132,32 @@ async def run_demo_builder(
                 description="Optional JS expression evaluated in the page after settling, e.g. \"document.querySelectorAll('input').length\"."
             ),
         ] = "",
-    ) -> str:
+    ) -> ToolReturn[str] | str:
         nonlocal tested, last_result
         await note("run_demo")
         if not current:
             return "ERROR: nothing to run — call write_demo first."
         try:
-            last_result = await runner(current, probe)
+            last_result = await runner(current, probe, screenshot=looks)
             tested = current
             await note(
                 "run_demo: clean"
                 if last_result.ok
                 else f"run_demo: {summarize_counts(last_result)}"
             )
-            return format_run_result(last_result)
+            text = format_run_result(last_result)
+            if last_result.screenshot is None:
+                return text
+            return ToolReturn(return_value=text, content=shown(last_result))
         except Exception as error:
             await note("run_demo: browser error")
             return f"HEADLESS ERROR (retrying may help): {error}"
 
     agent = Agent(
         WorkerModel(model, "demoBuilder", on_usage),
-        system_prompt=INSTRUCTIONS,
+        system_prompt=(
+            f"{INSTRUCTIONS}\n\n{LOOK_INSTRUCTIONS}" if looks else INSTRUCTIONS
+        ),
         deps_type=type(None),
         output_type=str | None,
         tools=[

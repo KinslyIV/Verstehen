@@ -9,6 +9,7 @@ import pytest
 
 from verstehen import agent_client
 from verstehen.arguments import parse_arguments
+from verstehen.terminal.agents import TOOL_CALL_SECONDS
 
 
 def test_native_mcp_keeps_generic_import_out_of_automatic_capture(
@@ -69,6 +70,7 @@ def test_integration_commands_are_local_only(monkeypatch: pytest.MonkeyPatch):
 
 
 NATIVE_TOOLS = {
+    "test_demo",
     "show_demo",
     "list_sessions_and_folders",
     "list_graph_nodes",
@@ -160,9 +162,11 @@ def test_only_mcp_requests_tell_the_backend_the_working_folder(
     connection = client.BackendConnection("http://127.0.0.1:8001", "token", 1)
     monkeypatch.setattr(client, "connect_backend", lambda: connection)
     sent: dict[str, bytes | None] = {}
+    waits: dict[str, float] = {}
 
     def post(url: str, **kwargs):
         sent[url.rsplit("/", 1)[1]] = kwargs["headers"].get(b"X-Verstehen-Cwd")
+        waits[url.rsplit("/", 1)[1]] = kwargs["timeout"]
         return agent_client.httpx2.Response(200, json={})
 
     monkeypatch.setattr(agent_client.httpx2, "post", post)
@@ -172,6 +176,7 @@ def test_only_mcp_requests_tell_the_backend_the_working_folder(
     agent_client.post_local("mcp", {})
     agent_client.post_local("hook", {})
     assert sent == {"mcp": os.fsencode(os.getcwd()), "hook": None}
+    assert waits == {"mcp": TOOL_CALL_SECONDS, "hook": 60}
 
 
 @pytest.mark.parametrize("status", [401, 403])

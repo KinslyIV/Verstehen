@@ -23,6 +23,9 @@ to it later by Verstehen.
 `show_demo` puts an interactive HTML demo in the learner's Demos tab, beside this terminal. Use it
 when a slider, a plot or a small simulation teaches an idea better than words, never as decoration.
 The tool's description holds the rules the document must follow. Give it a short `title`; the same
-title updates that demo. To fix a rejected or wrong demo, send one exact `before` and `after` edit
-instead of the whole document. When it says the demo was saved without a check, tell the learner it
-has not been run.
+title updates that demo.
+
+Test before you show. Call `test_demo` with the document, look at its screenshot, and use a `probe`
+to work the controls and read what they change. To fix a fault, send one exact `before` and `after`
+edit instead of the whole document. When it is right, call `show_demo` with the title alone. When
+either tool says the demo was not run, tell the learner it has not been run.

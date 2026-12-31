@@ -47,6 +47,7 @@ RESERVED_TOOL_NAMES = frozenset(
 CODE_TOOL_NAMES = frozenset(
     {
         "show_demo",
+        "test_demo",
         "list_sessions_and_folders",
         "list_graph_nodes",
         "read_graph_node",

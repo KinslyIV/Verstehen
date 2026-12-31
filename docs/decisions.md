@@ -14,6 +14,18 @@ constraint. A new decision replaces the one it contradicts. History lives in git
 Orchestrator decisions made during implementation wait here, each with what was decided, the
 alternative, and the consequence, until the user reviews them at the end of the milestone.
 
+**Demo testing ([plan](plans/demo-testing.md)).** Choices made where the plan was silent:
+
+- After a restart, `test_demo` with no document, or with `before` and `after`, starts from the saved
+  demo's newest copy, which may be older than the lost draft. Only `show_demo` with the title alone is
+  refused. Alternative: refuse `test_demo` too; as it is, an agent may test an older copy than it thinks.
+- A sandboxed probe gets 30 s in Playwright too (it had no limit); lesson probes keep none there.
+- A sandboxed probe is wrapped as one expression after dropping trailing semicolons, so several
+  statements are a syntax error in both Qt and Playwright.
+- The demo's height is measured once, at 1280x720, and the screenshot is taken 0.5 s after resizing.
+  A layout sized in `vh` is photographed at the new height.
+- The builder's final verification asks for no screenshot: its model never sees that run.
+
 **Demos tab in lessons ([plan](plans/code-demos.md#demos-tab-in-lessons-as-built)).** Approved difference
 from LearnHarness (it has no side panel tab for demos; the cards stay as in LearnHarness). Implementer's
 choices, waiting for review:
@@ -1059,6 +1071,8 @@ stale grade.
   return `DemoRunResult` through one `DemoRunner` protocol, and the desktop has no Playwright,
   Chromium lookup or download, or Demo browser setting. LH tests demos in a separate headless
   browser (`headless.ts`) for everyone.
+- **The demo builder sees a screenshot** from `run_demo` when its model accepts images, and is told
+  to look at it before finishing. LH's worker gets text only.
 - **The no-browser demo failure text** points to Settings → Tools instead of Chrome and
   `CHROME_PATH`. A wrong configured browser path falls back to PATH, then the downloaded browser.
 - **Web pages are read with a Python parser** plus LH's Jina fallback, and PDF text comes from
@@ -1209,8 +1223,9 @@ stale grade.
   shared with external native integrations, end-of-turn hooks that retain prose locally in
   `code_agent_messages`, resumed conversations; [terminal](architecture/terminal.md)).
 - **Demos from Code agents ([plan](plans/code-demos.md)):** Verstehen-only. Code agents show HTML
-  demos with `show_demo` in a **Demos** tab. They stay on the device and are never synced, extracted
-  or put in transcripts ([terminal](architecture/terminal.md#demos-from-code-agents)).
+  demos with `show_demo` in a **Demos** tab, after testing them with `test_demo`. They stay on the
+  device and are never synced, extracted or put in transcripts
+  ([terminal](architecture/terminal.md#demos-from-code-agents)).
 - **Code extraction has no mastery levels:** only ideas explained to or by the learner, with the
   Code extractor prompt; Code is treated like Teaching in the
   graph, and the Code session row syncs as a stub (id, title, kind) while everything else stays on

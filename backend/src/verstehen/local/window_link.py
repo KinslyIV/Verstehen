@@ -130,10 +130,16 @@ class Windows:
         return await link.call(call)
 
     async def demo_runner(
-        self, html: str, probe: str | None = None, sandboxed: bool = False
+        self,
+        html: str,
+        probe: str | None = None,
+        sandboxed: bool = False,
+        screenshot: bool = False,
     ) -> DemoRunResult:
         """Run the demo in a window; if that window closes meanwhile, run it again in another one."""
-        call = DemoRun(html=html, probe=probe, sandboxed=sandboxed)
+        call = DemoRun(
+            html=html, probe=probe, sandboxed=sandboxed, screenshot=screenshot
+        )
         while True:
             try:
                 return DemoRunResult.model_validate(await self.call(call))

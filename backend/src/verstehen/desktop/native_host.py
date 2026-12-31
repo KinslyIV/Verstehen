@@ -72,7 +72,9 @@ class NativeHost:
     async def _run(self, call: Call) -> object:
         match call:
             case DemoRun():
-                return await self._demo_runner(call.html, call.probe, call.sandboxed)
+                return await self._demo_runner(
+                    call.html, call.probe, call.sandboxed, call.screenshot
+                )
             case PickFolder():
                 return await self._folder_picker()
             case PickFiles():

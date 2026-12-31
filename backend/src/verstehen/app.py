@@ -172,7 +172,7 @@ from verstehen.teaching.chat import (
     ChatSearchKeysStatus,
     chat_tools,
 )
-from verstehen.teaching.chat.demo_tool import demo_tool
+from verstehen.teaching.chat.demo_tool import demo_tools
 from verstehen.teaching.chat.knowledge_tools import (
     current_mcp_context,
     knowledge_mcp_server,
@@ -824,10 +824,14 @@ def create_app(
             settled_watcher = asyncio.create_task(watch_settled_turns())
             shutdown.push_async_callback(cancel_task, settled_watcher)
 
-            async def check_demo(document: str) -> DemoRunResult | None:
+            async def check_demo(
+                document: str, probe: str | None = None, screenshot: bool = False
+            ) -> DemoRunResult | None:
                 settings_now = await settings_store.read()
                 runner = job_runner.demo_runner_provider(settings_now.demo_browser)
-                return None if runner is None else await runner(document, None, True)
+                if runner is None:
+                    return None
+                return await runner(document, probe, True, screenshot)
 
             state.code_demo_service = code_demo_service = CodeDemoService(
                 CodeDemosStore(database),
@@ -835,6 +839,7 @@ def create_app(
                 check_demo,
                 lambda: terminal_service.api_url,
                 code_calls,
+                external_conversations.find_project,
             )
             shutdown.push_async_callback(code_demo_service.close)
             code_demo_service.start_pending_checks()
@@ -854,7 +859,9 @@ def create_app(
                 list_syllabus_folder_ids=syllabi_store.list_folder_ids,
                 read_code_messages=read_code_messages,
                 session_search=session_search,
-                code_tools=(demo_tool(code_demo_service.show_for_agent),),
+                code_tools=demo_tools(
+                    code_demo_service.show_for_agent, code_demo_service.test_for_agent
+                ),
                 offer_tools=plugin_service.code_tools,
             )
             state.code_mcp = code_mcp = LazyMcpApp(
