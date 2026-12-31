@@ -588,7 +588,7 @@
 			id={controller.id}
 			title={controller.record?.title ?? ''}
 			onrenamed={renameHandler(controller)}
-			beside
+			floatError
 		/>
 	{/key}
 {/snippet}

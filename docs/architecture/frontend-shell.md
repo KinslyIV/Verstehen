@@ -379,7 +379,8 @@ hides when the main bar is under 24 rem wide, and pressing it from the keyboard 
 until focus leaves. The text-selection toolbar renders through a `Portal` under `document.body`,
 above the bar, and hides (a `MutationObserver` while it shows) when its selection's pane turns
 hidden or inert. Everything in a bar fits its 36 px, focus rings included: bar buttons are
-`size-7`, and the session title shows a rename failure beside the field (`beside`).
+`size-7`, and the session title floats a rename failure under the field
+(`floatError`).
 
 ## PDF area selection
 

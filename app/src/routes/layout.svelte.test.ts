@@ -1,7 +1,7 @@
 import { mount, tick, unmount } from 'svelte';
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
-import { cdp, page, userEvent, server } from 'vitest/browser';
+import { cdp, page, userEvent, server, type Locator } from 'vitest/browser';
 import Root from './(lesson)/+page.svelte';
 import PluginActions from '#lib/plugins/plugin-actions.svelte';
 import Lesson from './lesson-test-harness.svelte';
@@ -1054,34 +1054,70 @@ test('the_selection_toolbar_goes_when_a_tool_moves_into_the_main_pane', async ()
 	window.getSelection()!.removeAllRanges();
 });
 
-test('a_failed_rename_shows_its_reason_inside_the_bar_while_auto_hide_is_on', async () => {
+async function failRename(header: Locator) {
 	renameRequests.mockRejectedValueOnce(new Error('That title is already taken.'));
+	pointerAt(1);
+	await expect.element(header).not.toHaveAttribute('data-hidden');
+	await header.getByRole('button', { name: 'Algebra', exact: true }).click();
+	await header.getByRole('textbox').fill('Calculus');
+	await userEvent.keyboard('{Enter}');
+	await expect.element(page.getByRole('alert')).toHaveTextContent('That title is already taken.');
+}
+
+test('a_failed_rename_shows_its_whole_reason_under_even_a_very_narrow_bar', async () => {
+	await render(Lesson, { sessionId: 'one' });
+	topBar.set(true);
+	await tick();
+	const header = page.getByTestId('top-bar').first();
+	(header.element() as HTMLElement).style.width = '180px';
+	const before = contentArea().getBoundingClientRect().toJSON();
+	await failRename(header);
+
+	const input = header.getByRole('textbox').element();
+	const alert = page.getByRole('alert').element();
+	const box = alert.getBoundingClientRect();
+	expect(box.top).toBeGreaterThanOrEqual(input.getBoundingClientRect().bottom);
+	expect(box.width).toBeGreaterThan(100);
+	expect(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2)).toBe(alert);
+	expect(contentArea().getBoundingClientRect().toJSON()).toEqual(before);
+	expect(document.activeElement).not.toBe(alert);
+
+	// The open field holds the bar until the title is fixed.
+	await userEvent.hover(document.body);
+	await new Promise((resolve) => setTimeout(resolve, 600));
+	await expect.element(header).not.toHaveAttribute('data-hidden');
+});
+
+test.each([
+	['a saved title', 'Calculus II'],
+	['the unchanged title', 'Algebra'],
+	['an empty title', '']
+])('a_failed_rename_ended_by_%s_clears_its_reason_and_lets_the_bar_hide', async (_, title) => {
 	await render(Lesson, { sessionId: 'one' });
 	topBar.set(true);
 	const header = page.getByTestId('top-bar').first();
-	pointerAt(1);
-	await expect.element(header).not.toHaveAttribute('data-hidden');
-	const before = contentArea().getBoundingClientRect().toJSON();
-	await header.getByRole('button', { name: 'Algebra', exact: true }).click();
-	const input = header.getByRole('textbox');
-	await input.fill('Calculus');
+	await failRename(header);
+	await header.getByRole('textbox').fill(title);
 	await userEvent.keyboard('{Enter}');
-	const alert = header.getByRole('alert');
-	await expect.element(alert).toHaveTextContent('That title is already taken.');
+	await expect.element(header.getByRole('textbox')).not.toBeInTheDocument();
+	await expect.element(page.getByRole('alert')).not.toBeInTheDocument();
+	await userEvent.hover(document.body);
+	await expect.element(header).toHaveAttribute('data-hidden');
+});
 
-	const bar = header.element().getBoundingClientRect();
-	for (const shown of [alert.element(), input.element()]) {
-		const box = shown.getBoundingClientRect();
-		expect(box.top).toBeGreaterThanOrEqual(bar.top);
-		expect(box.bottom).toBeLessThanOrEqual(bar.bottom);
-	}
-	expect(alert.element().scrollHeight).toBeLessThanOrEqual(alert.element().clientHeight);
-	expect(contentArea().getBoundingClientRect().toJSON()).toEqual(before);
-
-	// The alert holds the bar open until the title is fixed.
-	pointerAt(600);
-	await new Promise((resolve) => setTimeout(resolve, 600));
-	await expect.element(header).not.toHaveAttribute('data-hidden');
+test('turning_auto_hide_off_stops_measuring_the_hovered_frame', async () => {
+	topBar.set(true);
+	await render(Lesson, { page: TopBarScrolledFramePage });
+	const frame = page.getByTestId('frame');
+	await userEvent.hover(frame);
+	const measured = vi.spyOn(frame.element(), 'getBoundingClientRect');
+	document.dispatchEvent(new Event('scroll'));
+	expect(measured).toHaveBeenCalled();
+	topBar.set(false);
+	await tick();
+	measured.mockClear();
+	document.dispatchEvent(new Event('scroll'));
+	expect(measured).not.toHaveBeenCalled();
 });
 
 test.each(['one', 'code-local'])(

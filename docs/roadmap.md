@@ -181,6 +181,14 @@ merges.
   the top-bar branch at load 4 to 6 showed no difference: `settings` 21.5 and 16.4 s on `dev`
   against 16.6 and 16.2 s, `shell-layout` 12.3 and 12.8 s against 12.7 and 13.2 s. So the load is
   the likely cause. `graph-canvas` was not compared.
+- **Pixal slows down when hot (2026-12-30).** After hours of test runs by several agents the CPU
+  reached 95 °C and the kernel throttled it (`x86_pkg_temp`, `intel_powerclamp`). In one full run,
+  `test_ask_creates_one_thread_per_segment_and_followup_joins_it` passed its 3 s wait (normally
+  0.05 s; no failure in 95 repeats, some under disk load, so the heat is likely but not proven), and
+  `chat-settings-proposal` gave **Apply** 5 s while it starts an MCP server and tests it, which took
+  6 to 8 s hot. That flow now waits for the answer, and is two tests, because one took 29 to 33 s
+  of its 30 s even at 77 °C. Check the temperature before reading a timeout
+  as a bug.
 - **Flaky pinned-session test (2026-12-30).**
   `pinning_keeps_the_original_row_and_allows_renaming_from_the_shortcut` ran out of time once in an
   `AREA=shell` run on Pixal at load 5.4 (16 s, then the **Rename** click got 137 ms). It passed

@@ -112,7 +112,7 @@ test('top-bar', async ({ page, request, setOffline, appendEntries, dataDirectory
 	await expect(notice).toHaveCount(0, { timeout: 30_000 });
 	expect(await box(content(page))).toEqual(before);
 
-	// A rename the server refuses shows its reason inside the 36 px bar, which stays open.
+	// A rename the server refuses shows its reason under the field, and the bar stays open.
 	await page.route(`**/api/sessions/${lesson}`, (route) =>
 		route.request().method() === 'PATCH'
 			? route.fulfill({ status: 409, json: { error: 'That title is already taken.' } })
@@ -123,14 +123,10 @@ test('top-bar', async ({ page, request, setOffline, appendEntries, dataDirectory
 	await header.getByRole('button', { name: 'Derivatives', exact: true }).click();
 	await header.getByRole('textbox', { name: 'Session title' }).fill('Integrals');
 	await page.keyboard.press('Enter');
-	const failure = header.getByRole('alert');
+	const failure = page.getByRole('alert');
 	await expect(failure).toContainText('already taken');
-	const barBox = await box(header);
-	for (const part of [failure, header.getByRole('textbox', { name: 'Session title' })]) {
-		const partBox = await box(part);
-		expect(partBox.y).toBeGreaterThanOrEqual(barBox.y);
-		expect(partBox.y + partBox.height).toBeLessThanOrEqual(barBox.y + barBox.height);
-	}
+	const field = await box(header.getByRole('textbox', { name: 'Session title' }));
+	expect((await box(failure)).y).toBeGreaterThanOrEqual(field.y + field.height);
 	await page.mouse.move(800, 500);
 	await page.waitForTimeout(600);
 	await expect(hiddenBars(page)).toHaveCount(0);

@@ -44,9 +44,9 @@ alternative, and the consequence, until the user reviews them at the end of the 
 - The text-selection toolbar hides when its selection's pane becomes hidden or inert (Side chat
   taking a phone screen with Ctrl+J, a tool moved into the main pane), and a selection made in
   such a pane offers nothing.
-- A failed session rename shows its reason beside the field in the bar (two lines at most, full
-  text in the tooltip), because a line under the field would be cut off by the 36 px clip box; the
-  sidebar still shows it under the field. Escape clears it. Bar buttons are 28 px (`size-7`, plugin
+- A failed session rename in the bar floats its reason under the field in a portaled popover, so
+  neither the 36 px clip box nor a narrow bar can cut it off; the sidebar still shows it inline.
+  Ending the edit clears it. Bar buttons are 28 px (`size-7`, plugin
   actions and the session tools too) so their 3 px focus rings fit the 36 px bar.
 - Keyboard focus holds the bar open only for focus a keyboard or a text field gave; the focus a
   mouse click leaves on a button does not. An open menu, a field being edited and an alert in the

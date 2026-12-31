@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { Snippet } from 'svelte';
+	import { untrack, type Snippet } from 'svelte';
 	import { Pin, PinOff } from '@lucide/svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { EDGE_PX, topBar } from '#lib/layout/top-bar.svelte.js';
@@ -21,6 +21,9 @@
 	const overFrameStrip = {};
 
 	$effect(() => (bar ? topBar.attach(bar) : undefined));
+	$effect(() => {
+		if (!topBar.hides) untrack(forgetFrame);
+	});
 	$effect(() => () => {
 		sizes.disconnect();
 		[atEdge, overBar, overFrameStrip].forEach((key) => topBar.pointerOver(key, false));
