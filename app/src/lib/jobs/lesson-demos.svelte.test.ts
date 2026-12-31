@@ -6,7 +6,10 @@ import { sidePanelNotices } from '#lib/layout/side-panel-notices.svelte.js';
 import { LessonDemos, lessonDemosOf } from './lesson-demos.svelte.js';
 import LessonDemosPanel from './lesson-demos-panel.svelte';
 
+const created: LessonDemos[] = [];
+
 afterEach(() => {
+	for (const demos of created.splice(0)) demos.dispose();
 	sidePanelNotices.forget('lesson');
 	vi.restoreAllMocks();
 });
@@ -201,6 +204,8 @@ test('the_tab_dot_never_reaches_the_sidebar_row_but_other_dots_do', () => {
 
 function panel(props: Partial<Parameters<typeof render<typeof LessonDemosPanel>>[1]> = {}) {
 	const demos = new LessonDemos('lesson', () => [demo('d1', 'Pendulum'), demo('d2', 'Orbit')]);
+	demos.setView(true, true);
+	created.push(demos);
 	return {
 		demos,
 		props: {
@@ -241,22 +246,25 @@ test('the_chooser_lists_the_demos_newest_first_and_picks_one', async () => {
 	expect(choices.map((choice) => choice.textContent?.trim())).toEqual(['Orbit', 'Pendulum']);
 	(choices[1] as HTMLElement).click();
 	await expect.element(screen.getByTestId('demo-chooser')).toHaveTextContent('Pendulum');
-	expect(demos.selected?.id).toBe('d1');
+	expect(demos.tabItem?.id).toBe('d1');
 });
 
 function chooserItems(): Element[] {
 	return [...document.querySelectorAll('[data-testid="demo-choice"]')];
 }
 
-test('the_frame_exists_only_while_the_tab_is_in_front', async () => {
-	const { props } = panel();
+test('the_frame_sits_in_the_tab_only_while_it_is_in_front_and_then_waits_off_screen', async () => {
+	const { props, demos } = panel();
 	const screen = await render(LessonDemosPanel, { ...props, active: false });
 	await expect.element(screen.getByTestId('demo-chooser')).toBeVisible();
-	await expect.element(screen.getByTestId('demo-iframe')).not.toBeInTheDocument();
+	expect(demos.frames.running).toEqual([]);
 	await screen.rerender({ ...props, active: true });
 	await expect.element(screen.getByTestId('demo-iframe')).toBeInTheDocument();
+	const frame = demos.frames.frameOf('d2')!;
+	expect(screen.getByTestId('lesson-demo-area').element().contains(frame)).toBe(true);
 	await screen.rerender({ ...props, active: false });
-	await expect.element(screen.getByTestId('demo-iframe')).not.toBeInTheDocument();
+	await expect.poll(() => screen.getByTestId('lesson-demo-area').element().contains(frame)).toBe(false);
+	expect(demos.frames.frameOf('d2')).toBe(frame);
 });
 
 test('the_invert_switch_reports_the_choice_and_inverts_the_frame', async () => {

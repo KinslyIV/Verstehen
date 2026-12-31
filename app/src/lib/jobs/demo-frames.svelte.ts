@@ -29,6 +29,8 @@ interface Live {
 	frame: HTMLIFrameElement;
 	html: string;
 	place: DemoPlace | null;
+	/** Counts the parkings, so the latest parked demo is the one that stays. */
+	parkedAt: number;
 	onescape?: () => void;
 	timer?: ReturnType<typeof setTimeout>;
 }
@@ -59,6 +61,7 @@ export class DemoFrames {
 	private readonly live = new Map<string, Live>();
 	private lot: HTMLElement | undefined;
 	private listening = false;
+	private parkings = 0;
 
 	/** `wanted` says where the demo belongs now, or null once it is gone from the lesson. */
 	constructor(private readonly wanted: (id: string) => DemoPlace | null) {}
@@ -163,7 +166,7 @@ export class DemoFrames {
 		frame.setAttribute('sandbox', 'allow-scripts');
 		frame.setAttribute('data-testid', 'demo-iframe');
 		frame.srcdoc = demoSrcDoc(spec.html);
-		const live: Live = { frame, html: spec.html, place: null };
+		const live: Live = { frame, html: spec.html, place: null, parkedAt: 0 };
 		this.live.set(id, live);
 		this.state(id).error = null;
 		if (!this.listening) window.addEventListener('message', this.receive);
@@ -187,18 +190,18 @@ export class DemoFrames {
 			live.frame.style.height = `${height}px`;
 		}
 		live.place = null;
+		live.parkedAt = ++this.parkings;
 		live.onescape = undefined;
 		clearTimeout(live.timer);
 		live.timer = setTimeout(() => this.destroy(id), want === 'panel' ? HIDDEN_PARK_MS : 0);
-		if (want === 'panel') setTimeout(() => this.keepOnlyNewestHidden(id), 0);
+		if (want === 'panel') setTimeout(() => this.keepOnlyNewestHidden(), 0);
 	}
 
 	/** Hidden demos keep using the processor, so only the latest one waits. */
-	private keepOnlyNewestHidden(newest: string): void {
-		for (const [id, live] of [...this.live]) {
-			if (id !== newest && live.place === null && live.frame.parentElement === this.lot)
-				this.destroy(id);
-		}
+	private keepOnlyNewestHidden(): void {
+		const waiting = [...this.live].filter(([, live]) => live.frame.parentElement === this.lot);
+		const newest = Math.max(...waiting.map(([, live]) => live.parkedAt));
+		for (const [id, live] of waiting) if (live.parkedAt !== newest) this.destroy(id);
 	}
 
 	private ensureLot(): HTMLElement {
