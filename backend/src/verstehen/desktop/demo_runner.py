@@ -48,6 +48,7 @@ from verstehen.jobs.workers.headless import (
     VIEWPORT_HEIGHT,
     VIEWPORT_WIDTH,
     DemoRunResult,
+    probe_as_json,
     sandboxed_host_page,
     sandboxed_probe,
     scheme_allowed,
@@ -121,10 +122,7 @@ REPORT_FAILED_RESOURCES = f"""
 
 RUN_PROBE = """
 window.__verstehenProbe = undefined;
-Promise.resolve().then(() => {probed}).then(async (probed) => {{
-  const value = await (typeof probed === 'function' ? probed() : probed);
-  return JSON.stringify(value, (key, item) => typeof item === 'bigint' ? Number(item) : item) ?? null;
-}}).then(
+{answer}.then(
   (value) => {{ window.__verstehenProbe = {{ value }}; }},
   (error) => {{ window.__verstehenProbe = {{ error: String(error) }}; }}
 );
@@ -321,11 +319,11 @@ class DemoCheck(QObject):
         self._timeout.start(LOAD_TIMEOUT_SECONDS * 1000)
         if not self._sandboxed:
             probed = f"(0, eval)({json.dumps(self._probe)})"
-            self.page.runJavaScript(RUN_PROBE.format(probed=probed))
+            self.page.runJavaScript(RUN_PROBE.format(answer=probe_as_json(probed)))
             self._poll_probe()
             return
         # The frame refuses eval, so the probe is part of the script, which fails unseen if unparsable.
-        script = RUN_PROBE.format(probed=sandboxed_probe(self._probe))
+        script = RUN_PROBE.format(answer=probe_as_json(sandboxed_probe(self._probe)))
         self.page.runJavaScript(
             CHECK_SYNTAX.format(script=json.dumps(script)),
             lambda error: self._probe_parsed(script, error),

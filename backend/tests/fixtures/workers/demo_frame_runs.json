@@ -146,6 +146,20 @@
     ]
   },
   {
+    "name": "a probe returning an object that contains itself",
+    "html": "<p>x</p>",
+    "probe": "() => { const node = {}; node.parent = node; return node }",
+    "screenshot": {
+      "height": 720,
+      "cut": false
+    },
+    "ok": false,
+    "needles": [
+      "probe failed:",
+      "circular structure"
+    ]
+  },
+  {
     "name": "a tall demo",
     "html": "<body style=\"margin:0;background:#fff\"><div style=\"height:1000px\"></div><div style=\"height:100px;background:rgb(0,0,255)\"></div>",
     "screenshot": {

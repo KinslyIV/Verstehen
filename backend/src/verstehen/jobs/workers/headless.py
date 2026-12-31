@@ -72,6 +72,14 @@ def sandboxed_probe(probe: str) -> str:
     return f"(\n{expression}\n)"
 
 
+def probe_as_json(probed: str) -> str:
+    """JavaScript promising the value of the expression `probed`, called if it is a function, as JSON."""
+    return f"""Promise.resolve().then(() => {probed}).then(async (probed) => {{
+  const value = await (typeof probed === 'function' ? probed() : probed);
+  return JSON.stringify(value, (key, item) => typeof item === 'bigint' ? Number(item) : item) ?? null;
+}})"""
+
+
 class DemoRunResult(BaseModel):
     console_errors: list[str] = Field(default_factory=list)
     page_errors: list[str] = Field(default_factory=list)
@@ -193,7 +201,8 @@ async def probe_page(
         if sandboxed:
             async with asyncio.timeout(LOAD_TIMEOUT_SECONDS):
                 frame = page.main_frame.child_frames[0]
-                result.probe_result = await frame.evaluate(sandboxed_probe(probe))
+                value = await frame.evaluate(probe_as_json(sandboxed_probe(probe)))
+                result.probe_result = None if value is None else json.loads(value)
         else:
             result.probe_result = await page.evaluate(probe)
     except TimeoutError:
