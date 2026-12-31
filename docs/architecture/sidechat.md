@@ -106,14 +106,15 @@ reach the teacher once on the next eligible turn. Voice never submits a card or 
   the feed (`pendingShare`) and goes with the first ask; later changes use
   `PATCH …/side-chats/{thread}`, and follow-up asks never change it. The saved-evidence tools also
   leave out threads that are off.
-- **Budget for delivery** (the context limit minus the 16,384-token reserve, or the compaction
-  limit when the limit is unknown). Three outcomes: at turn start, ordinary input proceeds without
+- **Budget for delivery** uses the model's context limit minus a reserve of up to 16,384 tokens,
+  capped at half the context. If the context is unknown, it uses the compaction setting.
+  At turn start, ordinary input proceeds without
   the markers; a wake is refused with 400; during a model-request hook the running turn fails with
   LH's "New side-chat exchanges exceed…" error. `side_context_fits` receives the current
   `ModelIdentity`, so same-model signed ChatGPT thinking also gets the saved output-token floor
   used by compaction.
-- **The helper's own size check** is separate and runs only when the model's context limit is
-  known.
+- **The helper's own size check** runs only when the model's context limit is known and uses
+  the same reserve as delivery.
 
 - **Rewind.** Reverting a side question deletes it and what follows in that thread only, and discards
   a running answer. The question replaces the thread's unsent draft, which the confirmation names.

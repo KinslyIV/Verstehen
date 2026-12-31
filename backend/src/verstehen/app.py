@@ -32,6 +32,7 @@ from verstehen.api.code import router as code_router
 from verstehen.api.code_agent import router as code_agent_router
 from verstehen.api.code_demos import router as code_demos_router
 from verstehen.api.codex import router as codex_router
+from verstehen.api.custom_endpoints import router as custom_endpoints_router
 from verstehen.api.demo_browser import router as demo_browser_router
 from verstehen.api.external_agents import ExternalAgents
 from verstehen.api.external_agents import router as external_agents_router
@@ -99,6 +100,7 @@ from verstehen.providers.claude_code.adapter import ClaudeCodeAccountAdapter
 from verstehen.providers.codex.adapter import CodexAccountAdapter
 from verstehen.providers.codex.sign_in import CodexSignInService
 from verstehen.providers.credentials import CredentialsStore
+from verstehen.providers.custom.adapter import CustomEndpointAdapter
 from verstehen.providers.fake import FakeAccountAdapter
 from verstehen.providers.policy import ProviderPolicy
 from verstehen.providers.resolve import ResolverService
@@ -311,6 +313,11 @@ def create_app(
                 settings.codex_command,
                 on_invalidated=catalog_store.forget,
             )
+            custom_adapter = CustomEndpointAdapter(
+                credentials_store, on_invalidated=catalog_store.forget
+            )
+            state.custom_adapter = custom_adapter
+            custom_adapters = [] if settings.server else [custom_adapter]
             state.live_call_lock = asyncio.Lock()
             state.codex_sign_in_service = codex_sign_in_service = CodexSignInService(
                 codex_adapter
@@ -320,6 +327,7 @@ def create_app(
                     FakeAccountAdapter(settings.fake_model_script),
                     *([antigravity_adapter] if settings.agy_command else []),
                     *([codex_adapter] if settings.codex_command else []),
+                    *custom_adapters,
                 ]
                 if settings.fake_model_script
                 else [
@@ -327,6 +335,7 @@ def create_app(
                     claude_code_adapter,
                     antigravity_adapter,
                     codex_adapter,
+                    *custom_adapters,
                 ]
             )
             accounts_service = AccountsService(adapters)
@@ -745,6 +754,7 @@ def create_app(
             state.server_proxy = server_proxy
             state.server_install_service = server_install_service
             state.server_oauth_service = server_oauth_service
+            shutdown.push_async_callback(custom_adapter.close)
             shutdown.push_async_callback(chatgpt_adapter.close)
             shutdown.push_async_callback(chatgpt_sign_in_service.close)
             shutdown.push_async_callback(codex_adapter.close)
@@ -1022,6 +1032,7 @@ def create_app(
     app.include_router(claude_code_router)
     app.include_router(chatgpt_router)
     app.include_router(codex_router)
+    app.include_router(custom_endpoints_router)
     if settings.desktop and settings.spa_dir is not None:
 
         @app.middleware("http")

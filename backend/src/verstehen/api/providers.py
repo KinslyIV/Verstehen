@@ -73,9 +73,16 @@ async def write_settings(
 
 
 @router.get("/api/models", response_model=ModelCatalog)
-async def get_models(provider_service: ProviderServiceDependency) -> ModelCatalog:
+async def get_models(
+    request: Request, provider_service: ProviderServiceDependency
+) -> ModelCatalog:
     """The saved catalog: no account is contacted."""
-    return await provider_service.catalog()
+    catalog = await provider_service.catalog()
+    if request.app.state.settings.server:
+        catalog.accounts = [
+            entry for entry in catalog.accounts if entry.account.kind != "custom"
+        ]
+    return catalog
 
 
 @router.post("/api/models/refresh", status_code=204)

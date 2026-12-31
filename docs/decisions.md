@@ -14,6 +14,32 @@ constraint. A new decision replaces the one it contradicts. History lives in git
 Orchestrator decisions made during implementation wait here, each with what was decided, the
 alternative, and the consequence, until the user reviews them at the end of the milestone.
 
+**Custom endpoints ([plan](plans/custom-endpoints.md)).**
+
+- **The edit form can remove a saved key at the same address.** Alternative: require
+  removing and re-adding the account to go keyless. Consequence: switching to keyless
+  keeps existing picks and corrections if discovery or its typed-ID fallback succeeds.
+- **Model ordering ignores advertised image support.** Alternative: order reported image
+  support first, as LearnHarness does. Consequence: every model uses the same ordering
+  and remains selectable for Vision.
+- **Custom Chat Completions sends no OpenAI organization or project headers and shares no HTTP cookies.**
+  Alternative: inherit the SDK's OpenAI environment defaults and browser-style cookie behavior.
+  Consequence: endpoint requests use that endpoint's address and configured bearer only.
+
+- **Use a persisted reasoning identity that changes with the address.** Alternative: use the
+  stable account id for reasoning as well as model picks. Consequence: saved picks survive an
+  address change, and saved thinking stays with the previous destination.
+- **Cap the retained compaction tail at half the usable context budget.** Alternative: keep
+  LearnHarness’s fixed 20,000-token tail. Consequence: small models can cut history early,
+  while unknown contexts and budgets of 40,000 or more keep the previous tail.
+- **Disable HTTP environment settings for custom endpoints.** Alternative: inherit the
+  system proxy and certificate environment. Consequence: custom endpoints use direct HTTP
+  connections and cannot be reached through a system HTTP proxy.
+
+- **A thinking switch that matches reported support clears the thinking correction.**
+  Alternative: always pin the switch's value. Consequence: after a later discovery, a model
+  follows its new reported support unless the learner has corrected it to the opposite value.
+
 **Terminal images.**
 
 - Keep `allowTransparency` off on Code terminals (standard `z >= 0` SIXEL, IIP, and Kitty images
@@ -154,7 +180,7 @@ silent, each with the alternative:
   every 10 seconds, which keeps an idle backend alive without a held connection; the demo's own
   frame has `connect-src https:` only and cannot reach it. A held request needed shutdown handling and
   a connection per open page, and one never-ending response kept the tab's spinner running.
-- The served copy has a `revision` column (in migration 0038, not yet merged) that the page compares on
+- The served copy has a `revision` column (in migration 0039) that the page compares on
   every poll. Comparing `updated_at` or the state missed a copy that passed and was followed by a failing
   draft between two polls, and reloaded when the same content passed its check.
 - The desktop page's CSP carries a `media-src` equal to the demo policy's (plus `'self'`), because a
@@ -1045,6 +1071,14 @@ stale grade.
   Consequence: a few unused rows can stay; deleting a folder locally removes its row at once.
 
 ### Providers and models
+
+- **Desktop custom endpoints** ([plan](plans/custom-endpoints.md)). LearnHarness has one
+  endpoint with a separate credential binding. Verstehen supports several accounts and keeps
+  address and key in one atomic private record. Every listed model is vision-selectable,
+  requests omit an output cap, and corrections cover runtime context and thinking support.
+  Context falls back to 8,192 when unreported. Compaction, side chat, and note edits reserve
+  at most half of a small context. The server has no custom endpoint accounts or keys.
+
 
 - **Accounts are first class:** any number of ChatGPT accounts at once; every pick names an account
   and a model. LH has one active ChatGPT account.

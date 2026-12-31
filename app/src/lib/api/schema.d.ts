@@ -2578,6 +2578,59 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/accounts/custom': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** List Endpoints */
+		get: operations['list_endpoints_api_accounts_custom_get'];
+		put?: never;
+		/** Add Endpoint */
+		post: operations['add_endpoint_api_accounts_custom_post'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/accounts/custom/{account_id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		/** Update Endpoint */
+		put: operations['update_endpoint_api_accounts_custom__account_id__put'];
+		post?: never;
+		/** Remove Endpoint */
+		delete: operations['remove_endpoint_api_accounts_custom__account_id__delete'];
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/accounts/custom/{account_id}/model': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		/** Set Model Override */
+		put: operations['set_model_override_api_accounts_custom__account_id__model_put'];
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -2597,7 +2650,7 @@ export interface components {
 			 * Kind
 			 * @enum {string}
 			 */
-			kind: 'fake' | 'claude_code' | 'chatgpt' | 'antigravity' | 'codex';
+			kind: 'fake' | 'claude_code' | 'chatgpt' | 'antigravity' | 'codex' | 'custom';
 			/** Label */
 			label: string;
 			/**
@@ -2758,6 +2811,11 @@ export interface components {
 			 * @default true
 			 */
 			codex: boolean;
+			/**
+			 * Custom
+			 * @default true
+			 */
+			custom: boolean;
 		};
 		/** BinaryStatus */
 		BinaryStatus: {
@@ -2969,6 +3027,24 @@ export interface components {
 			/** Id */
 			id: string;
 		};
+		/**
+		 * CustomEndpoint
+		 * @description An endpoint as the client sees it: whether it has a key, never the key.
+		 */
+		CustomEndpoint: {
+			/** Id */
+			id: string;
+			/** Name */
+			name: string;
+			/** Base Url */
+			base_url: string;
+			/** Has Key */
+			has_key: boolean;
+			/** Model Ids */
+			model_ids: string[];
+			/** Models */
+			models: components['schemas']['EndpointModel'][];
+		};
 		/** DemoBrowser */
 		DemoBrowser: {
 			/** Path */
@@ -3071,6 +3147,48 @@ export interface components {
 		EnabledInput: {
 			/** Enabled */
 			enabled: boolean;
+		};
+		/**
+		 * EndpointInput
+		 * @description The form. A blank key keeps the saved one, unless the address changed.
+		 */
+		EndpointInput: {
+			/** Name */
+			name: string;
+			/** Base Url */
+			base_url: string;
+			/** Api Key */
+			api_key?: string | null;
+			/**
+			 * Remove Key
+			 * @default false
+			 */
+			remove_key: boolean;
+			/**
+			 * Model Ids
+			 * @default
+			 */
+			model_ids: string;
+		};
+		/** EndpointModel */
+		EndpointModel: {
+			/** Id */
+			id: string;
+			/** Context Limit */
+			context_limit: number;
+			/**
+			 * Context Source
+			 * @enum {string}
+			 */
+			context_source: 'default' | 'set' | 'reported';
+			/** Context Override */
+			context_override: number | null;
+			/** Thinking */
+			thinking: boolean;
+			/** Thinking Override */
+			thinking_override: boolean | null;
+			/** Reported Thinking */
+			reported_thinking: boolean;
 		};
 		/** EntryUsage */
 		EntryUsage: {
@@ -4162,6 +4280,18 @@ export interface components {
 			current?: components['schemas']['JsonValue'];
 			/** Error */
 			error?: string | null;
+		};
+		/**
+		 * OverrideInput
+		 * @description Replaces one model's corrections; None removes that correction.
+		 */
+		OverrideInput: {
+			/** Model */
+			model: string;
+			/** Context Limit */
+			context_limit?: number | null;
+			/** Thinking */
+			thinking?: boolean | null;
 		};
 		/** OverrideSwitch */
 		OverrideSwitch: {
@@ -16047,6 +16177,293 @@ export interface operations {
 			};
 			/** @description Service Unavailable */
 			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	list_endpoints_api_accounts_custom_get: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Successful Response */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['CustomEndpoint'][];
+				};
+			};
+			/** @description Bad Request */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Not Found */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Bad Gateway */
+			502: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	add_endpoint_api_accounts_custom_post: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['EndpointInput'];
+			};
+		};
+		responses: {
+			/** @description Successful Response */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['CustomEndpoint'];
+				};
+			};
+			/** @description Bad Request */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Not Found */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Validation Error */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HTTPValidationError'];
+				};
+			};
+			/** @description Bad Gateway */
+			502: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	update_endpoint_api_accounts_custom__account_id__put: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				account_id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['EndpointInput'];
+			};
+		};
+		responses: {
+			/** @description Successful Response */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['CustomEndpoint'];
+				};
+			};
+			/** @description Bad Request */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Not Found */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Validation Error */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HTTPValidationError'];
+				};
+			};
+			/** @description Bad Gateway */
+			502: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	remove_endpoint_api_accounts_custom__account_id__delete: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				account_id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Successful Response */
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			/** @description Bad Request */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Not Found */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Validation Error */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HTTPValidationError'];
+				};
+			};
+			/** @description Bad Gateway */
+			502: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	set_model_override_api_accounts_custom__account_id__model_put: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				account_id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['OverrideInput'];
+			};
+		};
+		responses: {
+			/** @description Successful Response */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['CustomEndpoint'];
+				};
+			};
+			/** @description Bad Request */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Not Found */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Validation Error */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HTTPValidationError'];
+				};
+			};
+			/** @description Bad Gateway */
+			502: {
 				headers: {
 					[name: string]: unknown;
 				};
