@@ -131,13 +131,38 @@ Step 2's second half refines the plan above where a live server differs from a s
   (`demo-controls.svelte`). Send to teacher is `SessionController.sendDemoError`, the same call the
   card makes. Invert is the card's saved setting for that demo, so both copies show it; nothing else
   is shared: each has its own frame and playback state.
-- **Memory.** The frame is mounted only while the tab is in front (panel, main pane or phone screen)
-  and goes when it is not; the tab holds no HTML of its own.
-- **Arrival.** The panel never opens and no message shows. A demo that arrives while the learner
-  watches the lesson dots the Demos tab (and the panel toggle or header button while the panel is
-  closed) until the tab is in front. The sidebar row gets no dot. A lesson opened later makes no dots.
+- **Memory.** A demo has one live frame, in its card or in the tab (see "One live copy" below); the tab
+  holds no HTML of its own, and a frame nobody shows is parked 45 s and dropped.
+- **Arrival.** No message shows. A demo that arrives while the learner watches the lesson dots the Demos
+  tab (and the panel toggle or header button while the panel is closed) until the tab is in front; with
+  the Side panel setting it also opens a closed panel on the tab. The sidebar row gets no dot. A lesson
+  opened later makes no dots.
 - **Selection.** The newest demo is on show until the learner chooses; the demo on show stays while
   the tab is in front; a demo that arrives while the learner is elsewhere is the one on show on return.
+
+## One live copy of a lesson demo or notebook, as built
+
+- **Rule.** A lesson's HTML demo or Marimo notebook has exactly one live frame, in its card or in the
+  side panel. Moving it keeps its state through `moveBefore`; where that is missing it reloads, never two.
+  Phone: no **Move to panel**; the demos stay in the conversation, and the phone's Demos or Marimo tab
+  borrows the frame while it is open.
+- **Setting.** Device setting **Show lesson demos in** (Settings → Appearance, tablet and desktop):
+  **Conversation** (default) or **Side panel**, kept like compact mode. Conversation: the card's
+  **Move to panel** docks it (at most one per tab; choosing another returns the previous; closing the panel
+  returns it; another tab keeps it, parked 45 s). Side panel: every demo is a compact row (**Show**,
+  **Move back**) and a new one opens a closed panel on its tab; **Move back** keeps that item in the
+  conversation for this visit; an old lesson opens nothing. Placement is not saved across reloads.
+- **Marimo tab.** Teaching sessions get a **Marimo** tab once a lesson notebook is saved: chooser (newest
+  first), the running notebook, **Move back to conversation**. Built only on the public plugin API.
+- **Load notebook.** A notebook card starts only on click, except one that arrived while the lesson was
+  watched, or one opened by Move to panel, Show or the tab. A never-loaded card is compact. A loaded
+  notebook scrolled far away is parked (one, 60 s) and then stopped ("Stopped to save memory. Changes you
+  made in it are reset." with **Load notebook**); a docked one in a hidden tab keeps `sessionTtlSeconds`;
+  one with keyboard focus, zoomed or docked is never released. HTML demos stay automatic but mount only
+  after staying within one viewport height for 150 ms (it was two heights, at once).
+- **Kernel.** marimo keeps a closed page's session for `session_ttl` (RUN mode, checked in marimo 0.25.2's
+  `session_handler._on_disconnect`). When the plugin lets a notebook go for good it calls the lesson
+  server's `end-session` endpoint, which closes only that page's session once its connection is gone.
 
 ## Delivery
 

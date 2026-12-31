@@ -103,6 +103,20 @@ Neither provides an OS sandbox.
   for the configured retention time on browsers supporting `moveBefore`.
   `ToolCallCard` uses the ordinary expandable view after disable or a renderer failure.
 
+### Notebooks in lessons
+
+The same plugin lists the lesson's notebooks in a **Marimo** tab of Teaching sessions (`assets/ui-lesson.js`),
+built only on the public API: an `onDemand` panel (`setPanelAvailable` once a card has a saved notebook),
+`ctx.app.lessonItems`, `panelHosted`/`onPanelHostChange`, `onBeforeRemoval`, `openPanel` and the tool
+renderer's `sessionId`, `toolCallId` and `arrived`. A notebook has one running frame: in its card
+(`mountNotebook`) or in the tab, moved with the parking lot (`keep("move")`, then the new instance resumes
+the parked frame) so state survives where `moveBefore` exists and a move reloads where it does not, never a
+second copy. A card starts a notebook by itself only when it arrived while the lesson was watched; others
+wait for **Load notebook**. A loaded notebook scrolled far away is parked (one at a time, 60 s), then
+stopped; the lesson server ends that page's kernel at once (`POST lh-api/end-session/<id>`, authenticated,
+only once the page's connection is gone) instead of after `sessionTtlSeconds`. The tab fills the panel
+(`fillHeight` sizes it from the panel's scroll area). Code sessions' Marimo tab is unchanged.
+
 ### Notebooks in Code sessions
 
 The same plugin offers Code agents one tool, `marimo_show_notebook(path, title)`, and the **Marimo**

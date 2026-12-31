@@ -288,3 +288,4 @@
 .lh-marimo-lesson-choose { flex: 1; min-width: 0; padding: .25rem .5rem; border: 1px solid var(--border); border-radius: .5rem; background: var(--card); color: var(--card-foreground); font: inherit; }
 .lh-marimo-lesson > .lh-marimo-caption { padding: .5rem; }
 .lh-marimo-lesson-stage { flex: 1 1 auto; display: flex; flex-direction: column; min-height: 0; }
+.lh-marimo-dock .lh-marimo-caption, .lh-marimo-lesson > .lh-marimo-caption { color: var(--muted-foreground); font-size: .8125rem; }

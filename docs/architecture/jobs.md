@@ -183,9 +183,17 @@ native MuPDF errors to their built-in Python base type without importing the lib
   `components/zoom-dialog.svelte`, which renders its content only while open.
 - **Lesson Demos tab.** `LessonDemos` (`lesson-demos.svelte.ts`, owned by `SessionController` for
   teaching sessions) lists the demos in the entries, newest first, and `lesson-demos-panel.svelte`
-  shows the selected one large in `DemoFrame` (`fill`) with the card's controls; zoom opens the tab's
-  own `<dialog>` in place, as the card does. The tab's frame is separate from the card's and exists
-  only while the tab is in front. A streamed update that brings no
+  shows the selected one large with the card's controls; zoom opens the tab's own `<dialog>` in place.
+  **One live copy:** `DemoFrames` (`demo-frames.svelte.ts`) owns each demo's one iframe imperatively, keyed
+  by demo, and attaches it to empty `demo-slot.svelte` elements in the card or the tab (`moveBefore` keeps
+  its state, a browser without it reloads it; never two). Svelte removes a slot's DOM before any teardown,
+  so a slot's `out:retire|global` transition moves the frame to a parking lot first. Placement is
+  `LessonDemos`: the device setting `lessonDemoPlacement` (Conversation or Side panel,
+  `verstehen-lesson-demos-in`) decides whether one demo is docked in the open tab (Conversation) or every
+  demo is, unless moved back for this visit. A docked demo leaves its card a compact row (Show, Move back).
+  Another tab keeps it docked; one hidden demo is parked 45 s, then dropped; leaving the session or a
+  rewind releases frames. The card mounts its frame only after staying near (one viewport height) for
+  150 ms and `holdReading` keeps the reading position when a card changes height. A streamed update that brings no
   demo keeps the same list, a rewind past an unseen demo clears its dot, and a demo announced once in
   this window is not announced again when a running lesson is reopened. Arrivals after the lesson opened (`takeArrival`) dot the tab through
   `sidePanelNotices` without a sidebar dot ([frontend shell](frontend-shell.md#new-things-in-other-sessions));
