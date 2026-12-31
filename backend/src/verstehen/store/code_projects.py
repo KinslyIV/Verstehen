@@ -77,6 +77,19 @@ async def project_candidates(
     return ProjectCandidates(folders, match)
 
 
+async def find_project_session(
+    project: CodeProject, code_sessions_store: CodeSessionsStore
+) -> str | None:
+    """The session the project is bound to, or would join when first bound. Writes nothing."""
+    async with code_sessions_store.database.read() as connection:
+        if session_id := await code_sessions_store.project_session(
+            connection, project.kind, str(project.path)
+        ):
+            return session_id
+        folders = await code_sessions_store.local_folders(connection, "", "")
+    return await asyncio.to_thread(find_matching_session, project, folders)
+
+
 async def bind_code_project(
     connection: Connection,
     project: CodeProject,

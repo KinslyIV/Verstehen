@@ -173,6 +173,7 @@ def test_practice_agent_toolset_and_instructions(tmp_path: Path):
                 "ls",
                 "find",
                 "grep",
+                "list_attached_files",
                 "research",
                 "pdf",
                 "list_sessions",

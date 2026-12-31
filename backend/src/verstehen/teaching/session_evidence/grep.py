@@ -149,6 +149,20 @@ class Grep:
         except TimeoutError as error:
             raise EvidenceStopped from error
 
+    def add(self, hit: dict[str, object], clipped: bool) -> bool:
+        """Keep one hit; false when the hit or byte cap stops the scan."""
+        if len(self.hits) >= self.input.limit:
+            self.truncated["hits"] = True
+            return False
+        size = json_bytes(hit) + (1 if self.hits else 0)
+        if self.bytes + size > MAX_RESULT_BYTES:
+            self.truncated["bytes"] = True
+            return False
+        self.bytes += size
+        self.hits.append(hit)
+        self.truncated["excerpts"] = self.truncated["excerpts"] or clipped
+        return True
+
     def neighbors(
         self, session_id: str, rows: Sequence[Row], index: int, clipped: bool
     ) -> tuple[list[dict[str, object]], bool]:
@@ -185,9 +199,6 @@ class Grep:
                 if match is None:
                     continue
                 matched_field = location["field"]
-                if len(self.hits) >= self.input.limit:
-                    self.truncated["hits"] = True
-                    return False
                 start, end = match.span()
                 hit: dict[str, object] = {
                     **locator(session_id, row),
@@ -207,13 +218,8 @@ class Grep:
                     hit["context"], clipped = self.neighbors(
                         session_id, rows, index, clipped
                     )
-                size = json_bytes(hit) + (1 if self.hits else 0)
-                if self.bytes + size > MAX_RESULT_BYTES:
-                    self.truncated["bytes"] = True
+                if not self.add(hit, clipped):
                     return False
-                self.bytes += size
-                self.hits.append(hit)
-                self.truncated["excerpts"] = self.truncated["excerpts"] or clipped
         return True
 
     def load(self, evidence: SavedEvidence) -> bool:

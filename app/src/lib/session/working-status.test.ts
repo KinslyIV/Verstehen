@@ -170,3 +170,15 @@ test('workingStatus_labels_saved_session_evidence_tools_as_reading_sessions', ()
 		expect(workingStatus([entry], noResults, 'a1', true)).toBe('Reading sessions…');
 	}
 });
+
+test('workingStatus_labels_the_attached_files_tool', () => {
+	const entry: Entry = {
+		kind: 'assistant',
+		entry_id: 'a1',
+		stop_reason: 'stop',
+		parts: [
+			{ type: 'tool_call', tool_call_id: 'c1', tool_name: 'list_attached_files', arguments: {} }
+		]
+	};
+	expect(workingStatus([entry], noResults, 'a1', true)).toBe('Checking attached files…');
+});

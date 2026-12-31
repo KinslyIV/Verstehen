@@ -64,6 +64,10 @@ from verstehen.api.sync import status_router as sync_status_router
 from verstehen.api.terminal_ws import router as terminal_ws_router
 from verstehen.api.tools import router as tools_router
 from verstehen.config import Settings, code_token
+from verstehen.graph.code_transcripts import (
+    read_code_session_messages,
+    read_searchable_code_messages,
+)
 from verstehen.graph.context import MAX_GRAPH_CONTEXT_PICKS
 from verstehen.graph.deletion import DeleteMode
 from verstehen.graph.errors import GraphRefused
@@ -122,6 +126,7 @@ from verstehen.session.turns import TurnService
 from verstehen.session.upload_pins import UploadPins
 from verstehen.sidechat.service import SideChatService
 from verstehen.store.artifact_views import ArtifactViewsStore
+from verstehen.store.code_projects import find_project_session
 from verstehen.store.code_sessions import (
     CodeAgentConversationsStore,
     CodeSessionsStore,
@@ -129,6 +134,7 @@ from verstehen.store.code_sessions import (
 from verstehen.store.database import DATABASE_FILE, open_database
 from verstehen.store.devices import DevicesStore
 from verstehen.store.entries import EntriesStore
+from verstehen.store.external_conversations import ExternalConversationsStore
 from verstehen.store.folder_files import FolderFilesStore
 from verstehen.store.graph import GraphStore
 from verstehen.store.jobs import JobsStore
@@ -159,6 +165,7 @@ from verstehen.teaching.chat import (
     chat_tools,
 )
 from verstehen.teaching.chat.knowledge_tools import knowledge_mcp_server
+from verstehen.teaching.chat.session_search import SessionSearch
 from verstehen.teaching.prompts import compose_instructions
 from verstehen.teaching.session_evidence.tools import SessionEvidenceService
 from verstehen.terminal.code_agent import CODE_MCP_PATH, CodeAgentLauncher
@@ -593,6 +600,24 @@ def create_app(
                     for entry in await asyncio.to_thread(catalog_store.read)
                 ]
 
+            external_conversations_store = ExternalConversationsStore(database)
+            read_code_messages = partial(
+                read_code_session_messages,
+                conversations_store=code_agent_conversations_store,
+                external_store=external_conversations_store,
+            )
+            session_evidence_store = SessionEvidenceStore(database)
+            session_search = SessionSearch(
+                session_evidence_store,
+                sessions_store.list,
+                entries_store.list,
+                partial(
+                    read_searchable_code_messages,
+                    conversations_store=code_agent_conversations_store,
+                    external_store=external_conversations_store,
+                ),
+            )
+
             state.turn_service = turn_service = TurnService(
                 sessions_store,
                 entries_store,
@@ -629,11 +654,11 @@ def create_app(
                     list_syllabus_folder_ids=syllabi_store.list_folder_ids,
                     max_proposition_picks=MAX_GRAPH_CONTEXT_PICKS,
                     terminal_available=code_available,
+                    read_code_messages=read_code_messages,
+                    session_search=session_search,
                 ),
                 session_files_store=session_files_store,
-                session_evidence_service=SessionEvidenceService(
-                    SessionEvidenceStore(database)
-                ),
+                session_evidence_service=SessionEvidenceService(session_evidence_store),
                 images_lock=images_lock,
                 antigravity_service=antigravity_service,
                 syllabus_service=syllabus_service,
@@ -759,6 +784,15 @@ def create_app(
                 read_entries=entries_store.list,
                 read_ledger=graph_store.read,
                 derive_graph=nodes_and_chains,
+                find_project_session=partial(
+                    find_project_session, code_sessions_store=code_sessions_store
+                ),
+                read_code_session=code_sessions_store.get,
+                read_attached_files=session_files_store.attached_items,
+                read_syllabus=syllabi_store.get,
+                list_syllabus_folder_ids=syllabi_store.list_folder_ids,
+                read_code_messages=read_code_messages,
+                session_search=session_search,
             )
             state.code_mcp = code_mcp = LazyMcpApp(
                 lambda: knowledge_server().streamable_http_app(

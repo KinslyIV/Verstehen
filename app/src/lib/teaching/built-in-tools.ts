@@ -21,6 +21,7 @@ const BUILT_IN_TOOLS = new Set([
 	'ls',
 	'find',
 	'grep',
+	'list_attached_files',
 	'list_sessions',
 	'list_propositions',
 	'query_sessions',

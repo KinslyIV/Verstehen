@@ -26,6 +26,7 @@ const TOOL_LABELS: Record<string, string> = {
 	ls: 'Searching files…',
 	find: 'Searching files…',
 	grep: 'Searching files…',
+	list_attached_files: 'Checking attached files…',
 	plan_init: 'Building lesson plan…',
 	probe_done: 'Reviewing what you know…',
 	probe: 'Preparing question…',

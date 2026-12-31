@@ -14,6 +14,31 @@ constraint. A new decision replaces the one it contradicts. History lives in git
 Orchestrator decisions made during implementation wait here, each with what was decided, the
 alternative, and the consequence, until the user reviews them at the end of the milestone.
 
+**Agent session context and tools ([plan](plans/agent-session-tools.md)).**
+
+- **Redact `local_only` Code tool results in `_log_upsert` and `EntriesStore`.** When Chat calls
+  `read_session` on a Code session or `grep_sessions` returns any Code hit, the result carries
+  `metadata={"local_only": True}` and leaves the laptop as a placeholder in incremental sync,
+  initial snapshots, and synced conflict forks while local `entries` keep the full text.
+  Alternative: redact inside `_snapshot_rows`, which would overwrite local conflict forks with the
+  placeholder. Consequence: Chat's own prose replies or compaction summaries that quote Code text
+  still sync.
+- **Keep embedded Code prose in `code_agent_messages` (`0037_code_agent_messages.sql`).** Separate
+  from `external_code_messages` so embedded turns stay independent of external activation state
+  while sharing the same pause check inside the insert transaction and cascading on delete.
+  Alternative: merge into `external_code_messages`. Consequence: existing embedded conversations
+  backfill on their next finished turn; deleting a transcript before then still loses its text.
+- **Forward `X-Verstehen-Cwd` as raw bytes on `mcp` requests only.** Supports non-ASCII paths and
+  lets `get_current_session()` and `list_attached_files()` work without arguments in external CLI
+  agents. Alternative: require an explicit `cwd` parameter on every call.
+- **Broad `grep_sessions` blanks paused conversations and counts unreadable Code conversations in
+  `coverage.skipped`.** Healthy conversations in the same session still return hits, and `item_index`
+  stays aligned with `read_session` offsets. Alternative: pass `embedded_fallback=False`, which
+  would omit unpaused embedded conversations or misalign offsets.
+- **Update `shared/30-learner-files.md` and `practice/00-base.md` to mention `list_attached_files`.**
+  Keeps Teaching, Practice, and Chat aware of attached session/folder files after prompt injection
+  was removed (updates `approved-prompt-hashes.json` and `teacher-composition.sha256`).
+
 **Terminal look.**
 
 - Stored lines stop at 50,000: the page needs about 12 bytes per character cell, so 50,000 full
@@ -665,12 +690,12 @@ stale grade.
   graph, and is saved only as `noteEdit` usage.
 - **The desktop server refuses to start** without a valid token (LH starts and refuses every
   request), and the backend rotates its log (5 MiB, three backups).
-- **Mid-session file attachment changes are append-only:** attached folders and files present at
-  the first turn of a role (or after a compaction) live in the system prompt's
-  `## Attached session files` block; adding or removing files mid-session keeps the system prompt
-  unchanged and appends `[Attached session files updated]` before the next turn's message so the
-  prompt cache prefix stays warm, refreshing the system prompt on role switch or compaction. LH
-  has no attached session-files list in turn instructions.
+- **Attached files are discovered via `list_attached_files`, never injected into system prompts:**
+  Teaching, Practice, Chat, embedded Code panes, and external agents call `list_attached_files` to
+  read direct and inherited sidebar-folder paths live (Chat and Code/external MCP also accept an
+  optional `session_id`). Removing `## Attached session files` and `[Attached session files updated]`
+  deltas keeps system prompts static and prompt caches warm when files change. LH has no attached
+  session-files tree or MCP tool.
 - **Session stats show per-turn cache hit rate** alongside steps and plan cost in the Turns
   popover whenever the session has positive cache reads or a turn wrote cache; LH reports only a
   session-wide rate.
@@ -723,8 +748,11 @@ stale grade.
 
 ### Saved session evidence
 
-- **`query_sessions` and `grep_sessions` read only Teaching and Practice sessions.** Chat and Code
-  sessions are left out without counting as skipped. LH has no other session kinds.
+- **`query_sessions` and Teaching/Practice `grep_sessions` read only Teaching and Practice
+  sessions.** Chat and Code sessions are left out without counting as skipped, matching LH. Chat and
+  Code/external MCP additionally expose a broad `grep_sessions` (no `query_sessions`) across `teach`,
+  `practice`, `chat`, and stored `code` prose while skipping paused external conversations and
+  counting unreadable Code transcripts in `coverage.skipped`.
 - **`grep_sessions` patterns use Python `regex` syntax**, not JavaScript's; the pattern field's
   description says so. Each search has the 5-second deadline as its regex timeout.
 - **Queries and searches run in a worker thread**, stopped by a progress handler at the 5-second
@@ -871,9 +899,11 @@ stale grade.
   Uses the **Main (`strong`)** slot by default, exposes its own prompt segments in **Settings →
   Prompts**, skips graph extraction, coverage, and plugin `turn-settled`
   observers, supports opt-in plugin agent hooks (`agents=["chat"]`) and `top-bar` actions
-  (`sessions: ['chat']`), and provides 9 read-only inspection tools (prompts, MCP servers without environment values, non-secret
+  (`sessions: ['chat']`), and provides 11 read-only inspection tools (prompts, MCP servers without environment values, non-secret
   settings/account/search-key status, sessions and folders, canonical graph nodes and chains,
-  paginated base64-scrubbed transcripts, and bundled `guide.md`), learner-file tools,
+  paginated base64-scrubbed transcripts including Code prose, broad `grep_sessions` across all
+  session kinds, `read_folder_syllabus`, and bundled `guide.md`), learner-file tools (including
+  `list_attached_files`),
   `research`/`pdf` jobs, and a 1-click `prepare_session` Launch Card that creates and starts a
   clean Teaching or Practice session only when clicked. It never writes a setting:
   `propose_settings_change` shows an allowlisted set of changes that only the learner's **Apply**
@@ -901,8 +931,9 @@ stale grade.
 
 - **Fourth session kind (`kind = "code"`, **Code**):** Verstehen-only (no LearnHarness
   counterpart). A project folder with embedded terminals running a shell or a coding agent; Claude
-  Code, Codex, and pi panes are Code agents (the appended `code/` prompt, a read-only knowledge-base MCP
-  server, end-of-turn hooks, resumed conversations; [terminal](architecture/terminal.md)).
+  Code, Codex, and pi panes are Code agents (the appended `code/` prompt, 8 read-only MCP tools
+  shared with external native integrations, end-of-turn hooks that retain prose locally in
+  `code_agent_messages`, resumed conversations; [terminal](architecture/terminal.md)).
 - **Code extraction has no mastery levels:** only ideas explained to or by the learner, with the
   Code extractor prompt; Code is treated like Teaching in the
   graph, and the Code session row syncs as a stub (id, title, kind) while everything else stays on

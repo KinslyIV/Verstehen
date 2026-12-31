@@ -118,11 +118,9 @@ Frontend, `app/src/`:
   sent. A refusal from `validate`, `model_gate`, or the claim saves nothing; an exception in a
   later stage (for example `build_agent`) returns 500 after the input is already saved.
   Interrupting preparation after the claim closes attached streams and releases the session.
-- **Append-only mid-session file attachments.** `SessionRuntime.attached_files` pins the roots
-  present at the first turn of a role (or after a compaction) in `turn_instructions`. Adding or
-  removing session or folder files mid-session keeps the system prompt unchanged and injects an
-  anchored `[Attached session files updated]` message via `to_llm_messages` before the new turn's
-  user message, resetting cleanly on role switch or compaction.
+- **Static prompts with on-demand attached files.** `TurnService.turn_instructions` never lists
+  attached session or folder files in the system prompt, and there are no mid-session attachment
+  delta messages. Agents call `list_attached_files` to inspect live direct and inherited paths.
 - **No request cap**, as in LH: a turn passes `UsageLimits(request_limit=None)` (Pydantic AI
   would otherwise stop it at 50 model requests) and `conversation_id=session_id` (so stateful
   providers such as `CodexModel` own threads per lesson); Stop is the learner's way out.
@@ -472,15 +470,17 @@ messages, submitted or dismissed questions, `practice-thinking`, `practice-next`
   thinking (`details.references` of the `practice-thinking` marker, quotes above the notes in its
   content). `SessionController` keeps composer quotes in `pendingReferences` and dock quotes per
   question key or problem call id, so neither leaks into the other; a refused submit keeps them. The
-  streaming message's `data-source-entry-id` is the id the reply is saved under. Each turn's instructions list the attached paths (`attached_files_block`, nothing when none,
-  never the live page, so prompt caching holds). Detaching never touches disk. A sidebar folder can
+  streaming message's `data-source-entry-id` is the id the reply is saved under. Agents discover
+  attached paths live through `list_attached_files` (`SessionFilesStore.attached_items`, keeping
+  prompts static and caches warm). Detaching never touches disk. A sidebar folder can
   have attachments too (`folder_files`): every session placed in that folder or below
   reads them live, after its own, nearest folder first (`SessionFilesStore.roots`, used by the
-  tools, jobs, instructions, and the Files panel). A mapped attachment also has a portable reference.
-  Teaching tools and instructions can use synced references, including those from ancestor folders.
+  tools, jobs, and the Files panel). A mapped attachment also has a portable reference.
+  Teaching tools and `list_attached_files` can use synced references, including those from ancestor folders.
   The Files panel uses local attachments and keeps local reading positions. An inherited root cannot be detached from the
   session; moving the session changes it at once. Code sessions expose `Files` viewer-only (no
-  Side chat, Ask/quote actions, or Code agent prompt/MCP wiring); all sessions and folder-files
+  Side chat, Ask/quote actions, or prompt injection); Code and external agents can inspect paths via
+  `list_attached_files` and `get_current_session`. All sessions and folder-files
   dialogs have a **Copy path** action on every attached or browsed file and folder.
 - **Folder instructions**: a sidebar folder's optional Markdown `instructions` (on its synced
   `graph_source_folders` payload). `TurnService.turn_instructions` appends

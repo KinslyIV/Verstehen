@@ -1,19 +1,35 @@
+import asyncio
+import inspect
 import json
 from collections.abc import Awaitable, Callable
+from contextvars import ContextVar
+from dataclasses import dataclass
+from functools import wraps
+from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, Literal
 
 from pydantic import Field
 from pydantic_ai import Tool
 from pydantic_ai.exceptions import ToolFailed
+from pydantic_ai.messages import ToolReturn
 
+from verstehen.store.code_projects import CodeProject, resolve_code_project
+from verstehen.store.code_sessions import CodeSession
 from verstehen.store.entries import Entry
+from verstehen.store.external_conversations import TranscriptMessage
 from verstehen.store.graph import GraphChain, GraphLedger, GraphNode, SourceOrganization
+from verstehen.store.session_files import AttachedFileItem
 from verstehen.store.sessions import Session
+from verstehen.store.syllabi import FolderSyllabus
+from verstehen.teaching.chat.session_search import SessionSearch, session_search_tool
 from verstehen.teaching.chat.transcript import (
     DEFAULT_TRANSCRIPT_LIMIT,
     MAX_TRANSCRIPT_LIMIT,
+    code_item,
     format_session_transcript,
+    format_transcript_items,
 )
+from verstehen.teaching.files.tools import LIST_ANY_ATTACHED_FILES_DESCRIPTION
 from verstehen.teaching.practice.healing import resolve_target_id
 from verstehen.teaching.tool_schema import TeachingToolSchema
 
@@ -38,7 +54,32 @@ READ_GRAPH_NODE_DESCRIPTION = (
 READ_SESSION_DESCRIPTION = (
     "Read a paginated, human-readable transcript of a session by session_id (user messages, "
     "assistant prose, questions and answers, practice problems/thinking/conclusions, plans, "
-    "and compaction markers), with offset (default 0) and limit (default 30, max 50)."
+    "and compaction markers; Code sessions hold only user and assistant prose), with offset "
+    "(default 0) and limit (default 30, max 50)."
+)
+READ_FOLDER_SYLLABUS_TOOL = "read_folder_syllabus"
+READ_FOLDER_SYLLABUS_DESCRIPTION = (
+    "Read a sidebar folder's syllabus (blocks, objectives, prerequisites, status, "
+    "linked sessions/concepts, and coverage). Omit folder_id to list all folders "
+    "and whether each has a syllabus."
+)
+GET_CURRENT_SESSION_DESCRIPTION = (
+    "Find the Verstehen Code session of this project: its session_id, title, project folder, "
+    "sidebar folder and that folder's instructions, whether it has a syllabus, and attached "
+    "files. Returns linked: false when no Code session matches. Read-only; creates nothing."
+)
+
+
+@dataclass(frozen=True)
+class McpRequestContext:
+    """Who is calling the MCP server: an embedded pane's session, or a local client's folder."""
+
+    session_id: str | None = None
+    cwd: str | None = None
+
+
+current_mcp_context: ContextVar[McpRequestContext] = ContextVar(
+    "current_mcp_context", default=McpRequestContext()
 )
 
 
@@ -69,6 +110,79 @@ def folder_subtree(org: SourceOrganization, root_id: str) -> set[str]:
     return found
 
 
+def nearest_instructions(org: SourceOrganization, folder_id: str) -> str | None:
+    """The instructions of the folder, or else of its closest parent that has any."""
+    by_id = {f.id: f for f in org.folders}
+    seen: set[str] = set()
+    current: str | None = folder_id
+    while current in by_id and current not in seen:
+        seen.add(current)
+        folder = by_id[current]
+        if folder.instructions and folder.instructions.strip():
+            return folder.instructions
+        current = folder.parent_id
+    return None
+
+
+def folder_syllabus_tool(
+    *,
+    read_ledger: Callable[[], Awaitable[GraphLedger]],
+    read_syllabus: Callable[[str], Awaitable[FolderSyllabus | None]],
+    list_syllabus_folder_ids: Callable[[], Awaitable[list[str]]],
+) -> Tool[None]:
+    """The read-only syllabus tool of the Chat agent and of the Code agents' MCP server."""
+
+    async def read_folder_syllabus(
+        folder_id: Annotated[
+            str | None,
+            Field(
+                description="Sidebar folder ID to inspect. Omit to list all folders and which ones have a syllabus."
+            ),
+        ] = None,
+    ) -> str:
+        ledger = await read_ledger()
+        paths = folder_paths(ledger.organization)
+        if folder_id is None or not folder_id.strip():
+            with_syllabus = set(await list_syllabus_folder_ids())
+            return json.dumps(
+                {
+                    "folders": [
+                        {
+                            "id": folder.id,
+                            "name": folder.name,
+                            "path": paths.get(folder.id, folder.name),
+                            "has_syllabus": folder.id in with_syllabus,
+                        }
+                        for folder in ledger.organization.folders
+                    ]
+                },
+                ensure_ascii=False,
+                indent=2,
+            )
+        clean_id = folder_id.strip()
+        if clean_id not in paths:
+            raise ToolFailed(
+                f"Unknown folder_id: {clean_id!r}. Call read_folder_syllabus without folder_id to list valid folders."
+            )
+        syllabus = await read_syllabus(clean_id)
+        return json.dumps(
+            {
+                "folder_id": clean_id,
+                "folder_name": paths[clean_id],
+                "syllabus": syllabus.model_dump(mode="json") if syllabus else None,
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+
+    return Tool(
+        read_folder_syllabus,
+        name=READ_FOLDER_SYLLABUS_TOOL,
+        description=READ_FOLDER_SYLLABUS_DESCRIPTION,
+        schema_generator=TeachingToolSchema,
+    )
+
+
 def knowledge_tools(
     *,
     read_sessions: Callable[[], Awaitable[list[Session]]],
@@ -76,6 +190,9 @@ def knowledge_tools(
     read_entries: Callable[[str], Awaitable[list[Entry]]],
     read_ledger: Callable[[], Awaitable[GraphLedger]],
     derive_graph: Callable[[GraphLedger], tuple[list[GraphNode], list[GraphChain]]],
+    read_code_messages: Callable[[str], Awaitable[list[TranscriptMessage]]]
+    | None = None,
+    session_search: SessionSearch | None = None,
 ) -> tuple[Tool[None], ...]:
     """The read-only knowledge-base tools of the Chat agent and of the Code agents' MCP server."""
 
@@ -399,22 +516,33 @@ def knowledge_tools(
                 description="Maximum conversation items to return (default 30, max 50).",
             ),
         ] = DEFAULT_TRANSCRIPT_LIMIT,
-    ) -> str:
+    ) -> ToolReturn[str]:
         cleaned = session_id.strip()
         session = await read_session_by_id(cleaned)
         if session is None:
             raise ToolFailed(
                 f"Unknown session_id: {cleaned!r}. Call list_sessions_and_folders for valid session IDs."
             )
-        entries = await read_entries(cleaned)
-        return format_session_transcript(
-            entries,
-            offset=offset,
-            limit=limit,
-            session_id=session.id,
-            title=session.title,
-            kind=session.kind,
-        )
+        if session.kind == "code" and read_code_messages is not None:
+            text = format_transcript_items(
+                [code_item(m) for m in await read_code_messages(cleaned)],
+                offset=offset,
+                limit=limit,
+                session_id=session.id,
+                title=session.title,
+                kind=session.kind,
+            )
+        else:
+            text = format_session_transcript(
+                await read_entries(cleaned),
+                offset=offset,
+                limit=limit,
+                session_id=session.id,
+                title=session.title,
+                kind=session.kind,
+            )
+        local_only = session.kind == "code"
+        return ToolReturn(text, metadata={"local_only": True} if local_only else None)
 
     return (
         Tool(
@@ -437,7 +565,159 @@ def knowledge_tools(
             description=READ_SESSION_DESCRIPTION,
             schema_generator=TeachingToolSchema,
         ),
+        *((session_search_tool(session_search),) if session_search else ()),
     )
+
+
+def code_session_tools(
+    *,
+    read_session_by_id: Callable[[str], Awaitable[Session | None]],
+    read_ledger: Callable[[], Awaitable[GraphLedger]],
+    find_project_session: Callable[[CodeProject], Awaitable[str | None]],
+    read_code_session: Callable[[str], Awaitable[CodeSession | None]],
+    read_attached_files: Callable[[str], Awaitable[list[AttachedFileItem]]],
+    list_syllabus_folder_ids: Callable[[], Awaitable[list[str]]],
+) -> tuple[Tool[None], ...]:
+    """The tools about the calling Code agent's own session; only the MCP server has them."""
+
+    async def current_session(cwd: str | None) -> Session | dict[str, object]:
+        """The caller's Code session, or the answer that says why none is linked."""
+        context = current_mcp_context.get()
+        if cwd is None and context.session_id is not None:
+            session = await read_session_by_id(context.session_id)
+            return session or {
+                "linked": False,
+                "reason": "The embedded pane's session no longer exists.",
+            }
+        folder = context.cwd if cwd is None else cwd
+        if folder is None:
+            return {
+                "linked": False,
+                "reason": "No current project directory or embedded session context is available.",
+            }
+        path = Path(folder)
+        if not path.is_absolute() or not await asyncio.to_thread(path.is_dir):
+            reason = (
+                f"cwd must be an absolute path to an existing directory: {folder!r}"
+            )
+            if cwd is not None:
+                raise ToolFailed(reason)
+            return {"linked": False, "reason": reason}
+        project = await asyncio.to_thread(resolve_code_project, path)
+        session_id = await find_project_session(project)
+        session = await read_session_by_id(session_id) if session_id else None
+        return session or {
+            "linked": False,
+            "cwd": str(await asyncio.to_thread(path.resolve)),
+            "project_kind": project.kind,
+            "project_path": str(project.path),
+        }
+
+    async def attached_files(session_id: str) -> list[dict[str, object]]:
+        return [
+            item.model_dump(mode="json", exclude_none=True)
+            for item in await read_attached_files(session_id)
+        ]
+
+    async def get_current_session(
+        cwd: Annotated[
+            str | None,
+            Field(
+                description="Absolute project directory. Default: the project or pane this agent runs in."
+            ),
+        ] = None,
+    ) -> str:
+        session = await current_session(cwd)
+        if isinstance(session, dict):
+            return json.dumps(session, ensure_ascii=False, indent=2)
+        code_session = await read_code_session(session.id)
+        org = (await read_ledger()).organization
+        paths = folder_paths(org)
+        placement = org.placements.get(session.id)
+        folder_id = placement.folder_id if placement else None
+        if folder_id not in paths:
+            folder_id = None
+        return json.dumps(
+            {
+                "linked": True,
+                "session_id": session.id,
+                "title": session.title,
+                "project_folder": code_session.folder if code_session else None,
+                "folder_id": folder_id,
+                "folder_path": paths[folder_id] if folder_id else None,
+                "folder_instructions": nearest_instructions(org, folder_id)
+                if folder_id
+                else None,
+                "has_syllabus": folder_id in await list_syllabus_folder_ids(),
+                "attached_files": await attached_files(session.id),
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+
+    async def list_attached_files(
+        session_id: Annotated[
+            str | None,
+            Field(description="Session to inspect. Default: the current session."),
+        ] = None,
+    ) -> str:
+        target = (session_id or "").strip()
+        if not target:
+            session = await current_session(None)
+            if isinstance(session, dict):
+                return json.dumps(
+                    {
+                        "session_id": None,
+                        "files": [],
+                        "note": "No Verstehen Code session is linked to this directory yet.",
+                    }
+                )
+            target = session.id
+        elif await read_session_by_id(target) is None:
+            raise ToolFailed(
+                f"Unknown session_id: {target!r}. Call list_sessions_and_folders for valid session IDs."
+            )
+        return json.dumps(
+            {"session_id": target, "files": await attached_files(target)},
+            ensure_ascii=False,
+        )
+
+    return (
+        Tool(
+            get_current_session,
+            description=GET_CURRENT_SESSION_DESCRIPTION,
+            schema_generator=TeachingToolSchema,
+        ),
+        Tool(
+            list_attached_files,
+            description=LIST_ANY_ATTACHED_FILES_DESCRIPTION,
+            schema_generator=TeachingToolSchema,
+        ),
+    )
+
+
+def mcp_tool_function(
+    function: Callable[..., Awaitable[str | ToolReturn[str]]],
+) -> Callable[..., Awaitable[str]]:
+    """The tool as MCP clients call it: plain text, since their results are never saved.
+    A `ToolFailed` message reaches them; the SDK hides other exceptions' text.
+    """
+    from mcp.server.mcpserver.exceptions import ToolError
+
+    @wraps(function)
+    async def call(*args: object, **kwargs: object) -> str:
+        try:
+            result = await function(*args, **kwargs)
+        except ToolFailed as error:
+            raise ToolError(error.message) from error
+        if isinstance(result, ToolReturn):
+            result = result.return_value
+        assert isinstance(result, str)
+        return result
+
+    signature = inspect.signature(function, eval_str=True)
+    call.__dict__["__signature__"] = signature.replace(return_annotation=str)
+    return call
 
 
 def knowledge_mcp_server(
@@ -447,17 +727,46 @@ def knowledge_mcp_server(
     read_entries: Callable[[str], Awaitable[list[Entry]]],
     read_ledger: Callable[[], Awaitable[GraphLedger]],
     derive_graph: Callable[[GraphLedger], tuple[list[GraphNode], list[GraphChain]]],
+    find_project_session: Callable[[CodeProject], Awaitable[str | None]],
+    read_code_session: Callable[[str], Awaitable[CodeSession | None]],
+    read_attached_files: Callable[[str], Awaitable[list[AttachedFileItem]]],
+    read_syllabus: Callable[[str], Awaitable[FolderSyllabus | None]],
+    list_syllabus_folder_ids: Callable[[], Awaitable[list[str]]],
+    read_code_messages: Callable[[str], Awaitable[list[TranscriptMessage]]]
+    | None = None,
+    session_search: SessionSearch | None = None,
 ) -> MCPServer:
     from mcp.server.mcpserver import MCPServer
 
     server = MCPServer("verstehen")
-    tools = knowledge_tools(
-        read_sessions=read_sessions,
-        read_session_by_id=read_session_by_id,
-        read_entries=read_entries,
-        read_ledger=read_ledger,
-        derive_graph=derive_graph,
+    tools = (
+        *knowledge_tools(
+            read_sessions=read_sessions,
+            read_session_by_id=read_session_by_id,
+            read_entries=read_entries,
+            read_ledger=read_ledger,
+            derive_graph=derive_graph,
+            read_code_messages=read_code_messages,
+            session_search=session_search,
+        ),
+        folder_syllabus_tool(
+            read_ledger=read_ledger,
+            read_syllabus=read_syllabus,
+            list_syllabus_folder_ids=list_syllabus_folder_ids,
+        ),
+        *code_session_tools(
+            read_session_by_id=read_session_by_id,
+            read_ledger=read_ledger,
+            find_project_session=find_project_session,
+            read_code_session=read_code_session,
+            read_attached_files=read_attached_files,
+            list_syllabus_folder_ids=list_syllabus_folder_ids,
+        ),
     )
     for tool in tools:
-        server.add_tool(tool.function, name=tool.name, description=tool.description)
+        server.add_tool(
+            mcp_tool_function(tool.function),
+            name=tool.name,
+            description=tool.description,
+        )
     return server

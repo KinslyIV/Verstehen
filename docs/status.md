@@ -12,11 +12,23 @@ notebooks stay local while paired records and images use normal sync.
 See [storage](architecture/store.md#learnharness-import-and-export).
 
 > One page: where the project is, the next step, and open questions. History lives in git and the
-> PRs. Last update: 2026-12-30 (top bar, PDF Copy, local external agents, the desktop's server in its own process,
-> syllabus coverage refresh after a done block, saved answer drafts, Codex idle stop, Marimo Visualizer).
+> PRs. Last update: 2026-12-31 (agent session context, attached-files tool, MCP search, and embedded
+> Code prose storage, top bar, PDF Copy, local external agents, the desktop's server in its own
+> process, syllabus coverage refresh after a done block, saved answer drafts, Codex idle stop, Marimo
+> Visualizer).
 
 ## Where we are
 
+- **[Agent session context and tools](plans/agent-session-tools.md)** are built: `list_attached_files`
+  replaces prompt-injected attached files and mid-session deltas across Teaching, Practice, Chat,
+  embedded Code panes, and external agents so system prompts stay static when attachments change;
+  Code and external MCP now expose 8 read-only tools (`get_current_session` via pane token or
+  `X-Verstehen-Cwd`, `list_attached_files`, `read_folder_syllabus`, broad `grep_sessions`, and Code
+  `read_session` alongside the graph/session tools); Chat gets broad `grep_sessions` and Code
+  `read_session` with local-only tool-result sync redaction; and embedded Code panes retain prose
+  locally in `code_agent_messages` (migration `0037_code_agent_messages.sql`). See
+  [terminal](architecture/terminal.md#external-tools-and-hooks), [session](architecture/session.md),
+  [store](architecture/store.md), and [decisions](decisions.md#waiting-for-your-review).
 - Code terminals can look like the learner's own: Settings → Terminal has ready-made color schemes
   (Kitty default and others), a background color, the bold weight, bright colors for bold text on
   or off, and the number of stored lines ([terminal](architecture/terminal.md)).
@@ -307,8 +319,8 @@ See [storage](architecture/store.md#learnharness-import-and-export).
 - **Prompt caching optimizations & per-turn cache hit stats:** ChatGPT session turns and Side Chat
   answers now send sticky `session_id` routing headers and `openai_prompt_cache_key`; Side Chat
   freezes the initial `<lesson>` in helper `instructions` and appends `<lesson-update>` deltas and
-  per-exchange working notes; mid-session file attachments append `[Attached session files updated]`
-  without mutating the system prompt; Antigravity idle eviction is raised from 5 to 15 minutes; and
+  per-exchange working notes; attached files are queried on demand via `list_attached_files` without
+  mutating the system prompt; Antigravity idle eviction is raised from 5 to 15 minutes; and
   the Session stats Turns popover shows per-turn cache hit percentages. See
   [providers](architecture/providers.md), [sidechat](architecture/sidechat.md), and
   [session](architecture/session.md).
