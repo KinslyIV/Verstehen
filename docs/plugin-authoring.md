@@ -180,6 +180,7 @@ ctx.registerToolRenderer({
   the mount ended is ignored. Return an optional cleanup. The signal aborts when the tab closes,
   moves, the session changes or the plugin is disabled, and the tab disappears with the plugin. A mount
   that throws shows its error inside the tab only.
+  The container has the panel's height: `height: 100%` fills it, and taller content scrolls.
 - A panel can be `onDemand: true`: its tab is absent from a session until the plugin calls
   `ctx.setPanelAvailable(panelId, sessionId, true)` (and again with `false` to take it away). Use it for a
   tab that only has something to show once the session has produced it.
