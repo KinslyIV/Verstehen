@@ -7,9 +7,23 @@ type Activate = (ctx: unknown) => void;
 const mainModule = import.meta.glob<{ activate: Activate }>(
 	'../../../../backend/src/verstehen/core_plugins/marimo-visualizer/dist/main.js'
 );
+const contractModule = import.meta.glob<{ TOPICS: Record<string, string> }>(
+	'../../../../backend/src/verstehen/core_plugins/marimo-visualizer/dist/assets/contract.js'
+);
+const { TOPICS } = await Object.values(contractModule)[0]();
 const { activate } = await Object.values(mainModule)[0]();
 
 const SESSION = 's1';
+const SETTINGS = {
+	version: 1,
+	revision: 1,
+	trustLocalPython: true,
+	allowedExtraPackages: [],
+	preferOverDemo: true,
+	includeCode: true,
+	themeMode: 'auto',
+	sessionTtlSeconds: 300
+};
 /** Frames the browser has painted, so scrolling has been observed even while timers are faked. */
 const painted = async (frames = 4) => {
 	for (let n = 0; n < frames; n++) await new Promise((resolve) => requestAnimationFrame(resolve));
@@ -73,18 +87,10 @@ async function setup(
 	const available: [string, string, boolean][] = [];
 	const requests: string[] = [];
 	const ended: string[] = [];
+	const notifications = new Map<string, Set<(data: unknown) => void>>();
 	const appEvents = new Map<string, Set<() => void>>();
 	const snapshot = {
-		settings: {
-			version: 1,
-			revision: 1,
-			trustLocalPython: options.trusted ?? true,
-			allowedExtraPackages: [],
-			preferOverDemo: true,
-			includeCode: true,
-			themeMode: 'auto',
-			sessionTtlSeconds: 300
-		},
+		settings: { ...SETTINGS, trustLocalPython: options.trusted ?? true },
 		visualizers: [1, 2, 3].map((n) => ({
 			id: `nb-${n}`,
 			...details(`nb-${n}`),
@@ -140,7 +146,12 @@ async function setup(
 				throw new Error(`unexpected ${op}`);
 			})
 		},
-		onNotification: () => () => {},
+		onNotification(topic: string, handler: (data: unknown) => void) {
+			const set = notifications.get(topic) ?? new Set();
+			notifications.set(topic, set);
+			set.add(handler);
+			return () => set.delete(handler);
+		},
 		onResync: () => () => {},
 		onAppEvent(name: string, handler: () => void) {
 			const set = appEvents.get(name) ?? new Set();
@@ -221,6 +232,8 @@ async function setup(
 			canMove = next;
 			placementListeners.forEach((listener) => listener());
 		},
+		notify: (topic: string, data: unknown) =>
+			notifications.get(topic)?.forEach((handler) => handler(data)),
 		emit: (name: string) => appEvents.get(name)?.forEach((handler) => handler()),
 		host: (hosted: boolean) => hostListeners.forEach((listener) => listener(hosted)),
 		beforeRemoval: () => removals.forEach((listener) => listener())
@@ -915,5 +928,61 @@ test('removing_the_card_of_a_notebook_the_lesson_still_saves_keeps_it_listed_but
 	setSaved([]);
 	await tick(200);
 	expect(iframes()).toHaveLength(0);
+	expect(available.at(-1)).toEqual(['lesson-notebooks', SESSION, false]);
+});
+
+test('a_notebook_parked_when_the_theme_changes_ends_instead_of_running_beside_a_new_copy', async () => {
+	const { card, notify, ended } = await setup();
+	const { cards, scroller } = page();
+	const [first] = cards(2);
+	card(first, 'nb-1', true);
+	await tick(300);
+	await finish();
+	scroller.scrollTop = 2400;
+	await tick(300);
+	expect(iframes()).toHaveLength(1);
+	const src = iframes()[0].src;
+	const themeMode = src.includes('theme=dark') ? 'light' : 'dark';
+	notify(TOPICS.settingsChanged, { ...SETTINGS, revision: 2, themeMode });
+	await tick(100);
+	expect(iframes()).toHaveLength(0);
+	expect(ended).toEqual(['s_page']);
+	scroller.scrollTop = 0;
+	await tick(300);
+	expect(visible(first, 'Load notebook')).toBeTruthy();
+});
+
+test('closing_the_panel_with_the_side_panel_setting_ends_a_notebook_with_no_card', async () => {
+	for (const hostFirst of [true, false]) {
+		const { setSaved, mountPanel, host, ended, abort } = await setup({ placement: 'panel' });
+		const { content } = page();
+		setSaved(['nb-1']);
+		const panel = mountPanel(content, 'nb-1');
+		await tick(300);
+		await finish();
+		if (hostFirst) host(false);
+		panel.unmount();
+		if (!hostFirst) host(false);
+		await tick(100);
+		expect(iframes()).toHaveLength(0);
+		expect(ended).toEqual(['s_page']);
+		abort.abort(ABORTED);
+	}
+});
+
+test('a_deleted_notebook_leaves_the_tab_though_the_lesson_saved_it', async () => {
+	const { setSaved, mountPanel, notify, available } = await setup();
+	const { content } = page();
+	setSaved(['nb-1', 'nb-2', 'nb-9']);
+	mountPanel(content, 'nb-1');
+	await tick(300);
+	const titles = () => [...content.querySelectorAll('option')].map((option) => option.value);
+	expect(titles()).toEqual(['nb-2', 'nb-1']);
+	notify(TOPICS.visualizerDeleted, { id: 'nb-1' });
+	await tick(100);
+	expect(titles().filter(Boolean)).toEqual(['nb-2']);
+	expect(iframes().filter((frame) => frame.src.includes('nb-1-slug'))).toHaveLength(0);
+	notify(TOPICS.visualizerDeleted, { id: 'nb-2' });
+	await tick(100);
 	expect(available.at(-1)).toEqual(['lesson-notebooks', SESSION, false]);
 });

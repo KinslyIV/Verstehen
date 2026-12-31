@@ -630,7 +630,10 @@
 			settingsOverlay.close();
 		}
 	});
-	onDestroy(() => settingsOverlay.close());
+	onDestroy(() => {
+		settingsOverlay.close();
+		sidePanelHost.clear();
+	});
 
 	function showPhoneTab(value: string | null) {
 		phoneTab = value;

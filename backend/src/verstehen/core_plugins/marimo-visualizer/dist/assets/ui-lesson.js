@@ -33,7 +33,12 @@ class LessonSession {
         this.runtime = null; // The store and settings link that frames without a card need.
         const hosting = ctx.app.onPanelHostChange(LESSON_PANEL, hosted => {
             // Closing the panel returns the docked notebook; another tab keeps it docked.
-            if (!hosted && this.docked) {
+            if (hosted)
+                return;
+            for (const item of this.items.values())
+                if (!item.card)
+                    item.release();
+            if (this.docked) {
                 this.docked = null;
                 this.sync();
             }
@@ -108,12 +113,13 @@ class LessonSession {
     available() {
         this.ctx.setPanelAvailable(LESSON_PANEL, this.sessionId, this.items.size > 0);
     }
-    /** The notebooks the whole lesson saved, oldest first, including those above the messages the thread shows. */
-    setSaved(calls) {
+    /** The notebooks the whole lesson saved, oldest first, including those above the messages the thread shows.
+     * `library` holds the notebooks that still exist, once known; deleted ones are not listed. */
+    setSaved(calls, library = null) {
         this.saved = new Map();
         calls.forEach((call, rank) => {
             const details = call.result.details;
-            if (call.result.isError || !isMarimoToolDetails(details))
+            if (call.result.isError || !isMarimoToolDetails(details) || (library && !library.has(details.visualizerId)))
                 return;
             this.saved.set(call.toolCallId, { details, rank });
         });
@@ -362,14 +368,27 @@ function mountLessonPanel(ctx, container, { sessionId, itemId, signal, onSelectI
 /** Lists the notebooks the lesson saved in the Marimo tab, even those whose messages the thread has not loaded. */
 export function watchSavedNotebooks(ctx, store, openSettings) {
     let shown = null;
+    let saved = [];
+    let library = null;
+    store.subscribe(ctx.signal, state => {
+        if (!state.loaded || state.loading || state.error)
+            return;
+        const ids = new Set(state.visualizers.map(item => item.id));
+        if (library && ids.size === library.size && [...ids].every(id => library.has(id)))
+            return;
+        library = ids;
+        if (shown)
+            lessonSession(ctx, shown).setSaved(saved, library);
+    });
     ctx.app.lessonItems.watchSaved([TOOL_NAMES.visualize, TOOL_NAMES.update], (sessionId, calls) => {
         if (shown && shown !== sessionId)
             lessonSession(ctx, shown).setSaved([]);
         shown = sessionId;
+        saved = calls;
         if (!sessionId)
             return;
         const session = lessonSession(ctx, sessionId);
         session.runtime = { store, openSettings };
-        session.setSaved(calls);
+        session.setSaved(calls, library);
     });
 }

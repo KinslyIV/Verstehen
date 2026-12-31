@@ -45,3 +45,16 @@ test('content_hears_that_its_element_is_about_to_go_and_one_failing_listener_doe
 	expect(heard).toEqual(['root', 'inner', 'root']);
 	fail.mockRestore();
 });
+
+test('clearing_the_host_leaves_no_session_so_plugins_stop_listing_the_last_lesson', () => {
+	sidePanelHost.open = true;
+	sidePanelHost.mainTab = 'demos';
+	sidePanelHost.sessionId = 'lesson';
+	sidePanelHost.sessionKind = 'teaching';
+	sidePanelHost.entries = [{ entry_id: 'e1' } as never];
+	sidePanelHost.clear();
+	expect(sidePanelHost.hosts('demos')).toBe(false);
+	expect(sidePanelHost.sessionId).toBeNull();
+	expect(sidePanelHost.sessionKind).toBeNull();
+	expect(sidePanelHost.entries).toEqual([]);
+});

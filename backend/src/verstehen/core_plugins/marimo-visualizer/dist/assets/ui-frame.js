@@ -1,6 +1,6 @@
 import { buildNotebookUrl } from "./contract.js";
 import { message } from "./ui-state.js";
-import { AWAY_SECONDS, finishOpening, isParked, parkFrame, recallHeight, rememberHeight, requestOpening, takeParked } from "./ui-keepalive.js";
+import { AWAY_SECONDS, dropParkedOwned, finishOpening, isParked, parkFrame, recallHeight, rememberHeight, requestOpening, takeParked } from "./ui-keepalive.js";
 export function element(parent, tag, name, text) {
     const node = parent.ownerDocument.createElement(tag);
     node.className = `lh-marimo-${name}`;
@@ -405,7 +405,7 @@ export function mountMarimoFrame(container, options) {
             }
             const rect = entry.boundingClientRect;
             // Only a notebook that just arrived starts by itself; the others wait for Load notebook.
-            const admit = () => { near = true; if (options.start === "near") started = true; render(); };
+            const admit = () => { near = true; if (options.start === "near" && !evicted) started = true; render(); };
             if (rect && rect.height > 0 && rect.bottom > 0 && rect.top < win.innerHeight)
                 admit();
             else
@@ -492,6 +492,9 @@ export function mountMarimoFrame(container, options) {
         const theme = palette.dark ? "dark" : "light";
         const routeKey = `${runtime.baseUrl}|${options.routeSlug}|${theme}`;
         const paused = isParked(routeKey);
+        // A copy waiting under another theme or server can't be resumed, so it must not run beside a new one.
+        if (!frame && !paused && runtime.baseUrl && options.owner)
+            dropParkedOwned(options.owner);
         const wanted = (started || paused) && near;
         const never = live && !wanted && !frame && !paused && !evicted;
         root.dataset.inactive = String(!live || never);

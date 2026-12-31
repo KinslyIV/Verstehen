@@ -20,6 +20,13 @@ class SidePanelHost {
 		this.lessonRequests++;
 	}
 
+	/** The lesson layout left the page: no session is on screen. */
+	clear(): void {
+		this.open = false;
+		this.mainTab = this.sessionId = this.sessionKind = null;
+		this.entries = [];
+	}
+
 	/** Whether this tab can be on screen: in the open panel or in the main pane. */
 	hosts(tab: string): boolean {
 		return this.open || this.mainTab === tab;
