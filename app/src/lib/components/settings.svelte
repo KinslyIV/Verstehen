@@ -13,6 +13,7 @@
 	import { returnPath } from '#lib/layout/return-path.svelte.js';
 	import { layout } from '#lib/layout/tiers.svelte.js';
 	import { compactMode } from '#lib/layout/compact-mode.svelte.js';
+	import { lessonDemoPlacement } from '#lib/layout/lesson-demo-placement.svelte.js';
 	import {
 		MAX_REM,
 		MIN_REM,
@@ -97,6 +98,10 @@
 		pageSection = null;
 		await goto(resolve('/settings'), { replaceState: true });
 	}
+	const placements = [
+		{ value: 'conversation', label: 'Conversation' },
+		{ value: 'panel', label: 'Side panel' }
+	] as const;
 	const themes = [
 		{ value: 'dark', label: 'Dark', icon: Moon },
 		{ value: 'light', label: 'Light', icon: Sun },
@@ -192,6 +197,25 @@
 					/>
 				</div>
 			{/if}
+			<div class="mt-8 max-w-md" role="group" aria-labelledby="lesson-demos-in">
+				<h3 id="lesson-demos-in" class="text-sm font-medium">Show lesson demos in</h3>
+				<p class="text-sm text-muted-foreground">
+					Where demos and notebooks of a lesson run: in the conversation, or beside it in the side
+					panel.
+				</p>
+				<div class="mt-3 flex w-fit gap-1 rounded-xl bg-muted p-1" data-testid="lesson-demos-in">
+					{#each placements as choice (choice.value)}
+						<Button
+							variant="ghost"
+							class="text-muted-foreground aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:shadow-sm"
+							aria-pressed={lessonDemoPlacement.choice === choice.value}
+							onclick={() => lessonDemoPlacement.set(choice.value)}
+						>
+							{choice.label}
+						</Button>
+					{/each}
+				</div>
+			</div>
 		{/if}
 	{:else if active === 'Models'}
 		<SettingsModels />

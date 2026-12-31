@@ -41,6 +41,7 @@
 	import DemosPanel from '#lib/code/demos-panel.svelte';
 	import LessonDemosPanel from '#lib/jobs/lesson-demos-panel.svelte';
 	import { LESSON_DEMOS_TAB } from '#lib/jobs/lesson-demos.svelte.js';
+	import { lessonDemoPlacement } from '#lib/layout/lesson-demo-placement.svelte.js';
 	import JobsPanel from '#lib/jobs/jobs-panel.svelte';
 	import SideChatPanel from '#lib/sidechat/side-chat-panel.svelte';
 	import { hasOpenOverlay } from '#lib/questions/keyboard.js';
@@ -278,7 +279,9 @@
 			else demos.unseen = true;
 		});
 	});
-	/** A lesson's new demo only dots its tab, never opens the panel; a stale Demos choice does not jump to it. */
+	/** A lesson's new demo dots its tab; with the Side panel setting it also opens a closed panel on the tab
+	 * (desktop and tablet). A stale Demos choice does not jump to it, and focus never moves.
+	 */
 	$effect(() => {
 		const arrival = watched?.lessonDemos?.takeArrival(untrack(() => tabVisible(LESSON_DEMOS_TAB)));
 		if (!arrival) return;
@@ -287,7 +290,24 @@
 				activeTab =
 					tabs.find((tab) => tab.value !== LESSON_DEMOS_TAB && tab.value !== shownMainTab)?.value ??
 					'plan';
+			if (
+				lessonDemoPlacement.effective === 'panel' &&
+				!phone &&
+				!panelOpen &&
+				!tabVisible(LESSON_DEMOS_TAB)
+			)
+				openTab(LESSON_DEMOS_TAB);
 		});
+	});
+	/** Where the Demos tab's host stands: closing the panel returns the docked demo to its card. */
+	$effect(() => {
+		const lesson = watched?.lessonDemos;
+		if (!lesson) return;
+		const visible = tabVisible(LESSON_DEMOS_TAB);
+		const hostOpen = phone
+			? shownPhoneTab === LESSON_DEMOS_TAB
+			: (panelOpen && !noPanel) || shownMainTab === LESSON_DEMOS_TAB;
+		untrack(() => lesson.setView(hostOpen, visible));
 	});
 	/** The dot follows the unseen demos, so it goes when they are seen or a rewind removes them. */
 	$effect(() => {
@@ -307,14 +327,15 @@
 		const request = sidePanelNotices.request;
 		if (!request || watched?.id !== request.sessionId) return;
 		if (!tabs.some((tab) => tab.value === request.tab)) return;
-		if (request.tab === 'demos' && !watched?.demos) return;
+		if (request.tab === 'demos' && !watched?.demos && !watched?.lessonDemos) return;
 		untrack(() => {
 			sidePanelNotices.request = null;
 			openRequestedTab(request);
 		});
 	});
 	function openRequestedTab(request: SidePanelNotice) {
-		if (request.tab === 'demos') watched?.demos?.select(request.itemId);
+		if (request.tab === LESSON_DEMOS_TAB && watched?.lessonDemos) watched.lessonDemos.choose(request.itemId);
+		else if (request.tab === 'demos') watched?.demos?.select(request.itemId);
 		else panelItem = { tab: request.tab, itemId: request.itemId };
 		openTab(request.tab);
 	}
@@ -698,12 +719,12 @@
 			{#if watched?.demos}<DemosPanel demos={watched.demos} />
 			{:else if watched?.lessonDemos?.selected}
 				{@const lesson = watched}
-				{@const demo = lesson.lessonDemos!.selected!}
+				{@const demo = lesson.lessonDemos!.tabItem}
 				<LessonDemosPanel
 					demos={lesson.lessonDemos!}
 					active={tabVisible(LESSON_DEMOS_TAB)}
-					inverted={lesson.record?.artifact_views?.[demo.id] ?? false}
-					oninvert={(value) => lesson.setInverted(demo.id, value)}
+					inverted={(demo && lesson.record?.artifact_views?.[demo.id]) ?? false}
+					oninvert={(value) => demo && lesson.setInverted(demo.id, value)}
 					onsenderror={(text) => lesson.sendDemoError(text)}
 				/>
 			{/if}

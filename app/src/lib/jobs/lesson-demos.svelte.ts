@@ -1,7 +1,9 @@
 import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 import type { Entry } from '#lib/api/client.js';
+import { lessonDemoPlacement } from '#lib/layout/lesson-demo-placement.svelte.js';
 import { sidePanelNotices } from '#lib/layout/side-panel-notices.svelte.js';
 import { asObject } from '#lib/questions/question-input.js';
+import { DemoFrames } from './demo-frames.svelte.js';
 import { markerCard } from './jobs.js';
 
 export const LESSON_DEMOS_TAB = 'demos';
@@ -37,8 +39,13 @@ const sameDemos = (a: LessonDemo[], b: LessonDemo[]) =>
 /** The demos each lesson has already announced in this window, so returning mid-turn dots none twice. */
 export const announcedDemos = new SvelteMap<string, string[]>();
 
-/** One lesson's list of demos for its Demos tab, read from the session's entries.
- * It holds no HTML of its own and its dot never reaches the sidebar.
+/** Where a demo's one live frame belongs: its card in the conversation, or the Demos tab. */
+export type DemoHome = 'conversation' | 'panel';
+
+/** One lesson's demos: the list for its Demos tab, read from the session's entries, and where each demo's
+ * one live frame belongs. It holds no HTML of its own and its dot never reaches the sidebar.
+ * With the setting on Conversation one demo at a time is docked in the open tab; with Side panel every
+ * demo is in the panel unless the learner moved it back for this visit.
  */
 export class LessonDemos {
 	readonly list: LessonDemo[];
@@ -46,6 +53,17 @@ export class LessonDemos {
 	selectedId = $state<string | null>(null);
 	readonly selected: LessonDemo | null;
 	private known: SvelteSet<string>;
+	readonly frames: DemoFrames;
+	/** Panel setting: the demos the learner moved back to the conversation for this visit. */
+	private returned = new SvelteSet<string>();
+	/** Conversation setting: the demo docked in the tab while its host (panel, main pane or phone screen) is open. */
+	private dockedId = $state<string | null>(null);
+	private hostOpen = $state(false);
+	private tabWasVisible = false;
+	/** A keyboard move names the control that should take focus on the other side. */
+	pendingFocus = $state.raw<{ id: string; side: 'card' | 'panel' } | null>(null);
+	/** The demo the tab holds: what is docked, or what is chosen in the panel. */
+	readonly tabItem: LessonDemo | null;
 	/** Arrivals the learner has not seen; one that a rewind removed no longer counts. */
 	private unseen = new SvelteSet<string>();
 	readonly hasUnseen: boolean;
@@ -65,6 +83,16 @@ export class LessonDemos {
 		this.selected = $derived(
 			this.list.find((demo) => demo.id === this.selectedId) ?? this.list[0] ?? null
 		);
+		this.tabItem = $derived.by(() => {
+			if (lessonDemoPlacement.effective === 'panel')
+				return this.inPanel(this.selected?.id)
+					? this.selected
+					: (this.list.find((demo) => this.inPanel(demo.id)) ?? null);
+			return (this.hostOpen && this.list.find((demo) => demo.id === this.dockedId)) || null;
+		});
+		this.frames = new DemoFrames((id) =>
+			this.list.some((demo) => demo.id === id) ? (this.homeOf(id) === 'panel' ? 'panel' : 'card') : null
+		);
 		this.known = new SvelteSet([
 			...(announcedDemos.get(sessionId) ?? []),
 			...this.list.map((demo) => demo.id)
@@ -74,6 +102,50 @@ export class LessonDemos {
 
 	select(id: string): void {
 		this.selectedId = id;
+	}
+
+	private inPanel(id: string | undefined): boolean {
+		return id !== undefined && this.homeOf(id) === 'panel';
+	}
+
+	/** Where the demo belongs now; the phone and an untouched lesson keep every demo in the conversation. */
+	homeOf(id: string): DemoHome {
+		if (lessonDemoPlacement.effective === 'panel')
+			return this.returned.has(id) ? 'conversation' : 'panel';
+		return this.hostOpen && this.dockedId === id ? 'panel' : 'conversation';
+	}
+
+	/** The learner picked this demo for the tab (its chooser, a card's Show or Move to panel). */
+	choose(id: string): void {
+		this.returned.delete(id);
+		this.dockedId = id;
+		this.selectedId = id;
+	}
+
+	/** The learner moved a demo back to its card; a keyboard move puts focus on the card's button. */
+	moveBack(id: string, keyboard = false): void {
+		this.returned.add(id);
+		if (this.dockedId === id) this.dockedId = null;
+		if (this.selectedId === id) this.selectedId = null;
+		this.pendingFocus = keyboard ? { id, side: 'card' } : null;
+	}
+
+	/** Asks the layout to open the tab on this demo; a keyboard move puts focus on the tab's button. */
+	showInPanel(id: string, keyboard = false): void {
+		this.choose(id);
+		this.pendingFocus = keyboard ? { id, side: 'panel' } : null;
+		sidePanelNotices.request = { sessionId: this.sessionId, tab: LESSON_DEMOS_TAB, itemId: id, label: '' };
+	}
+
+	/** Where the tab's host stands: closing the panel (or leaving the phone screen) returns the docked demo,
+	 * and a tab that comes to the front docks the demo on show, as the Demos tab always showed one.
+	 */
+	setView(hostOpen: boolean, tabVisible: boolean): void {
+		if (!hostOpen && this.hostOpen) this.dockedId = null;
+		this.hostOpen = hostOpen;
+		if (tabVisible && !this.tabWasVisible && this.dockedId === null && this.selected)
+			this.dockedId = this.selected.id;
+		this.tabWasVisible = tabVisible;
 	}
 
 	/** The tab is in front: the demo on show stays, whatever arrives. */
@@ -100,6 +172,7 @@ export class LessonDemos {
 	}
 
 	dispose(): void {
+		this.frames.dispose();
 		announcedDemos.set(this.sessionId, [...this.known]);
 		sidePanelNotices.markSeen(this.sessionId, LESSON_DEMOS_TAB);
 	}

@@ -1,44 +1,68 @@
 <script lang="ts">
+	import { onDestroy } from 'svelte';
+	import { layout } from '#lib/layout/tiers.svelte.js';
+	import { scheduleCleanup } from '#lib/layout/idle-cleanup.js';
 	import DemoControls from './demo-controls.svelte';
-	import DemoFrame from './demo-frame.svelte';
-	import { demoLoadMargin, demoFrameMounted, type DemoResult } from './jobs.js';
+	import { DemoFrames } from './demo-frames.svelte.js';
+	import DemoSlot from './demo-slot.svelte';
+	import { holdReading } from './hold-reading.js';
+	import type { LessonDemos } from './lesson-demos.svelte.js';
+	import { demoLoadMargin, demoFrameMounted, DEMO_NEAR_MS, type DemoResult } from './jobs.js';
 
 	let {
 		result,
 		inverted,
 		oninvert,
-		onsenderror
+		onsenderror,
+		lesson,
+		id
 	}: {
 		result: DemoResult;
 		inverted: boolean;
 		oninvert: (value: boolean) => void;
 		onsenderror?: (text: string) => void;
+		/** The lesson this card belongs to, which can dock the demo in its Demos tab; none keeps it here. */
+		lesson?: LessonDemos;
+		/** The demo's id in the lesson (its delivery marker). */
+		id?: string;
 	} = $props();
-	let frameHeight = $state<number | null>(null);
+
+	const ownFrames = new DemoFrames(() => 'card');
+	onDestroy(() => ownFrames.dispose());
+	const frames = $derived(lesson?.frames ?? ownFrames);
+	const key = $derived(id ?? 'demo');
+	const docked = $derived(Boolean(lesson && id && lesson.homeOf(id) === 'panel'));
+	const canDock = $derived(Boolean(lesson && id) && layout.tier !== 'phone');
 
 	let card = $state<HTMLDialogElement>();
 	let zoomed = $state(false);
 	let heldHeight = $state(0);
 	let area = $state<HTMLDivElement>();
 	let unloadedAreaHeight = $state(0);
-	let near = $state(false);
-	const mounted = $derived(demoFrameMounted(near, zoomed));
-	const placeholderStyle = $derived(`height: ${frameHeight ?? 360}px`);
+	let nearSettled = $state(false);
+	const mounted = $derived(demoFrameMounted(nearSettled, zoomed) && !docked);
 
+	/** A card passed in a quick scroll starts nothing: it must stay near for a moment first. */
 	$effect(() => {
 		if (!card) return;
 		const root = card.closest<HTMLElement>('[data-slot="message-scroller-viewport"]');
 		const sized = root ?? document.documentElement;
 		let observer: IntersectionObserver | undefined;
 		let observedHeight = -1;
+		let dwell: ReturnType<typeof setTimeout> | undefined;
 		const watchNearness = () => {
 			if (sized.clientHeight === observedHeight) return;
 			observedHeight = sized.clientHeight;
 			observer?.disconnect();
 			observer = new IntersectionObserver(
 				(entries) => {
-					near = entries[entries.length - 1].isIntersecting;
-					if (!near && area) unloadedAreaHeight = area.offsetHeight;
+					clearTimeout(dwell);
+					if (entries[entries.length - 1].isIntersecting) {
+						dwell = setTimeout(() => (nearSettled = true), DEMO_NEAR_MS);
+						return;
+					}
+					if (area) unloadedAreaHeight = area.offsetHeight;
+					nearSettled = false;
 				},
 				{ root, rootMargin: demoLoadMargin(observedHeight) }
 			);
@@ -47,9 +71,38 @@
 		const resizeObserver = new ResizeObserver(watchNearness);
 		resizeObserver.observe(sized);
 		return () => {
+			clearTimeout(dwell);
 			resizeObserver.disconnect();
 			observer?.disconnect();
 		};
+	});
+
+	/** Unloading a frame leaves memory to collect once the page is quiet. */
+	$effect(() => {
+		if (mounted) return () => scheduleCleanup();
+	});
+
+	/** The card changes height when its demo goes to or comes from the tab: the reading position stays. */
+	let restoreReading: (() => void) | undefined;
+	$effect.pre(() => {
+		void docked;
+		restoreReading = card ? holdReading(card) : undefined;
+	});
+	$effect(() => {
+		void docked;
+		restoreReading?.();
+		restoreReading = undefined;
+	});
+	$effect(() => {
+		if (docked && zoomed) card?.close();
+	});
+	$effect(() => {
+		const wanted = lesson?.pendingFocus;
+		if (!lesson || !wanted || wanted.side !== 'card' || wanted.id !== id || docked || !card) return;
+		card
+			.querySelector<HTMLElement>('[data-testid="demo-move-to-panel"]')
+			?.focus({ preventScroll: true });
+		lesson.pendingFocus = null;
 	});
 
 	function toggleZoom() {
@@ -58,6 +111,15 @@
 		heldHeight = card.offsetHeight;
 		zoomed = true;
 		card.showModal();
+	}
+
+	function moveToPanel(keyboard: boolean) {
+		if (zoomed) card?.close();
+		if (lesson && id) lesson.showInPanel(id, keyboard);
+	}
+
+	function moveBack(keyboard: boolean) {
+		if (lesson && id) lesson.moveBack(id, keyboard);
 	}
 </script>
 
@@ -90,33 +152,53 @@
 					</span>
 					<span class="truncate text-xs font-medium tracking-wide">{result.title}</span>
 				</div>
-				<DemoControls
-					title={result.title}
-					html={result.html}
-					{inverted}
-					{oninvert}
-					{zoomed}
-					ontogglezoom={toggleZoom}
-				/>
+				{#if docked}
+					<div class="flex shrink-0 items-center gap-2" data-testid="demo-docked-row">
+						<span class="text-xs text-muted-foreground">In the Demos panel</span>
+						<button
+							type="button"
+							class="rounded-md border px-2 py-1 text-xs font-medium hover:bg-accent"
+							onclick={() => id && lesson?.showInPanel(id, false)}
+							data-testid="demo-show-in-panel"
+						>
+							Show
+						</button>
+						<button
+							type="button"
+							class="rounded-md border px-2 py-1 text-xs font-medium hover:bg-accent"
+							onclick={(event) => moveBack(event.detail === 0)}
+							data-testid="demo-move-back"
+						>
+							Move back
+						</button>
+					</div>
+				{:else}
+					<DemoControls
+						title={result.title}
+						html={result.html}
+						{inverted}
+						{oninvert}
+						{zoomed}
+						ontogglezoom={toggleZoom}
+						onmovetopanel={canDock ? moveToPanel : undefined}
+					/>
+				{/if}
 			</div>
-			<div bind:this={area} style:min-height={mounted ? undefined : `${unloadedAreaHeight}px`}>
-				{#if mounted}
-					<DemoFrame
+			{#if !docked}
+				<div bind:this={area} style:min-height={mounted ? undefined : `${unloadedAreaHeight}px`}>
+					<DemoSlot
+						{frames}
+						id={key}
+						place="card"
 						html={result.html}
 						title={result.title}
 						{inverted}
-						bind:height={frameHeight}
+						attached={mounted}
 						onescape={() => card?.close()}
 						{onsenderror}
 					/>
-				{:else}
-					<div
-						class="mt-2 box-content w-full rounded-lg border bg-white"
-						style={placeholderStyle}
-						data-testid="demo-placeholder"
-					></div>
-				{/if}
-			</div>
+				</div>
+			{/if}
 		</div>
 	</dialog>
 	{#if zoomed}<div
