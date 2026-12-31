@@ -142,10 +142,14 @@ def read_pi_transcript(
     Pi's entry ids are short and unique only within one file, so each is prefixed with the conversation.
     """
     messages = []
+    header_read = False
     for number, line in jsonl_objects(path, should_stop):
-        if number == 1:
+        if not header_read:
+            if number == 1 and line.get("type") == "title":  # Oh My Pi's title line
+                continue
             if line.get("type") != "session" or line.get("version") != 3:
                 raise TranscriptUnreadable("The file is not a version 3 pi session")
+            header_read = True
             continue
         message = line.get("message")
         if line.get("type") != "message" or not isinstance(message, dict):
