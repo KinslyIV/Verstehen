@@ -1,5 +1,5 @@
 import json
-from collections.abc import Collection
+from collections.abc import Collection, Sequence
 from datetime import UTC, datetime
 from typing import Literal
 
@@ -7,6 +7,7 @@ from aiosqlite import Connection
 from pydantic import BaseModel, JsonValue
 
 from verstehen.store.database import Database
+from verstehen.store.external_conversations import ConversationKey, TranscriptMessage
 
 
 class CodeSession(BaseModel):
@@ -75,6 +76,16 @@ class CodeSessionsStore:
             row = await cursor.fetchone()
         return row[0] if row is not None else None
 
+    async def project_session(
+        self, connection: Connection, kind: str, path: str
+    ) -> str | None:
+        async with connection.execute(
+            "SELECT session_id FROM code_projects WHERE kind = ? AND path = ?",
+            (kind, path),
+        ) as cursor:
+            row = await cursor.fetchone()
+        return row[0] if row is not None else None
+
     async def local_folders(
         self, connection: Connection, agent: str, conversation_id: str
     ) -> list[tuple[str, str]]:
@@ -109,8 +120,8 @@ class AgentConversation(BaseModel):
 
 
 class CodeAgentConversationsStore:
-    """Remember which agent conversation each Code agent pane runs (the row a restart resumes) and
-    every conversation a Code session has had (the history extraction reads). Never synced.
+    """Remember each Code agent pane's conversation (the row a restart resumes), every conversation
+    a Code session has had, and the prose retained from them. Never synced.
     """
 
     def __init__(self, database: Database):
@@ -199,6 +210,49 @@ class CodeAgentConversationsStore:
             )
             for row in rows
         ]
+
+    async def save_messages(
+        self,
+        session_id: str,
+        conversation_id: str,
+        messages: Sequence[TranscriptMessage],
+    ) -> None:
+        """Retain new prose of a conversation in the session's history, unless it is paused externally.
+        The pause is checked by the insert itself, so one made while the file was read still applies.
+        """
+        async with self.database.transaction() as connection:
+            await connection.executemany(
+                "INSERT INTO code_agent_messages "
+                "(session_id, conversation_id, message_id, role, text) "
+                "SELECT h.session_id, h.conversation_id, ?, ?, ? "
+                "FROM code_agent_conversation_history h "
+                "WHERE h.session_id = ? AND h.conversation_id = ? AND NOT EXISTS ("
+                "SELECT 1 FROM external_code_conversations c WHERE c.agent = h.agent "
+                "AND c.conversation_id = h.conversation_id AND c.active = 0) "
+                "ON CONFLICT (session_id, conversation_id, message_id) DO NOTHING",
+                ((m.id, m.role, m.text, session_id, conversation_id) for m in messages),
+            )
+
+    async def retained_messages(
+        self, session_id: str
+    ) -> dict[ConversationKey, list[TranscriptMessage]]:
+        """The prose retained for the session, the earliest conversation first."""
+        async with self.database.read() as connection:
+            rows = await connection.execute_fetchall(
+                "SELECT h.agent, h.conversation_id, m.message_id, m.role, m.text "
+                "FROM code_agent_messages m JOIN code_agent_conversation_history h "
+                "ON h.session_id = m.session_id AND h.conversation_id = m.conversation_id "
+                "WHERE m.session_id = ? "
+                "ORDER BY h.recorded_at, h.conversation_id, m.id",
+                (session_id,),
+            )
+        retained: dict[ConversationKey, list[TranscriptMessage]] = {}
+        for agent, conversation_id, message_id, role, text in rows:
+            key = ConversationKey(agent=agent, conversation_id=conversation_id)
+            retained.setdefault(key, []).append(
+                TranscriptMessage(message_id, role, text)
+            )
+        return retained
 
     async def delete_pane(self, session_id: str, pane_id: str) -> None:
         async with self.database.transaction() as connection:

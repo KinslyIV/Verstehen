@@ -6,3 +6,7 @@ test('saved_session_evidence_tools_are_built_in', () => {
 	expect(isBuiltInTool('grep_sessions')).toBe(true);
 	expect(isBuiltInTool('hello_greet')).toBe(false);
 });
+
+test('list_attached_files_is_built_in', () => {
+	expect(isBuiltInTool('list_attached_files')).toBe(true);
+});

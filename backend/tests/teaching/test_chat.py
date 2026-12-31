@@ -7,6 +7,7 @@ from pydantic_ai.messages import ModelRequest, ToolReturnPart
 from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
 
 from backend.tests.session.test_turns import completed, turn_service_context
+from backend.tests.teaching.test_session_search import Saved
 from verstehen.app import create_app
 from verstehen.config import Settings as LaunchSettings
 from verstehen.providers.accounts import Account
@@ -17,6 +18,7 @@ from verstehen.providers.resolve import ResolvedModel
 from verstehen.session.turns import TurnInput, TurnService, TurnState
 from verstehen.store.database import open_database
 from verstehen.store.entries import (
+    LOCAL_ONLY_SYNC_PLACEHOLDER,
     AssistantEntry,
     MarkerEntry,
     TextPart,
@@ -40,6 +42,7 @@ from verstehen.store.settings import (
     Settings,
     SettingsStore,
 )
+from verstehen.store.sync import SyncStore
 from verstehen.teaching.chat import ChatAccountStatus, ChatSearchKeysStatus
 from verstehen.teaching.prompts import (
     CHAT_SHARED_FRAGMENTS,
@@ -152,6 +155,8 @@ def test_chat_agent_toolset_and_instructions(tmp_path: Path):
                 "ls",
                 "find",
                 "grep",
+                "list_attached_files",
+                "grep_sessions",
                 "research",
                 "pdf",
             }
@@ -1062,5 +1067,70 @@ def test_prepare_session_rejects_more_than_64_unique_propositions(tmp_path: Path
             assert isinstance(results["p_64"].details, dict)
             propositions = results["p_64"].details["propositions"]
             assert isinstance(propositions, list) and len(propositions) == 64
+
+    asyncio.run(scenario())
+
+
+def test_code_prose_in_tool_results_stays_on_this_device(tmp_path: Path):
+    async def scenario():
+        replies: list = []
+
+        async def stream(messages, info: AgentInfo):
+            yield replies.pop(0)
+
+        model = FunctionModel(stream_function=stream)
+        async with turn_service_context(tmp_path, model) as (service, _):
+            database = service.sessions_store.database
+            saved = Saved(database)
+            teach = await saved.lesson("teach", "needle in a lesson")
+            code = await saved.code("c1", ("m1", "needle in private code"))
+            searches = calls(
+                ("read_session", {"session_id": code}, "read_code"),
+                ("read_session", {"session_id": teach}, "read_teach"),
+                ("grep_sessions", {"pattern": "needle"}, "grep_code"),
+                ("grep_sessions", {"pattern": "needle", "kind": "teach"}, "grep_teach"),
+            )
+            replies.extend([searches, "Found it."])
+            session_id = await chat_session(service)
+            await run_turn(service, session_id, TurnInput(type="text", text="Find"))
+
+            async def local_results() -> dict[str, ToolResultEntry]:
+                return {
+                    entry.tool_call_id: entry
+                    for entry in await service.entries_store.list(session_id)
+                    if isinstance(entry, ToolResultEntry)
+                }
+
+            async def synced_results() -> dict[str, tuple[str, object]]:
+                async with database.read() as connection:
+                    rows = await connection.execute_fetchall(
+                        "SELECT payload FROM sync_log WHERE entity = 'entry' "
+                        "AND session_id = ? ORDER BY change_seq",
+                        (session_id,),
+                    )
+                entries = [json.loads(row[0])["payload"] for row in rows]
+                return {
+                    entry["tool_call_id"]: (entry["text"], entry["details"])
+                    for entry in entries
+                    if entry["kind"] == "tool_result"
+                }
+
+            local = await local_results()
+            for call_id in ("read_code", "grep_code"):
+                assert "needle in private code" in local[call_id].text
+                assert local[call_id].details == {"local_only": True}
+            placeholder = (LOCAL_ONLY_SYNC_PLACEHOLDER, {"local_only": True})
+
+            async def assert_redacted() -> None:
+                synced = await synced_results()
+                assert synced["read_code"] == synced["grep_code"] == placeholder
+                for call_id in ("read_teach", "grep_teach"):
+                    assert "needle in a lesson" in synced[call_id][0]
+                    assert synced[call_id] == (local[call_id].text, None)
+
+            await assert_redacted()
+            assert await SyncStore(database).seed_initial_snapshot() > 0
+            await assert_redacted()
+            assert await local_results() == local
 
     asyncio.run(scenario())

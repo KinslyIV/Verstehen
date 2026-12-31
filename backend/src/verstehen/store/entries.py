@@ -2,7 +2,7 @@ import json
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from typing import Annotated, List, Literal
+from typing import Annotated, Any, List, Literal
 from uuid import uuid4
 
 from aiosqlite import Connection
@@ -282,6 +282,25 @@ def delivered_job_id(entry: Entry) -> str | None:
     return None
 
 
+LOCAL_ONLY_SYNC_PLACEHOLDER = "[Local Code conversation excerpt omitted from sync.]"
+
+
+def sync_entry_payload(payload: dict[str, Any]) -> dict[str, Any]:
+    """The entry as it may leave this device: a local-only tool result loses its text."""
+    details = payload.get("details")
+    if (
+        payload.get("kind") == "tool_result"
+        and isinstance(details, dict)
+        and details.get("local_only") is True
+    ):
+        return {
+            **payload,
+            "text": LOCAL_ONLY_SYNC_PLACEHOLDER,
+            "details": {"local_only": True},
+        }
+    return payload
+
+
 async def insert_entry(connection: Connection, session_id: str, entry: Entry) -> bool:
     """Append the entry at the session's next sequence number; false when its id exists or was rewound."""
     if await is_tombstoned(connection, "entry", entry.entry_id):
@@ -348,7 +367,9 @@ class EntriesStore:
                         "session_id": session_id,
                         "entry_id": entry.entry_id,
                         "kind": entry.kind,
-                        "payload": json.loads(ENTRY.dump_json(entry).decode()),
+                        "payload": sync_entry_payload(
+                            json.loads(ENTRY.dump_json(entry).decode())
+                        ),
                         "created_at": entry.created_at.isoformat(),
                     },
                 )

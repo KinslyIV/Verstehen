@@ -92,8 +92,12 @@ def test_session_tools_and_their_prompt_follow_the_setting_on_learning_agents(
     learning = role != "chat"
     tools = seen["tools"]
     assert isinstance(tools, set)
-    assert ({"query_sessions", "grep_sessions"} <= tools) == (enabled and learning)
-    assert not ({"query_sessions", "grep_sessions"} & tools) or learning
+    if learning:
+        assert ({"query_sessions", "grep_sessions"} <= tools) == enabled
+        assert not ({"query_sessions", "grep_sessions"} & tools) or enabled
+    else:
+        assert "query_sessions" not in tools
+        assert "grep_sessions" in tools
     assert (EVIDENCE_PROMPT in str(seen["instructions"])) == (enabled and learning)
 
 

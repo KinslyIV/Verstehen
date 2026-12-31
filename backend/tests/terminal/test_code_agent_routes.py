@@ -1,6 +1,8 @@
 import asyncio
 import json
+import os
 import shutil
+import subprocess
 from collections.abc import Awaitable, Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
@@ -14,8 +16,17 @@ from starlette.responses import JSONResponse
 from verstehen.api.code import RestoreInput, restore_code_session
 from verstehen.app import create_app
 from verstehen.config import TOKEN_COOKIE, Settings
-from verstehen.store.code_sessions import AgentConversation
-from verstehen.store.graph import GraphNode
+from verstehen.graph.code_transcripts import read_transcript
+from verstehen.store.code_sessions import AgentConversation, CodeSessionsStore
+from verstehen.store.database import Database
+from verstehen.store.entries import UserEntry
+from verstehen.store.external_conversations import (
+    ConversationKey,
+    ExternalConversationsStore,
+)
+from verstehen.store.graph import GraphNode, SourceFolder, SourcePlacement
+from verstehen.store.session_files import AttachedPath
+from verstehen.store.syllabi import FolderSyllabus, SyllabiStore
 from verstehen.terminal.code_agent import CodeAgentLaunch
 
 DESKTOP_TOKEN = "test-token-" * 8
@@ -31,6 +42,10 @@ MCP_TOOLS = {
     "read_graph_node",
     "list_sessions_and_folders",
     "read_session",
+    "grep_sessions",
+    "read_folder_syllabus",
+    "get_current_session",
+    "list_attached_files",
 }
 
 
@@ -109,7 +124,7 @@ def open_pane(client: Backend, tmp_path: Path, kind: str = "claude"):
     return session_id, terminal
 
 
-def test_the_mcp_endpoint_lists_the_four_knowledge_tools_for_a_pane_token(
+def test_the_mcp_endpoint_lists_the_read_only_tools_for_a_pane_token(
     client: Backend, tmp_path: Path
 ):
     open_pane(client, tmp_path)
@@ -147,6 +162,146 @@ def test_an_mcp_tool_call_reads_the_knowledge_graph(client: Backend, tmp_path: P
     assert result["isError"] is False
     listing = json.loads(result["content"][0]["text"])
     assert [node["name"] for node in listing["nodes"]] == ["Recursion"]
+
+
+def claude_line(uuid: str, role: str, text: str) -> str:
+    message = {"content": text}
+    return json.dumps({"uuid": uuid, "type": role, "message": message}) + "\n"
+
+
+def finish_turn(client: Backend, transcript: Path) -> None:
+    response = client.post(
+        "/api/code/agent-turn",
+        content=json.dumps(
+            {"session_id": "conv-1", "transcript_path": str(transcript)}
+        ),
+        headers=pane_headers(),
+    )
+    assert response.status_code == 204
+
+
+def retained(client: Backend, session_id: str) -> list[tuple[str, str, str]]:
+    store = client.app.state.code_agent_conversations_store
+    return [
+        (message.id, message.role, message.text)
+        for messages in client.run(store.retained_messages, session_id).values()
+        for message in messages
+    ]
+
+
+def bind_external_conversation(
+    client: Backend, tmp_path: Path, session_id: str
+) -> ConversationKey:
+    """An active external conversation with the id of the pane's conversation."""
+    database = client.app.state.database
+    key = ConversationKey(agent="claude", conversation_id="conv-1")
+
+    async def bind():
+        async with database.transaction() as connection:
+            project_id = await CodeSessionsStore(database).bind_project(
+                connection, "folder", str(tmp_path / "project"), session_id
+            )
+            await ExternalConversationsStore(database).activate(
+                connection, key, project_id
+            )
+
+    client.run(bind)
+    return key
+
+
+async def pause_conversation(database: Database, key: ConversationKey) -> None:
+    async with database.transaction() as connection:
+        await ExternalConversationsStore(database).pause(connection, key)
+
+
+def test_a_turn_retains_its_prose_locally_once(client: Backend, tmp_path: Path):
+    session_id, _ = open_pane(client, tmp_path)
+    transcript = tmp_path / "conv-1.jsonl"
+    transcript.write_text(
+        claude_line("q1", "user", "What is a stack?")
+        + claude_line("a1", "assistant", "Last in, first out.")
+    )
+    synced: list[bool] = []
+    client.app.state.database.on_sync_write = lambda: synced.append(True)
+
+    finish_turn(client, transcript)
+    with transcript.open("a") as file:
+        file.write(claude_line("q2", "user", "And a queue?"))
+    finish_turn(client, transcript)
+
+    assert retained(client, session_id) == [
+        ("q1", "learner", "What is a stack?"),
+        ("a1", "agent", "Last in, first out."),
+        ("q2", "learner", "And a queue?"),
+    ]
+    assert synced == []
+
+    deleted = client.http.delete(
+        f"/api/sessions/{session_id}",
+        headers={"Cookie": f"{TOKEN_COOKIE}={DESKTOP_TOKEN}"},
+    )
+    assert deleted.status_code == 200
+    assert retained_rows(client) == 0
+
+
+def retained_rows(client: Backend) -> int:
+    async def count():
+        async with client.app.state.database.read() as connection:
+            rows = await connection.execute_fetchall(
+                "SELECT COUNT(*) FROM code_agent_messages"
+            )
+        return list(rows)[0][0]
+
+    return client.run(count)
+
+
+@pytest.mark.parametrize("content", [None, "not json\n"])
+def test_an_unreadable_transcript_still_records_the_turn(
+    client: Backend, tmp_path: Path, content: str | None
+):
+    session_id, _ = open_pane(client, tmp_path)
+    transcript = tmp_path / "conv-1.jsonl"
+    if content is not None:
+        transcript.write_text(content)
+
+    finish_turn(client, transcript)
+
+    store = client.app.state.code_agent_conversations_store
+    assert client.run(store.get, session_id, "p1") is not None
+    assert retained(client, session_id) == []
+
+
+def test_a_turn_of_an_externally_paused_conversation_retains_nothing(
+    client: Backend, tmp_path: Path
+):
+    session_id, _ = open_pane(client, tmp_path)
+    transcript = tmp_path / "conv-1.jsonl"
+    transcript.write_text(claude_line("q1", "user", "Private"))
+    key = bind_external_conversation(client, tmp_path, session_id)
+    client.run(pause_conversation, client.app.state.database, key)
+
+    finish_turn(client, transcript)
+
+    assert retained(client, session_id) == []
+
+
+def test_a_pause_made_while_the_transcript_is_read_retains_nothing(
+    client: Backend, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    session_id, _ = open_pane(client, tmp_path)
+    transcript = tmp_path / "conv-1.jsonl"
+    transcript.write_text(claude_line("q1", "user", "Private"))
+    key = bind_external_conversation(client, tmp_path, session_id)
+
+    def pause_then_read(*args):
+        client.run(pause_conversation, client.app.state.database, key)
+        return read_transcript(*args)
+
+    monkeypatch.setattr("verstehen.api.code_agent.read_transcript", pause_then_read)
+
+    finish_turn(client, transcript)
+
+    assert retained(client, session_id) == []
 
 
 def test_the_mcp_endpoint_also_answers_a_client_that_initializes_first(
@@ -676,3 +831,209 @@ def test_restore_waiting_for_the_session_lock_cannot_reopen_a_closed_window(
         assert not state.terminal_service.list_session(session_id)
 
     client.run(restore_during_close)
+
+
+def pane_tool(client: Backend, name: str, **arguments: object) -> dict[str, Any]:
+    """A tool call of the embedded pane's agent."""
+    response = client.post(
+        "/api/code/mcp",
+        content=rpc("tools/call", {"name": name, "arguments": arguments}),
+        headers={**MCP_HEADERS, **pane_headers()},
+    )
+    return rpc_result(response)
+
+
+def local_tool(
+    client: Backend, name: str, started_in: Path | None = None, **arguments: object
+) -> dict[str, Any]:
+    """A tool call of an external local client, started in the folder `started_in`."""
+    plain = {**MCP_HEADERS, "Cookie": f"{TOKEN_COOKIE}={DESKTOP_TOKEN}"}
+    headers = {key.encode(): value.encode() for key, value in plain.items()}
+    if started_in is not None:
+        headers[b"X-Verstehen-Cwd"] = os.fsencode(started_in)
+    response = client.http.post(
+        "/api/code/external/mcp",
+        content=rpc("tools/call", {"name": name, "arguments": arguments}),
+        headers=headers,
+    )
+    return response.json()["result"]
+
+
+def answer(result: dict[str, Any]) -> Any:
+    assert not result["isError"], result
+    return json.loads(result["content"][0]["text"])
+
+
+def table_rows(client: Backend, table: str) -> int:
+    async def count():
+        async with client.app.state.database.read() as connection:
+            rows = await connection.execute_fetchall(f"SELECT COUNT(*) FROM {table}")
+        return list(rows)[0][0]
+
+    return client.run(count)
+
+
+def place_in_folders(client: Backend, session_id: str) -> None:
+    """Put the session in Math/Calculus, where only Math has instructions."""
+    graph_store = client.app.state.session_service.graph_store
+    now = "2026-12-31T00:00:00+00:00"
+
+    async def place():
+        async with graph_store.transaction() as ledger:
+            math = SourceFolder(
+                id="math",
+                name="Math",
+                parent_id=None,
+                created_at=now,
+                instructions="Use examples.",
+            )
+            calculus = SourceFolder(
+                id="calculus", name="Calculus", parent_id="math", created_at=now
+            )
+            ledger.organization.folders.extend([math, calculus])
+            ledger.organization.placements[session_id] = SourcePlacement(
+                folder_id="calculus"
+            )
+
+    client.run(place)
+    client.run(
+        SyllabiStore(client.app.state.database).save,
+        "calculus",
+        FolderSyllabus(title="Analysis"),
+    )
+
+
+def test_an_embedded_pane_reads_its_own_session_files_and_syllabus(
+    client: Backend, tmp_path: Path
+):
+    session_id, _ = open_pane(client, tmp_path)
+    place_in_folders(client, session_id)
+    notes = tmp_path / "notes"
+    notes.mkdir()
+    client.run(
+        client.app.state.session_files_store.save_attachments,
+        session_id,
+        [AttachedPath(path=str(notes), kind="folder")],
+    )
+    files = [{"path": str(notes), "kind": "folder", "source": "session"}]
+
+    assert answer(pane_tool(client, "get_current_session")) == {
+        "linked": True,
+        "session_id": session_id,
+        "title": "project",
+        "project_folder": str(tmp_path / "project"),
+        "folder_id": "calculus",
+        "folder_path": "Math/Calculus",
+        "folder_instructions": "Use examples.",
+        "has_syllabus": True,
+        "attached_files": files,
+    }
+    assert answer(pane_tool(client, "list_attached_files")) == {
+        "session_id": session_id,
+        "files": files,
+    }
+    named = answer(local_tool(client, "list_attached_files", session_id=session_id))
+    assert named["files"] == files
+    unknown = local_tool(client, "list_attached_files", session_id="nope")
+    assert unknown["isError"]
+    assert "Unknown session_id" in unknown["content"][0]["text"]
+    read = answer(pane_tool(client, "read_folder_syllabus", folder_id="calculus"))
+    assert read["syllabus"]["title"] == "Analysis"
+
+
+def test_a_local_client_finds_the_session_of_its_project_without_creating_one(
+    client: Backend, tmp_path: Path
+):
+    project = tmp_path / "Übung"
+    project.mkdir()
+    git = ["git", "-C", str(project), "-c", "user.name=t", "-c", "user.email=t@t"]
+    for command in (["init", "-q"], ["commit", "-qm", "start", "--allow-empty"]):
+        subprocess.run([*git, *command], check=True)
+    worktree = tmp_path / "worktree"
+    subprocess.run([*git, "worktree", "add", "-q", str(worktree)], check=True)
+
+    assert answer(local_tool(client, "get_current_session", project)) == {
+        "linked": False,
+        "cwd": str(project),
+        "project_kind": "git",
+        "project_path": str(project / ".git"),
+    }
+    assert answer(local_tool(client, "list_attached_files", project)) == {
+        "session_id": None,
+        "files": [],
+        "note": "No Verstehen Code session is linked to this directory yet.",
+    }
+    assert table_rows(client, "sessions") == 0
+
+    created = client.post(
+        "/api/code/sessions",
+        json={"folder": str(project)},
+        headers={"Cookie": f"{TOKEN_COOKIE}={DESKTOP_TOKEN}"},
+    )
+    session_id = created.json()["id"]
+    for folder in (project, worktree):
+        linked = answer(local_tool(client, "get_current_session", folder))
+        assert (linked["linked"], linked["session_id"]) == (True, session_id)
+        assert linked["folder_id"] is None and linked["has_syllabus"] is False
+    explicit = answer(local_tool(client, "get_current_session", cwd=str(worktree)))
+    assert explicit["session_id"] == session_id
+    assert answer(local_tool(client, "list_attached_files", worktree)) == {
+        "session_id": session_id,
+        "files": [],
+    }
+
+    for invalid in ("", "relative/folder", str(tmp_path / "missing")):
+        refused = local_tool(client, "get_current_session", project, cwd=invalid)
+        assert refused["isError"], invalid
+        assert "absolute path" in refused["content"][0]["text"]
+    stale = answer(local_tool(client, "get_current_session", tmp_path / "gone"))
+    assert stale["linked"] is False and "absolute path" in stale["reason"]
+    nowhere = answer(local_tool(client, "get_current_session"))
+    assert nowhere["linked"] is False and "No current project" in nowhere["reason"]
+    assert table_rows(client, "sessions") == 1
+    assert table_rows(client, "code_projects") == 0
+
+
+def test_code_prose_is_read_and_searched_with_every_other_kind(
+    client: Backend, tmp_path: Path
+):
+    session_id, _ = open_pane(client, tmp_path)
+    transcript = tmp_path / "conv-1.jsonl"
+    transcript.write_text(
+        claude_line("q1", "user", "What is a monad?")
+        + claude_line("a1", "assistant", "A monoid of endofunctors.")
+    )
+    finish_turn(client, transcript)
+    transcript.unlink()
+    sessions_store = client.app.state.session_service.sessions_store
+    entries_store = client.app.state.session_service.entries_store
+    ids = {session_id}
+    for kind in ("teach", "practice", "chat"):
+        created = client.run(sessions_store.create, kind, None, kind)
+        client.run(
+            entries_store.append, created.id, [UserEntry(text=f"monad in {kind}")]
+        )
+        ids.add(created.id)
+
+    page = answer(pane_tool(client, "read_session", session_id=session_id))
+    assert [item["text"] for item in page["items"]] == [
+        "[USER] What is a monad?",
+        "[ASSISTANT] A monoid of endofunctors.",
+    ]
+    assert (page["kind"], page["total"], page["next_offset"]) == ("code", 2, None)
+    second = answer(
+        local_tool(client, "read_session", session_id=session_id, offset=1, limit=1)
+    )
+    assert [item["index"] for item in second["items"]] == [1]
+
+    for found in (
+        answer(pane_tool(client, "grep_sessions", pattern="monad")),
+        answer(local_tool(client, "grep_sessions", pattern="monad")),
+    ):
+        assert {hit["session_id"] for hit in found["hits"]} == ids
+        assert found["coverage"]["complete"]
+
+    key = bind_external_conversation(client, tmp_path, session_id)
+    client.run(pause_conversation, client.app.state.database, key)
+    paused = answer(pane_tool(client, "grep_sessions", pattern="monad", kind="code"))
+    assert paused["hits"] == []

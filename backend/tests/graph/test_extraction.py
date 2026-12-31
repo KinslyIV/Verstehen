@@ -13,7 +13,11 @@ from pydantic_ai.models.function import DeltaToolCall, FunctionModel
 
 from verstehen.graph.auditor import prepare_auditor_review, review_tool
 from verstehen.graph.candidates import CandidateNode
-from verstehen.graph.code_transcripts import external_message_id
+from verstehen.graph.code_transcripts import (
+    external_message_id,
+    read_claude_transcript,
+    read_code_session_messages,
+)
 from verstehen.graph.context import (
     GraphContext,
     GraphContextPick,
@@ -1946,6 +1950,133 @@ def test_embedded_extraction_skips_prose_already_extracted_externally(tmp_path):
             assert len(prompts) == 2
             assert "AGENT [new-answer]" in prompts[1]
             assert "AGENT [c-a1]" not in prompts[1]
+
+    asyncio.run(scenario())
+
+
+async def retain_transcript(
+    service: ExtractionService, session_id: str, transcript: Path
+) -> None:
+    await service.conversations_store.save_messages(
+        session_id, "conv-1", read_claude_transcript(transcript)
+    )
+
+
+async def session_messages(service: ExtractionService, session_id: str) -> list[str]:
+    messages = await read_code_session_messages(
+        session_id, service.conversations_store, service.external_conversations_store
+    )
+    return [message.id for message in messages]
+
+
+def test_retained_prose_is_extracted_and_quoted_after_its_transcript_is_deleted(
+    tmp_path,
+):
+    async def scenario():
+        prompts, system = [], []
+        async with pipeline(tmp_path, code_extractor(prompts, system)) as service:
+            session = await service.sessions_store.create("app", kind="code")
+            transcript = copy_fixture(tmp_path, "claude.jsonl", "claude.jsonl")
+            await record_conversation(
+                service, session.id, "p1", "claude", "conv-1", transcript
+            )
+            await retain_transcript(service, session.id, transcript)
+            transcript.unlink()
+
+            coverage = await service.code_coverage(session.id)
+            assert (coverage.total_messages, coverage.uncovered_count) == (4, 4)
+            await (await start_run(service, session.id))
+            assert "AGENT [c-a1] Calling a generator function" in prompts[0]
+            coverage = await service.code_coverage(session.id)
+            assert (coverage.covered_count, coverage.uncovered_count) == (4, 0)
+            assert (await session_messages(service, session.id))[:2] == ["c-u1", "c-a1"]
+
+            graph_service = GraphService(
+                service.graph_store,
+                service.sessions_store,
+                service.settings_store,
+                service.usage_store,
+                service,
+                AsyncMock(),
+                AsyncMock(),
+            )
+            graph = get_graph(await service.graph_store.read())
+            source = await graph_service.conversation_source(
+                graph.nodes[0].id, session.id
+            )
+            assert source.missing_count == 0
+            assert [message.matched for message in source.excerpts[0]] == [
+                False,
+                True,
+                False,
+            ]
+
+    asyncio.run(scenario())
+
+
+def test_prose_retained_both_ways_is_read_and_extracted_once(tmp_path):
+    async def scenario():
+        prompts, system = [], []
+        async with pipeline(tmp_path, code_extractor(prompts, system)) as service:
+            transcript = copy_fixture(tmp_path, "claude.jsonl", "claude.jsonl")
+            external = ExternalConversationService(service.sessions_store.database)
+            key = ConversationKey(agent="claude", conversation_id="conv-1")
+            active = await external.activate(
+                key, tmp_path, NativeTranscript(transcript)
+            )
+            await record_conversation(
+                service, active.session_id, "p1", "claude", "conv-1", transcript
+            )
+            await retain_transcript(service, active.session_id, transcript)
+            embedded = await service.sessions_store.create("Embedded", kind="code")
+            await record_conversation(
+                service, embedded.id, "p1", "claude", "conv-1", transcript
+            )
+            await retain_transcript(service, embedded.id, transcript)
+            transcript.unlink()
+
+            ids = await session_messages(service, active.session_id)
+            assert len(ids) == len(set(ids)) == 4
+            assert await session_messages(service, embedded.id) == ids
+            await (await start_run(service, active.session_id))
+            coverage = await service.code_coverage(embedded.id)
+            assert (coverage.total_messages, coverage.covered_count) == (4, 4)
+            assert await service.start(embedded.id) is None
+            assert len(prompts) == 1
+
+    asyncio.run(scenario())
+
+
+def test_a_paused_conversation_keeps_only_the_prose_retained_before_the_pause(
+    tmp_path,
+):
+    async def scenario():
+        async with pipeline(tmp_path, code_extractor([], [])) as service:
+            external = ExternalConversationService(service.sessions_store.database)
+            key = ConversationKey(agent="claude", conversation_id="conv-1")
+            await external.activate(key, tmp_path, NativeTranscript(path=None))
+            embedded = await service.sessions_store.create("Embedded", kind="code")
+            transcript = copy_fixture(tmp_path, "claude.jsonl", "claude.jsonl")
+            await record_conversation(
+                service, embedded.id, "p1", "claude", "conv-1", transcript
+            )
+            await retain_transcript(service, embedded.id, transcript)
+            before = await session_messages(service, embedded.id)
+            await external.pause(key)
+
+            with transcript.open("a", encoding="utf-8") as file:
+                message = {"content": "Written during the pause."}
+                file.write(
+                    json.dumps(
+                        {"type": "assistant", "uuid": "paused", "message": message}
+                    )
+                    + "\n"
+                )
+            await retain_transcript(service, embedded.id, transcript)
+
+            assert await session_messages(service, embedded.id) == before
+            coverage = await service.code_coverage(embedded.id)
+            assert coverage.total_messages == 4
 
     asyncio.run(scenario())
 

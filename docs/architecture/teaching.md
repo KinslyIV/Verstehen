@@ -112,7 +112,10 @@ retry counts still belong to the same run. `AgyTurn` owns stopping and persisten
   and `side_messages` tables) and `grep_sessions` (regex or literal search over the same rows).
   Each call reads every saved Teaching and Practice session fresh, including history before a
   compaction, and skips a session whose entries don't validate (counted in `coverage.skipped`).
-  Chat has neither. One call runs at a time, in a worker thread, within 5 seconds.
+  Chat and Code/external MCP instead use `chat/session_search.py`'s broad `grep_sessions` across
+  `teach`, `practice`, `chat`, and stored `code` prose (blanking paused external conversations and
+  counting unreadable Code conversations in `coverage.skipped`, with cooperative cancellation and a
+  5-second deadline). One tutor evidence call runs at a time, in a worker thread, within 5 seconds.
 - **Settings → Prompts** edits those overrides, as LH's per-segment editor does. `PromptOverridesService`
   (`sync/prompt_overrides.py`, in `sync/` because it reuses sync's safe write and delete of override
   files and its prompt lock) lists each agent's fragments (`GET /api/prompts`: shipped text, saved
@@ -134,23 +137,29 @@ retry counts still belong to the same run. `AgyTurn` owns stopping and persisten
   fragments are unavailable in the editor. Each file change is recorded with sync before returning.
   An older push acknowledgement cannot overwrite a pending local edit. Pulls apply in server
   sequence order, and a subsequent push reconciles the recorded local edit against that order.
-- **Code agents** (Claude Code and Codex panes in a Code session, [terminal](terminal.md#code-agents))
-  get the `code` prompt kind appended to their own system prompt: `code/00-base.md`, `code/10-tools.md`
-  plus `CODE_SHARED_FRAGMENTS` (voice, accuracy), composed with `compose_instructions(..., "code")` at
-  each launch and listed as **Code** in Settings → Prompts on the desktop app. Their four read-only
-  knowledge tools (`list_graph_nodes`, `read_graph_node`, `list_sessions_and_folders`,
-  `read_session`) live in `chat/knowledge_tools.py`, shared with the Chat agent and served over MCP at
-  `/api/code/mcp`.
+- **Code agents** (Claude Code, Codex, pi, and Oh My Pi panes and external integrations,
+  [terminal](terminal.md#code-agents)) get the `code` prompt kind appended to their own system
+  prompt: `code/00-base.md`, `code/10-tools.md` plus `CODE_SHARED_FRAGMENTS` (voice, accuracy),
+  composed with `compose_instructions(..., "code")` and listed as **Code** in Settings → Prompts on
+  the desktop app. Their 8 read-only MCP tools (`list_graph_nodes`, `read_graph_node`,
+  `list_sessions_and_folders`, `read_session` including Code prose, `grep_sessions`,
+  `read_folder_syllabus`, `get_current_session`, and `list_attached_files`) live in
+  `chat/knowledge_tools.py`, `chat/syllabus_tools.py`, and `chat/session_search.py`, served at
+  `/api/code/mcp` (embedded) and `/api/code/external/mcp` (external, via `verstehen mcp`).
 - **Chat sessions** (`kind = "chat"`) skip probing, planning, extraction, and plugin `turn-settled`
   observers (plugin agent hooks that target `chat` apply) and run the
   general chat agent (`teaching/chat/agent.py`): `chat/*.md` plus `CHAT_SHARED_FRAGMENTS` (voice,
   accuracy, learner files, side conversations, formatting; no `system-prompt.md`), the built-in
   chat tools (`list_prompts`, `read_prompt`, `read_settings`, `list_sessions_and_folders`,
-  `list_graph_nodes`, `read_graph_node`, `read_session`, `read_app_guide`, `read_mcp_servers`,
-  `prepare_session`, `propose_settings_change`, `propose_graph_changes`; `read_mcp_servers` is offered only when the MCP
+  `list_graph_nodes`, `read_graph_node`, `read_session` including Code prose, `grep_sessions`
+  across all session kinds, `read_folder_syllabus`, `read_app_guide`, `read_mcp_servers`,
+  `prepare_session`, `propose_settings_change`, `propose_graph_changes`, `propose_syllabus`;
+  `read_mcp_servers` is offered only when the MCP
   Servers plugin is running at turn setup, and refuses if it is disabled mid-turn), the
-  learner-file tools, and `research` / `pdf` background jobs (under Settings → Tools and background
-  consent). `read_settings` exposes only non-secret settings, safe account metadata, and boolean
+  learner-file tools (including `list_attached_files` with optional `session_id`; `30-learner-files.md`
+  and `practice/00-base.md` point agents to it instead of prompt injection), and `research` / `pdf`
+  background jobs (under Settings → Tools and background consent). Code tool results returned to
+  Chat carry `metadata={"local_only": True}` so sync redacts their text. `read_settings` exposes only non-secret settings, safe account metadata, and boolean
   search-key status. `read_session` formats readable history using `teacher_prose()`, `result_tree()`,
   `probe_done_result_ids()`, and `question_calls_of()`, scrubs base64 data URLs, and caps the
   serialized JSON response at 24,000 characters. `prepare_session` validates `folder_id`, strict live

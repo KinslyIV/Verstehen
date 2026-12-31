@@ -1,4 +1,5 @@
 import asyncio
+import logging
 from pathlib import Path
 from typing import Annotated
 
@@ -16,6 +17,7 @@ from verstehen.api.deps import (
     get_terminal_service,
 )
 from verstehen.api.sessions import ApiError
+from verstehen.graph.code_transcripts import TranscriptUnreadable, read_transcript
 from verstehen.graph.extraction_service import ExtractionService
 from verstehen.session.events import Notification
 from verstehen.session.sessions import SessionService
@@ -24,10 +26,12 @@ from verstehen.store.code_sessions import (
     CodeAgentConversationsStore,
     CodeSessionsStore,
 )
+from verstehen.store.external_conversations import NativeAgent
 from verstehen.terminal.code_agent import AGENT_TURN_PATH
 from verstehen.terminal.service import TerminalService
 from verstehen.terminal.transcript_files import find_codex_rollout
 
+logger = logging.getLogger(__name__)
 router = APIRouter(responses={400: {"model": ApiError}, 401: {"model": ApiError}})
 
 SessionServiceDependency = Annotated[SessionService, Depends(get_session_service)]
@@ -117,11 +121,39 @@ async def agent_turn(
                 transcript_path=transcript,
             )
         )
+    if transcript is not None:
+        await _retain_prose(
+            conversations_store,
+            terminal.session_id,
+            agent,
+            conversation_id,
+            Path(transcript),
+        )
     session_service.notifications.publish(
         Notification(type="chats-changed", session_id=terminal.session_id)
     )
     await extraction_service.trigger(terminal.session_id)
     return Response(status_code=204)
+
+
+async def _retain_prose(
+    conversations_store: CodeAgentConversationsStore,
+    session_id: str,
+    agent: NativeAgent,
+    conversation_id: str,
+    transcript: Path,
+) -> None:
+    """Keep the transcript's prose in case the agent later deletes the file. Holds no lock while
+    reading it; an unreadable one is left to coverage to report.
+    """
+    try:
+        messages = await asyncio.to_thread(
+            read_transcript, agent, transcript, conversation_id
+        )
+    except TranscriptUnreadable as error:
+        logger.info("No prose was retained for %s: %s", session_id, error.reason)
+        return
+    await conversations_store.save_messages(session_id, conversation_id, messages)
 
 
 def checked_transcript_path(path: str | None) -> str | None:
