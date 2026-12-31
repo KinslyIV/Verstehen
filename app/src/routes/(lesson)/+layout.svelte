@@ -49,6 +49,7 @@
 	import type { SessionController } from '#lib/session/controller.svelte.js';
 	import SessionPhaseMeta from '#lib/session/session-phase-meta.svelte';
 	import { SIDEBAR_COOKIE_NAME } from '#lib/components/ui/sidebar/constants.js';
+	import SidePanelNotices from '#lib/components/side-panel-notices.svelte';
 	import SidebarBehavior from '#lib/components/sidebar-behavior.svelte';
 	import ReconnectingLine from '#lib/components/reconnecting-line.svelte';
 	import TopBar from '#lib/components/top-bar.svelte';
@@ -57,6 +58,7 @@
 	import { plugins } from '#lib/plugins/plugins.svelte.js';
 	import type { AttachDestination, AttachImagesResult } from '#lib/plugins/types.js';
 	import { settingsOverlay } from '#lib/layout/settings-overlay.svelte.js';
+	import { sidePanelNotices, type SidePanelNotice } from '#lib/layout/side-panel-notices.svelte.js';
 	import { layout } from '#lib/layout/tiers.svelte.js';
 	import LazyView from '#lib/layout/lazy-view.svelte';
 	import { cn } from '#lib/utils.js';
@@ -206,6 +208,21 @@
 			else demos.unseen = true;
 		});
 	});
+	/** Opens the tab a message pointed at, selecting its item, once that session's tab exists. */
+	$effect(() => {
+		const request = sidePanelNotices.request;
+		if (!request || watched?.id !== request.sessionId) return;
+		if (!tabs.some((tab) => tab.value === request.tab)) return;
+		if (request.tab === 'demos' && !watched?.demos) return;
+		untrack(() => {
+			sidePanelNotices.request = null;
+			openRequestedTab(request);
+		});
+	});
+	function openRequestedTab(request: SidePanelNotice) {
+		if (request.tab === 'demos') watched?.demos?.select(request.itemId);
+		openTab(request.tab);
+	}
 	const shownPhoneLabel = $derived(tabs.find((tab) => tab.value === shownPhoneTab)?.label);
 	const pluginViewName = $derived(
 		plugins.runtimes.get(page.params.id ?? '')?.views.find((view) => view.id === page.params.view)
@@ -460,6 +477,8 @@
 
 	const place = (url?: URL) => (url ? url.pathname + url.search : '');
 	afterNavigate(({ from, to }) => {
+		const request = sidePanelNotices.request;
+		if (request && to?.params?.id !== request.sessionId) sidePanelNotices.request = null;
 		if (place(from?.url) !== place(to?.url)) {
 			phoneTab = null;
 			mainTab = null;
@@ -1014,6 +1033,7 @@
 			{/if}
 		</Resizable.PaneGroup>
 	</main>
+	{#if desktopClient}<SidePanelNotices />{/if}
 	{#if settingsOverlay.open}
 		<SettingsDialog />
 	{/if}

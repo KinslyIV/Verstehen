@@ -242,8 +242,36 @@ silent, each with the alternative:
   project it was not started in. No per-project authorization is added.
 - A rejected draft is stored beside the last working copy, so `before` and `after` edit the newest text.
 - The link is only returned for an unchecked demo.
-- A demo that arrives while the learner is on another page raises no signal; the tab shows it later.
 - On a phone the Demos tab only gets the dot and never opens by itself.
+
+**New demo notice ([plan](plans/code-demos.md)).** Choices made where the request was silent, each
+with the alternative:
+
+- **The notification names the demo.** `code-demos-changed` carries an optional `demo` (`id`, `title`),
+  set only when the demo passed its check, so a failed demo cannot reach a message by construction.
+  Alternative: refetch the list on every notification and guess which demo is new. Consequence: a
+  window that was closed or disconnected at the time never hears of it, which is the wanted "no replay".
+- **On screen means a live Demos controller.** A session counts as on screen while its
+  `CodeDemosController` exists. In the moment between opening a session and its record loading, an
+  arrival still shows a message, which the controller removes when it starts.
+- **One message per session and tab.** The latest wins and replaces its predecessor (and restarts its
+  8 seconds), so two different demos of one session show one message, while a later notebook tab would
+  show its own. Alternative: one per session. At most three show, newest first.
+- **One flag for row and tab.** The row dot is `DemoNotices.unseen`, the tab's own flag. That flag is
+  also set when a demo fails while the panel is hidden, so a session the learner left in that state
+  keeps a dot on its row, though a failure that happened off screen shows nothing. Alternative: a
+  second flag for arrivals only, which would let row and tab disagree.
+- **Placement.** The message is fixed at the top right, 3.5 rem below the top of the window (below the
+  36 px and 48 px bars, also when they float in), under dialogs and level with the floating sidebar.
+  Alternative: bottom corners, which sit over the composer and the question dock, or an in-layout notice,
+  which resizes terminals. A modal dialog makes it inert while open, and its 8 seconds keep counting.
+- **The row dot is a small primary-coloured dot** (no ring) named "New demo", before the spinner or the
+  amber waiting mark, so both can show together.
+- **An unanswered Open is dropped** when navigation ends on another session than the one it named.
+- **Phone tier.** A desktop client narrowed to the phone tier shows the message too, and Open uses the
+  phone's full-screen Demos tab. Only remote clients get nothing.
+- No browser flow was run for this change (the user asked for none); `code-demos-new-demo-notice` is
+  written but unverified.
 
 **Cross-device jobs.** SSH setup authorizes mapping management on the existing laptop pairing
 instead of replacing its token. A laptop connected with a pairing code can still sync and list

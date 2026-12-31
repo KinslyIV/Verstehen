@@ -35,6 +35,7 @@ from verstehen.local.server import check_demos_when_a_window_attaches
 from verstehen.local.window_link import WindowLink, Windows
 from verstehen.logs import HideDemoLinks
 from verstehen.session.code_demos import MAX_DEMO_BYTES, MAX_DEMOS_PER_SESSION
+from verstehen.session.events import Notification, Notifications, ShownDemo
 from verstehen.store.code_demos import TooManyDemos
 from verstehen.teaching.chat.demo_tool import DemoRefused
 
@@ -265,6 +266,77 @@ def test_an_embedded_agents_demo_goes_to_its_own_session_and_shows_in_the_tab(
         ("code-demos-changed", session_id)
     ]
     assert "link_token" not in item
+
+
+def test_a_demo_that_passed_names_itself_in_the_notification(
+    client: Backend, tmp_path: Path, window: Window
+):
+    session_id, _ = open_pane(client, tmp_path)
+    published = []
+    client.app.state.notifications.publish = published.append
+
+    show(client, html=GOOD)
+    show(client, html=GOOD + "<!-- v2 -->")
+
+    (item,) = demos_of(client, session_id)
+    assert [(e.session_id, e.demo) for e in published] == [
+        (session_id, ShownDemo(id=item["id"], title="Slope"))
+    ] * 2
+
+
+def test_a_demo_that_failed_its_check_names_nothing_in_the_notification(
+    client: Backend, tmp_path: Path, window: Window
+):
+    session_id, _ = open_pane(client, tmp_path)
+    show(client, html=GOOD)
+    published = []
+    client.app.state.notifications.publish = published.append
+
+    show(client, html=BROKEN)
+
+    assert [(e.type, e.session_id, e.demo) for e in published] == [
+        ("code-demos-changed", session_id, None)
+    ]
+
+
+def test_an_unchecked_demo_names_itself_only_when_its_check_passes_later(
+    client: Backend, tmp_path: Path, window: Window
+):
+    session_id, _ = open_pane(client, tmp_path)
+    window.open = False
+    published = []
+    client.app.state.notifications.publish = published.append
+    show(client, html=GOOD)
+    show(client, title="Broken one", html=BROKEN)
+    assert [e.demo for e in published] == [None, None]
+
+    published.clear()
+    window.open = True
+    run_waiting_checks(client)
+
+    by_title = {item["title"]: item["id"] for item in demos_of(client, session_id)}
+    assert [(e.session_id, e.demo) for e in published] == [
+        (session_id, ShownDemo(id=by_title["Slope"], title="Slope")),
+        (session_id, None),
+    ]
+
+
+def test_a_new_notification_stream_never_replays_a_shown_demo():
+    async def scenario() -> list[Notification | None]:
+        notifications = Notifications()
+        notifications.publish(
+            Notification(
+                type="code-demos-changed",
+                session_id="s1",
+                demo=ShownDemo(id="d1", title="Slope"),
+            )
+        )
+        stream = notifications.subscribe()
+        first = await anext(stream)
+        notifications.close()
+        return [first, *[event async for event in stream]]
+
+    assert asyncio.run(scenario()) == [None]
 
 
 def test_updating_a_demo_keeps_its_entry_and_the_list_is_newest_first(

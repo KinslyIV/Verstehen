@@ -16,6 +16,8 @@ import TopBarSelectionThreadPage from './top-bar-selection-thread-page.svelte';
 import './layout.css';
 import { scheduleCleanup } from '#lib/layout/idle-cleanup.js';
 import type { Notification } from '#lib/api/client.js';
+import { forgetDemoNotices, hasUnseenDemo } from '#lib/code/demos.svelte.js';
+import { sidePanelNotices } from '#lib/layout/side-panel-notices.svelte.js';
 import { returnPath } from '#lib/layout/return-path.svelte.js';
 import { settingsOverlay } from '#lib/layout/settings-overlay.svelte.js';
 import { compactMode } from '#lib/layout/compact-mode.svelte.js';
@@ -104,6 +106,18 @@ vi.mock('#lib/api/client.js', async (original) => {
 		listTerminalAgents: async () => [{ kind: 'shell', label: 'Shell' }],
 		getSessionCoverage: async () => ({ covered: 0, total: 0, running: false }),
 		getSessionFiles: sessionFilesRequests,
+		listCodeDemos: async () => [
+			{ id: 'd1', title: 'Slope', state: 'checked', error: null, updated_at: '1' },
+			{ id: 'd2', title: 'Orbit', state: 'checked', error: null, updated_at: '1' }
+		],
+		getCodeDemo: async (_session: string, id: string) => ({
+			id,
+			title: id === 'd2' ? 'Orbit' : 'Slope',
+			state: 'checked',
+			error: null,
+			updated_at: '1',
+			html: `<p>${id}</p>`
+		}),
 		getJobs: async () => ({ jobs: [], turn_in_flight: false }),
 		getExtractionStatus: async () => [],
 		getSideChats: async () => ({ threads: [], answering: {} }),
@@ -176,6 +190,9 @@ beforeEach(() => {
 		.mockReset()
 		.mockImplementation(async (id: string, title: string) => ({ id, title }));
 	settingsOverlay.close();
+	sidePanelNotices.messages = [];
+	sidePanelNotices.request = null;
+	forgetDemoNotices('code-other');
 	compactMode.set(false);
 	sessionStorage.clear();
 	returnPath.reset();
@@ -1582,4 +1599,146 @@ test('compact_mode_does_not_apply_to_a_tablet_and_shows_no_pin', async () => {
 	await expect.poll(() => barBox().height).toBe(48);
 	expect(sidebarRegion()?.dataset.floating).toBeUndefined();
 	expect(document.querySelector('[data-testid="top-bar-pin"]')).toBeNull();
+});
+
+const demoArrival = (sessionId: string) => ({
+	type: 'code-demos-changed' as const,
+	session_id: sessionId,
+	demo: { id: 'd2', title: 'Orbit' }
+});
+const requestDemos = () =>
+	(sidePanelNotices.request = {
+		sessionId: 'code-local',
+		tab: 'demos',
+		itemId: 'd2',
+		label: 'New demo: Orbit'
+	});
+
+test('a_demo_message_for_another_session_opens_it_and_marks_its_row_until_seen', async () => {
+	await render(Lesson, { sessionId: 'one' });
+	await expect.poll(() => subscribers.size).toBeGreaterThan(0);
+	for (const receive of subscribers) receive(demoArrival('code-other'));
+	const message = page.getByTestId('side-panel-notice');
+	await expect.element(message.getByText('New demo: Orbit')).toBeVisible();
+	expect(hasUnseenDemo('code-other')).toBe(true);
+
+	await message.getByRole('button', { name: 'Open', exact: true }).click();
+	expect(gotoCalls).toHaveBeenCalledWith('/session/code-other');
+	await expect.element(message).not.toBeInTheDocument();
+	expect(sidePanelNotices.request).toMatchObject({ sessionId: 'code-other', itemId: 'd2' });
+});
+
+test('a_pending_open_for_another_session_is_dropped_when_navigation_ends_elsewhere', async () => {
+	await render(Lesson, { sessionId: 'one' });
+	sidePanelNotices.request = { sessionId: 'code-other', tab: 'demos', itemId: 'd2', label: '' };
+	const arrive = (id: string) =>
+		navigated.forEach((callback) =>
+			callback({
+				from: null,
+				to: { url: new URL(`/session/${id}`, location.href), params: { id } }
+			})
+		);
+	arrive('code-other');
+	expect(sidePanelNotices.request).not.toBeNull();
+	arrive('one');
+	expect(sidePanelNotices.request).toBeNull();
+});
+
+test('open_shows_the_named_demo_from_a_closed_panel', async () => {
+	await render(Lesson, { sessionId: 'code-local' });
+	const toggle = page.getByRole('button', { name: 'Toggle right panel' });
+	await expect.element(toggle).toHaveAttribute('aria-expanded', 'false');
+
+	requestDemos();
+
+	await expect.element(toggle).toHaveAttribute('aria-expanded', 'true');
+	const panel = page.getByRole('complementary', { name: 'Files' });
+	await expect
+		.element(panel.getByRole('tab', { name: 'Demos', exact: true }))
+		.toHaveAttribute('aria-selected', 'true');
+	await expect.element(panel.getByTestId('demo-chooser')).toHaveTextContent('Orbit');
+	expect(sidePanelNotices.request).toBeNull();
+});
+
+test('open_shows_the_named_demo_when_the_panel_is_on_another_tab', async () => {
+	await render(Lesson, { sessionId: 'code-local' });
+	await page.getByRole('button', { name: 'Toggle right panel' }).click();
+	const panel = page.getByRole('complementary', { name: 'Files' });
+	await expect
+		.element(panel.getByRole('tab', { name: 'Files', exact: true }))
+		.toHaveAttribute('aria-selected', 'true');
+
+	requestDemos();
+
+	await expect
+		.element(panel.getByRole('tab', { name: 'Demos', exact: true }))
+		.toHaveAttribute('aria-selected', 'true');
+	await expect.element(panel.getByTestId('demo-chooser')).toHaveTextContent('Orbit');
+});
+
+test('open_shows_the_named_demo_when_demos_sits_in_the_main_pane', async () => {
+	await render(Lesson, { sessionId: 'code-local' });
+	await page.getByRole('button', { name: 'Toggle right panel' }).click();
+	const panel = page.getByRole('complementary', { name: 'Files' });
+	await panel.getByRole('tab', { name: 'Demos', exact: true }).click();
+	await panel.getByTestId('move-to-main').click();
+	const main = page.getByTestId('main-tab-screen');
+	await expect.element(main.getByTestId('demo-chooser')).toHaveTextContent('Slope');
+
+	requestDemos();
+
+	await expect.element(main.getByTestId('demo-chooser')).toHaveTextContent('Orbit');
+	await expect.element(page.getByTestId('main-tab-badge')).toHaveTextContent('Demos');
+});
+
+test('a_demo_passing_in_the_session_on_screen_behaves_as_before_and_shows_no_message', async () => {
+	await render(Lesson, { sessionId: 'code-local' });
+	await page.getByRole('button', { name: 'Toggle right panel' }).click();
+	await page
+		.getByRole('complementary', { name: 'Files' })
+		.getByRole('tab', { name: 'Demos', exact: true })
+		.click();
+	await expect.element(page.getByTestId('demo-chooser')).toBeVisible();
+
+	for (const receive of subscribers) receive(demoArrival('code-local'));
+
+	await expect.element(page.getByTestId('side-panel-notice')).not.toBeInTheDocument();
+	expect(hasUnseenDemo('code-local')).toBe(false);
+});
+
+test('a_message_leaves_the_composer_the_question_dock_and_the_bars_uncovered', async () => {
+	const covered = (message: Element, others: Element[]) =>
+		others.some((other) => {
+			const a = message.getBoundingClientRect();
+			const b = other.getBoundingClientRect();
+			return (
+				b.width > 0 && a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top
+			);
+		});
+	for (const [width, height, compact] of [
+		[1280, 800, false],
+		[1280, 800, true],
+		[800, 1280, false],
+		[360, 780, false]
+	] as const) {
+		await page.viewport(width, height);
+		compactMode.set(compact);
+		const screen = await render(Lesson, { page: SessionThreadPage, sessionId: 'with-question' });
+		await expect.element(page.getByTestId('question-dock')).toBeVisible();
+		for (const receive of subscribers) receive(demoArrival('code-other'));
+		const message = page.getByTestId('side-panel-notice');
+		await expect.element(message).toBeVisible();
+		if (compact) pointerAt(1);
+		const box = message.element().getBoundingClientRect();
+		expect(box.left).toBeGreaterThanOrEqual(0);
+		expect(box.right).toBeLessThanOrEqual(width);
+		const others = [
+			...page.getByTestId('top-bar').elements(),
+			...page.getByTestId('question-dock').elements(),
+			...page.getByRole('textbox').elements()
+		];
+		expect(covered(message.element(), others), `${width}x${height} compact ${compact}`).toBe(false);
+		sidePanelNotices.messages = [];
+		await screen.unmount();
+	}
 });

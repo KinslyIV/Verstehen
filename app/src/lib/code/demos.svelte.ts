@@ -1,6 +1,8 @@
 import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 import { ABORTED } from '#lib/abort.js';
 import { getCodeDemo, listCodeDemos, type CodeDemoItem } from '#lib/api/client.js';
+import { clientMode } from '#lib/api/connection.js';
+import { sidePanelNotices } from '#lib/layout/side-panel-notices.svelte.js';
 
 export const CODE_DEMOS_CHANGED = 'verstehen:code-demos-changed';
 
@@ -13,15 +15,37 @@ class DemoNotices {
 }
 
 const notices = new SvelteMap<string, DemoNotices>();
+/** The sessions whose Demos tab is on screen: they show their own arrivals. */
+const onScreen = new SvelteMap<string, CodeDemosController>();
 
-/** Forget a deleted session's unnoticed demos. */
+/** Forget a deleted session's unnoticed demos and their message. */
 export function forgetDemoNotices(sessionId: string): void {
 	notices.delete(sessionId);
+	sidePanelNotices.dismiss(sessionId, 'demos');
 }
 
 /** Whether a session has demos its learner has not noticed. */
 export function hasDemoNotices(sessionId: string): boolean {
 	return notices.has(sessionId);
+}
+
+/** Whether a session has a demo its learner has not seen yet (the dot on its row and tab). */
+export function hasUnseenDemo(sessionId: string): boolean {
+	return notices.get(sessionId)?.unseen ?? false;
+}
+
+/** A demo of `sessionId` just passed its check: unless that session is on screen, tell the learner. */
+export function demoArrived(sessionId: string, demo: { id: string; title: string }): void {
+	if (clientMode() === 'remote' || onScreen.has(sessionId)) return;
+	let entry = notices.get(sessionId);
+	if (!entry) notices.set(sessionId, (entry = new DemoNotices()));
+	entry.unseen = true;
+	sidePanelNotices.show({
+		sessionId,
+		tab: 'demos',
+		itemId: demo.id,
+		label: `New demo: ${demo.title}`
+	});
 }
 
 /** One Code session's demos: the list, the selected demo's checked copy, and what is new.
@@ -50,6 +74,8 @@ export class CodeDemosController {
 	constructor(readonly sessionId: string) {
 		this.notices = notices.get(sessionId) ?? new DemoNotices();
 		notices.set(sessionId, this.notices);
+		onScreen.set(sessionId, this);
+		sidePanelNotices.dismiss(sessionId, 'demos');
 		window.addEventListener(CODE_DEMOS_CHANGED, this.onChanged);
 		void this.refresh();
 	}
@@ -164,6 +190,7 @@ export class CodeDemosController {
 	dispose(): void {
 		window.removeEventListener(CODE_DEMOS_CHANGED, this.onChanged);
 		this.lifetime.abort(ABORTED);
+		if (onScreen.get(this.sessionId) === this) onScreen.delete(this.sessionId);
 		if (!this.unseen && this.unopened.size === 0) forgetDemoNotices(this.sessionId);
 	}
 }
