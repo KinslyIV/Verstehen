@@ -254,9 +254,9 @@ with the alternative:
 - **On screen means a live Demos controller.** A session counts as on screen while its
   `CodeDemosController` exists. In the moment between opening a session and its record loading, an
   arrival still shows a message, which the controller removes when it starts.
-- **One message per session and tab.** The latest wins and replaces its predecessor (and restarts its
-  8 seconds), so two different demos of one session show one message, while a later notebook tab would
-  show its own. Alternative: one per session. At most three show, newest first.
+- **One message per session.** The latest wins whatever its tab and replaces its predecessor (and
+  restarts its 8 seconds), as the plan says; the dots stay per tab. Alternative: one per session and
+  tab. At most three show, newest first.
 - **One flag for row and tab.** The row dot is `DemoNotices.unseen`, the tab's own flag. That flag is
   also set when a demo fails while the panel is hidden, so a session the learner left in that state
   keeps a dot on its row, though a failure that happened off screen shows nothing. Alternative: a
@@ -814,6 +814,14 @@ stale grade.
   list; the stateless Code MCP server cannot send a list-changed message. Calls to a removed tool
   fail with a clear message. Alternative: restart panes on enable and disable. Consequence: a new
   plugin's tools may need a new agent run to be seen.
+- A Code plugin tool with `requires_approval`, an `args_validator` or a `prepare` function is refused
+  (whole plugin, with a warning), because Code agents run none of them. Alternative: run them.
+  Consequence: such a tool must be written without them for Code.
+- An arrival in the session on screen waits for its tab until the layout knows the tabs (then it opens
+  or is dropped), and at most 10 seconds when they never become known. Alternative: wait without limit.
+  Consequence: an item whose tab never appears is lost after 10 s.
+- `code_call()` ends with the tool call (`CodeToolCall.running`), so a background task a tool started
+  gets the outside-a-tool error. Consequence: such a task must keep the session id itself.
 - In-flight cancellation on disable is tested at the service level, not through an HTTP client
   that disconnects.
 

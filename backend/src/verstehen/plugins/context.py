@@ -80,12 +80,15 @@ class CodeCall:
     folder: str
 
 
-@dataclass(frozen=True)
+@dataclass
 class CodeToolCall:
-    """The call a Code tool is running for: which plugin, and the `cwd` the agent passed, if any."""
+    """The call a Code tool is running for: which plugin, and the `cwd` the agent passed, if any.
+    `running` ends with the call, so a task it started cannot use the call afterwards.
+    """
 
     plugin_id: str
     cwd: str | None
+    running: bool = True
 
 
 code_tool_call: ContextVar[CodeToolCall | None] = ContextVar(
@@ -291,7 +294,12 @@ class PluginContext:
         """The Code session and project folder of the agent whose tool call is running; only for a `code` tool."""
         self.require_live()
         call = code_tool_call.get()
-        if call is None or call.plugin_id != self.id or self.resolve_code_call is None:
+        if (
+            call is None
+            or not call.running
+            or call.plugin_id != self.id
+            or self.resolve_code_call is None
+        ):
             raise RuntimeError(
                 "code_call() works only inside a tool registered for the code agent"
             )

@@ -105,8 +105,11 @@ def activate(ctx):
   folder inside it), and when it leaves `cwd` out, the folder its `verstehen mcp` bridge reports is
   used. `cwd` is ignored for embedded panes. A tool that declares its own `cwd` parameter is refused.
   Listing tools never creates a session; a call to a tool does, like `show_demo`. Tools that need the
-  session must be `async def`.
-- **Same rules as other agents.** A name that clashes with a core Code tool or with another plugin's
+  session must be `async def`. `code_call()` works only while the call runs: a task the tool started
+  and that asks later gets the same error as a call from outside a tool.
+- **Same rules as other agents.** A tool Code cannot run as written is refused too: one with
+  `requires_approval`, an `args_validator` or a `prepare` function, or whose description or schema
+  cannot be turned into an MCP tool. A name that clashes with a core Code tool or with another plugin's
   tool refuses the whole plugin for Code agents, with a warning in Settings → Plugins. Enabling and
   disabling change the tool list at once without restarting anything: a call to a disabled plugin's
   tool fails with a message that says so, and a call in flight is cancelled. An MCP client may keep
@@ -160,13 +163,16 @@ ctx.registerToolRenderer({
   its label in a narrow panel, is a screen of the phone's tabs, and is remembered. `mount(container,
   { sessionId, itemId, signal, onSelectItem })` mounts once per session and tab, with the item to show when the
   learner asked for one; `onSelectItem(fn)` tells you when they ask for another while the tab stays
-  open, and returns its unsubscribe. Return an optional cleanup. The signal aborts when the tab closes,
+  open, and returns its unsubscribe. A selection made before you register is held (the latest one) and
+  delivered when you do; the `itemId` you mounted with is never delivered again; a registration after
+  the mount ended is ignored. Return an optional cleanup. The signal aborts when the tab closes,
   moves, the session changes or the plugin is disabled, and the tab disappears with the plugin. A mount
   that throws shows its error inside the tab only.
 - `ctx.announceItem({ panelId, sessionId, itemId, label })` says item `itemId` arrived in the panel's
   tab of session `sessionId`, with the same rules as a new demo: in the session on screen the panel
   opens (only when closed) on the tab with `itemId` handed to the panel, otherwise the tab gets a dot;
-  focus never moves. In a session that is not on screen, the side-panel message `label` appears with
+  focus never moves. If the session is on screen but its tabs are not known yet (a Code session still
+  loading), the item waits up to 10 seconds for the tab, then is dropped. In a session that is not on screen, the side-panel message `label` appears with
   **Open** (which lands on the item) and the sidebar row gets a dot. A backend usually sends the item
   through `ctx.emit` and the frontend announces it from `ctx.onNotification`.
 

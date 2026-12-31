@@ -292,7 +292,7 @@ def test_the_core_code_tool_names_are_all_reserved_for_plugins(
     backend: Backend, tmp_path: Path
 ):
     open_pane(backend, tmp_path)
-    own = {"echo", "where_am_i", "wait_forever", "explode"}
+    own = {"echo", "where_am_i", "wait_forever", "explode", "start_late_task"}
     embedded = set(listed(backend, external=False)) - own
     external = set(listed(backend, external=True)) - own
     assert embedded | external == set(CODE_TOOL_NAMES)
@@ -448,6 +448,44 @@ def admit(*tools: Any, taken: set[str] | None = None) -> tuple[Any, list[list[st
         lambda plugin_id, warnings: reports.append(warnings),
     )
     return admitted, reports
+
+
+def test_a_plugin_whose_tool_cannot_be_described_is_refused_and_core_tools_still_list(
+    tmp_path: Path,
+):
+    with start(tmp_path, "code-broken") as backend:
+        open_pane(backend, tmp_path)
+        tools = listed(backend, external=False)
+        assert MCP_TOOLS <= set(tools) and "numbered" not in tools
+        assert "numbered" not in listed(backend, external=True)
+        assert (
+            "Added nothing to a code turn"
+            in plugin_info(backend, "code-broken")["warnings"][0]
+        )
+        assert not call(backend, "list_sessions_and_folders").get("isError")
+
+
+def test_a_tool_that_needs_approval_or_validates_arguments_is_refused():
+    def tool(x: int) -> str:
+        return "ok"
+
+    for refused in (
+        Tool(tool, requires_approval=True),
+        Tool(tool, args_validator=lambda ctx, x: None),
+    ):
+        admitted, reports = admit(refused)
+        assert admitted is None
+        assert "needs approval, an args validator" in reports[-1][0]
+
+
+def test_a_task_started_by_a_tool_cannot_use_the_call_after_it_returned(
+    backend: Backend, tmp_path: Path
+):
+    open_pane(backend, tmp_path)
+    assert text(call(backend, "start_late_task")) == "started"
+    wait_for(lambda: any(line.startswith("late call") for line in events(tmp_path)))
+    assert "late call refused" in events(tmp_path)
+    assert "late call resolved" not in events(tmp_path)
 
 
 def test_a_code_tool_with_its_own_cwd_parameter_is_refused(tmp_path: Path):

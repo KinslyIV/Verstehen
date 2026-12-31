@@ -51,11 +51,14 @@ Frontend, `app/src/lib/plugins/` (plus the lesson layout, graph page, and Settin
   `tools/list` and `tools/call`, so enabling and disabling take effect without a restart. Admission is
   per plugin (`admit_code_plugin`): a failing factory, a name clash with `CODE_TOOL_NAMES` (the core Code
   tools, `plugins/reserved.py`), the server's own names or another plugin's tool (in id order), a tool
-  that takes run context or declares `cwd` refuses the whole plugin for Code with a warning kept apart
+  that takes run context, declares `cwd`, needs approval or has an args validator or `prepare`, or whose MCP
+  definition cannot be built (`offered_tool` builds it at admission, so `tools/list` cannot fail later)
+  refuses the whole plugin for Code with a warning kept apart
   from the lesson agents' warnings (`code_warnings`). Each tool gets the optional `cwd` argument and
   runs inside `PluginContext.operate`, so disabling cancels it; a call to a plugin that is disabled or
   gone is a `ToolError` saying so.
-- **Calling session.** `PluginContext.code_call()` reads a `ContextVar` set around the tool, filled by
+- **Calling session.** `PluginContext.code_call()` reads a `ContextVar` set around the tool (its `CodeToolCall.running`
+  ends with the call, so a task the tool started cannot use it), filled by
   `resolve_plugin_code_call` in `app.py` from `current_mcp_context` and `CodeCallResolver`, the same
   resolution as `show_demo` (`CodeDemoService` uses it too).
 - **Instructions.** `code_instructions()` is appended to the Code prompt at launch (`code_instructions` in `app.py`),
@@ -69,7 +72,7 @@ Frontend, `app/src/lib/plugins/` (plus the lesson layout, graph page, and Settin
   tabs, which it treats as core tabs (`PluginPanel` mounts one with `mountSurface`). `announceItem` goes to
   `sidePanelNotices.arrived` with the tab value, so a plugin's items and core demos share one path
   ([frontend shell](frontend-shell.md#new-things-in-other-sessions)). `retire()` removes the panels and
-  forgets their notices.
+  forgets their notices; unregistering one panel forgets just its tab's.
 
 ## Marimo Visualizer
 

@@ -3,6 +3,7 @@
 	import { onMount } from 'svelte';
 	import { streamNotifications, type Notification } from '#lib/api/client.js';
 	import { demoArrived } from '#lib/code/demos.svelte.js';
+	import { sidePanelNotices } from '#lib/layout/side-panel-notices.svelte.js';
 	import { live } from '#lib/api/live.svelte.js';
 	import { plugins } from '#lib/plugins/plugins.svelte.js';
 	import { lessonFocus } from '#lib/session/focus.js';
@@ -24,7 +25,8 @@
 		else if (event.type === 'code-demos-changed') {
 			announce('verstehen:code-demos-changed', event.session_id);
 			if (event.demo) demoArrived(event.session_id, event.demo);
-		} else if (event.type === 'syllabus-changed')
+		} else if (event.type === 'session-deleted') sidePanelNotices.forget(event.session_id);
+		else if (event.type === 'syllabus-changed')
 			announce('verstehen:syllabus-changed', event.folder_id);
 		else if (event.type === 'side-chats-changed')
 			announce('verstehen:side-chats-changed', event.session_id);

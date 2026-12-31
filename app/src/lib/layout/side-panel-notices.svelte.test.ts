@@ -1,6 +1,7 @@
-import { beforeEach, expect, test } from 'vitest';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import {
 	MAX_SIDE_PANEL_NOTICES,
+	PENDING_ARRIVAL_MS,
 	sidePanelNotices,
 	type SidePanelNotice
 } from './side-panel-notices.svelte.js';
@@ -14,8 +15,10 @@ const notice = (sessionId: string, itemId = 'd1', tab = 'demos'): SidePanelNotic
 
 beforeEach(() => {
 	sidePanelNotices.messages = [];
+	sidePanelNotices.arrivals = [];
 	sidePanelNotices.request = null;
 });
+afterEach(() => vi.useRealTimers());
 
 test('a_newer_arrival_replaces_the_message_of_the_same_session_and_tab', () => {
 	sidePanelNotices.show(notice('s1', 'd1'));
@@ -23,10 +26,42 @@ test('a_newer_arrival_replaces_the_message_of_the_same_session_and_tab', () => {
 	expect(sidePanelNotices.messages.map((item) => item.itemId)).toEqual(['d2']);
 });
 
-test('different_tabs_of_one_session_each_keep_their_own_message', () => {
+test('the_latest_message_of_a_session_replaces_its_earlier_ones_whatever_their_tab', () => {
 	sidePanelNotices.show(notice('s1', 'd1', 'demos'));
+	sidePanelNotices.show(notice('s2', 'd9', 'demos'));
 	sidePanelNotices.show(notice('s1', 'n1', 'notebook'));
-	expect(sidePanelNotices.messages.map((item) => item.tab)).toEqual(['notebook', 'demos']);
+	expect(sidePanelNotices.messages.map((item) => [item.sessionId, item.tab])).toEqual([
+		['s1', 'notebook'],
+		['s2', 'demos']
+	]);
+});
+
+test('the_dots_stay_per_tab_when_the_message_is_replaced', () => {
+	sidePanelNotices.arrivedOffScreen(notice('s1', 'd1', 'demos'));
+	sidePanelNotices.arrivedOffScreen(notice('s1', 'n1', 'notebook'));
+	expect(sidePanelNotices.messages.map((item) => item.tab)).toEqual(['notebook']);
+	expect(sidePanelNotices.hasUnseen('s1', 'demos')).toBe(true);
+	expect(sidePanelNotices.hasUnseen('s1', 'notebook')).toBe(true);
+	sidePanelNotices.forget('s1');
+});
+
+test('forgetting_a_session_also_drops_the_open_the_learner_asked_for', () => {
+	sidePanelNotices.request = notice('s1');
+	sidePanelNotices.forget('s2');
+	expect(sidePanelNotices.request).not.toBeNull();
+	sidePanelNotices.forget('s1');
+	expect(sidePanelNotices.request).toBeNull();
+});
+
+test('an_arrival_waits_for_its_tab_and_is_dropped_when_none_ever_appears', () => {
+	vi.useFakeTimers();
+	const leave = sidePanelNotices.watch('s1');
+	sidePanelNotices.arrived(notice('s1', 'n1', 'notebook'));
+	vi.advanceTimersByTime(PENDING_ARRIVAL_MS - 1);
+	expect(sidePanelNotices.arrivals).toHaveLength(1);
+	vi.advanceTimersByTime(1);
+	expect(sidePanelNotices.arrivals).toEqual([]);
+	leave();
 });
 
 test('at_most_three_messages_stack_newest_first_and_the_oldest_leaves', () => {
@@ -67,8 +102,8 @@ test('a_session_on_screen_queues_its_arrival_for_its_layout_and_shows_no_message
 	sidePanelNotices.arrived(tabOf('s1', 'n1', 'demos'));
 	expect(sidePanelNotices.messages).toEqual([]);
 	expect(sidePanelNotices.hasUnseen('s1')).toBe(false);
-	expect(sidePanelNotices.takeArrivals('s2')).toEqual([]);
-	expect(sidePanelNotices.takeArrivals('s1')).toHaveLength(1);
+	expect(sidePanelNotices.arrivals).toHaveLength(1);
+	sidePanelNotices.takeArrival(sidePanelNotices.arrivals[0]);
 	expect(sidePanelNotices.arrivals).toEqual([]);
 	leave();
 });

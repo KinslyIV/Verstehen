@@ -35,8 +35,10 @@ const {
 	itemRequests,
 	sessionFilesRequests,
 	subscribers,
-	navigated
+	navigated,
+	codeDetails
 } = vi.hoisted(() => ({
+	codeDetails: { gate: undefined as Promise<void> | undefined },
 	gotoCalls: vi.fn(),
 	renameRequests: vi.fn(async (id: string, title: string) => ({ id, title })),
 	sessionRequests: vi.fn(async () => []),
@@ -96,6 +98,7 @@ vi.mock('#lib/api/client.js', async (original) => {
 						]
 		}),
 		getCodeSession: async (id: string) => {
+			await codeDetails.gate;
 			if (id === 'code-remote')
 				throw new actual.ApiError(
 					409,
@@ -1903,6 +1906,30 @@ test('an_item_arriving_in_the_session_on_screen_opens_a_closed_panel_on_its_tab_
 	await expect.element(codePanel().getByText('notebook of code-local n1')).toBeVisible();
 	expect(mounts.at(-1)?.itemId).toBe('n1');
 	await expect.element(page.getByTestId('side-panel-notice')).not.toBeInTheDocument();
+});
+
+test('an_item_arriving_before_the_code_details_load_waits_and_then_opens_the_panel_on_its_tab', async () => {
+	let release!: () => void;
+	codeDetails.gate = new Promise<void>((resolve) => (release = resolve));
+	onTestFinished(() => (codeDetails.gate = undefined));
+	const { runtime } = installNotebooks(['code']);
+	await render(Lesson, { sessionId: 'code-other' });
+	runtime.announceItem({ panelId: 'book', sessionId: 'code-other', itemId: 'n1', label: 'New' });
+	expect(sidePanelNotices.arrivals).toHaveLength(1);
+	release();
+	await expect
+		.element(page.getByRole('button', { name: 'Toggle right panel' }))
+		.toHaveAttribute('aria-expanded', 'true');
+	await expect.element(notebookTab()).toHaveAttribute('aria-selected', 'true');
+	expect(sidePanelNotices.arrivals).toEqual([]);
+});
+
+test('an_item_for_a_tab_the_known_session_does_not_have_is_dropped_without_a_dot', async () => {
+	const { runtime } = installNotebooks(['chat']);
+	await render(Lesson, { sessionId: 'one' });
+	runtime.announceItem({ panelId: 'book', sessionId: 'one', itemId: 'n1', label: 'New' });
+	await expect.poll(() => sidePanelNotices.arrivals.length).toBe(0);
+	expect(sidePanelNotices.hasUnseen('one')).toBe(false);
 });
 
 test('an_item_arriving_while_the_panel_is_open_elsewhere_only_dots_the_tab_and_never_moves_focus', async () => {
