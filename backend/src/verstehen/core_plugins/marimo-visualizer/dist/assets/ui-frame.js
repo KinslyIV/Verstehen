@@ -273,7 +273,8 @@ function holdTop(root, change) {
  * (a notebook that just arrived starts when it comes into view), `click` (it waits for Load notebook) or `now`.
  * `options.onEvicted` runs when a notebook is let go for good while the card stays. */
 export function mountMarimoFrame(container, options) {
-    const { store, signal, onState } = options;
+    const { store, signal } = options;
+    const onState = options.onState ?? (() => { });
     const place = options.place ?? "card";
     signal.throwIfAborted();
     const root = element(container, "div", "frame");
@@ -719,7 +720,7 @@ export function mountMarimoFrame(container, options) {
                         child.dataset.marimoSession = data.id;
                     break;
                 case "lh-marimo-escape":
-                    options.onEscape();
+                    options.onEscape?.();
                     break;
                 case "lh-marimo-step":
                     if (expanded && (data.step === 1 || data.step === -1))

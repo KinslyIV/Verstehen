@@ -234,6 +234,7 @@
 		sidePanelHost.mainTab = shownMainTab;
 		sidePanelHost.sessionId = watched?.id ?? null;
 		sidePanelHost.sessionKind = isCodeSession ? 'code' : sessionKind;
+		sidePanelHost.entries = watched?.entries ?? [];
 	});
 	/** A tab in front, in any of its places, is seen. */
 	$effect(() => {

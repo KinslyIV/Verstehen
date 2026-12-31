@@ -6,6 +6,7 @@ import { sidePanelHost } from '#lib/layout/side-panel-host.svelte.js';
 import { sidePanelNotices } from '#lib/layout/side-panel-notices.svelte.js';
 import { drawingPad } from './drawing-pad-link.svelte.js';
 import { panelTab } from './panels.js';
+import { savedToolCalls } from './saved-tool-calls.js';
 import type { PluginRuntime } from './runtime.svelte.js';
 import { createPluginUi } from './ui/widgets.svelte.js';
 import type {
@@ -108,7 +109,24 @@ export function createContext(
 							sidePanelHost.sessionKind
 						].join(),
 					listener
-				)
+				),
+			watchSaved: (toolNames, listener) => {
+				runtime.requireLive();
+				const read = () => ({
+					sessionId: sidePanelHost.sessionId,
+					calls: savedToolCalls(sidePanelHost.entries, toolNames)
+				});
+				const key = ({ sessionId, calls }: ReturnType<typeof read>) =>
+					JSON.stringify([sessionId, calls.map((call) => [call.toolCallId, call.result.details])]);
+				let last = '';
+				const report = (value: ReturnType<typeof read>) => {
+					if (key(value) === last) return;
+					last = key(value);
+					listener(value.sessionId, value.calls);
+				};
+				report(read());
+				return runtime.watch(read, report);
+			}
 		},
 		panelHosted: (panelId) => sidePanelHost.hosts(panelTab(id, panelId)),
 		onPanelHostChange: (panelId, listener) =>

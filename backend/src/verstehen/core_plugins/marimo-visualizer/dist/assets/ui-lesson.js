@@ -1,5 +1,5 @@
-import { LESSON_PANEL } from "./contract.js";
-import { button, element } from "./ui-frame.js";
+import { KEPT_REVISIONS, LESSON_PANEL, TOOL_NAMES, isMarimoToolDetails } from "./contract.js";
+import { button, element, mountMarimoFrame } from "./ui-frame.js";
 import { NOTEBOOK_ICON } from "./ui-code.js";
 import { dropParkedOwned } from "./ui-keepalive.js";
 
@@ -29,6 +29,8 @@ class LessonSession {
         this.panel = null;
         this.listeners = new Set();
         this.pendingFocus = null;
+        this.saved = new Map(); // id -> the notebooks the lesson saved, whether or not their card is on screen.
+        this.runtime = null; // The store and settings link that frames without a card need.
         const hosting = ctx.app.onPanelHostChange(LESSON_PANEL, hosted => {
             // Closing the panel returns the docked notebook; another tab keeps it docked.
             if (!hosted && this.docked) {
@@ -51,10 +53,16 @@ class LessonSession {
             return this.returned.has(id) ? "card" : "panel";
         return this.docked === id ? "panel" : "card";
     }
-    /** What the conversation shows, newest first. */
+    /** What the lesson holds, newest first: its saved notebooks, then cards that are still arriving. */
     ordered() {
-        return [...this.items.values()].filter(item => item.order.isConnected)
-            .sort((a, b) => a.order.compareDocumentPosition(b.order) & 4 /* FOLLOWING */ ? 1 : -1);
+        return [...this.items.values()].filter(item => item.rank >= 0 || item.order?.isConnected)
+            .sort((a, b) => {
+            if (a.rank >= 0 && b.rank >= 0)
+                return b.rank - a.rank;
+            if (a.rank >= 0 || b.rank >= 0)
+                return a.rank >= 0 ? 1 : -1;
+            return a.order.compareDocumentPosition(b.order) & 4 /* FOLLOWING */ ? 1 : -1;
+        });
     }
     /** The notebook the open tab holds. */
     shownId() {
@@ -67,23 +75,72 @@ class LessonSession {
         this.listeners.add(listener);
         return () => this.listeners.delete(listener);
     }
-    add(item) {
+    /** A card appeared for this notebook: it takes over the one the lesson already lists, if any. */
+    attachCard(parts) {
+        const item = this.items.get(parts.id) ?? new LessonItem(this, parts);
+        item.attach(parts);
         this.items.set(item.id, item);
-        this.ctx.setPanelAvailable(LESSON_PANEL, this.sessionId, true);
+        this.available();
         this.sync();
+        return item;
     }
-    remove(item) {
+    /** The card went away; a notebook the lesson still saves stays listed without it. */
+    detachCard(item) {
         if (this.items.get(item.id) !== item)
             return;
+        item.release();
+        item.detach();
+        if (this.saved.has(item.id))
+            // A rewind drops the card a moment before the saved list; wait so the notebook does not restart just to end.
+            return void requestAnimationFrame(() => this.ctx.signal.aborted || this.sync());
+        this.forget(item);
+        this.sync();
+    }
+    forget(item) {
         item.release();
         this.items.delete(item.id);
         if (this.docked === item.id)
             this.docked = null;
         if (this.selected === item.id)
             this.selected = null;
-        if (!this.items.size)
-            this.ctx.setPanelAvailable(LESSON_PANEL, this.sessionId, false);
+        this.available();
+    }
+    available() {
+        this.ctx.setPanelAvailable(LESSON_PANEL, this.sessionId, this.items.size > 0);
+    }
+    /** The notebooks the whole lesson saved, oldest first, including those above the messages the thread shows. */
+    setSaved(calls) {
+        this.saved = new Map();
+        calls.forEach((call, rank) => {
+            const details = call.result.details;
+            if (call.result.isError || !isMarimoToolDetails(details))
+                return;
+            this.saved.set(call.toolCallId, { details, rank });
+        });
+        for (const item of [...this.items.values()]) {
+            const saved = this.saved.get(item.id);
+            item.rank = saved?.rank ?? -1;
+            if (!saved && !item.card)
+                this.forget(item);
+        }
+        for (const [id, { details, rank }] of this.saved)
+            if (!this.items.has(id)) {
+                const item = new LessonItem(this, { id, title: details.title });
+                item.details = details;
+                item.rank = rank;
+                this.items.set(id, item);
+            }
+        this.available();
         this.sync();
+    }
+    /** A frame for a notebook whose card is not on screen: it only ever runs in the tab. */
+    buildWithoutCard(item, host, place) {
+        const { store, openSettings } = this.runtime;
+        const own = new AbortController();
+        const saved = store.state.visualizers.find(visualizer => visualizer.id === item.details.visualizerId);
+        const record = saved && saved.revision - item.details.revision >= KEPT_REVISIONS ? saved : { ...item.details, id: item.details.visualizerId };
+        const api = mountMarimoFrame(host, { ...record, store, signal: AbortSignal.any([this.ctx.signal, own.signal]), openSettings, place, start: "now", owner: item.owner });
+        return { api, stop: () => own.abort() };
     }
     /** A new notebook: dot the tab, and with the Side panel setting open a closed panel on it. */
     announce(item) {
@@ -106,7 +163,7 @@ class LessonSession {
         this.sync();
     }
     moveBack(id, keyboard = false) {
-        this.items.get(id)?.card.beforeMove();
+        this.items.get(id)?.card?.beforeMove();
         this.returned.add(id);
         if (this.docked === id)
             this.docked = null;
@@ -118,7 +175,7 @@ class LessonSession {
         this.sync();
     }
     showInPanel(id, keyboard = false) {
-        this.items.get(id)?.card.beforeMove();
+        this.items.get(id)?.card?.beforeMove();
         this.choose(id);
         this.pendingFocus = keyboard ? { id, side: "panel" } : null;
         this.ctx.app.openPanel(LESSON_PANEL, this.sessionId, id);
@@ -153,7 +210,7 @@ class LessonSession {
             this.pendingFocus = null;
             // The control may still be coming back on screen, so it is tried for a few frames.
             const attempt = left => {
-                const done = wanted.side === "card" ? this.items.get(wanted.id)?.card.focusMove() : this.panel?.focusBack?.();
+                const done = wanted.side === "card" ? this.items.get(wanted.id)?.card?.focusMove() : this.panel?.focusBack?.();
                 if (!done && left > 0)
                     requestAnimationFrame(() => attempt(left - 1));
             };
@@ -164,18 +221,36 @@ class LessonSession {
 
 /** One conversation card's notebook: where it runs now, and how to start it there. */
 export class LessonItem {
-    constructor(session, { id, title, order, card, build }) {
-        Object.assign(this, { session, id, title, order, card, build });
+    constructor(session, { id, title }) {
+        Object.assign(this, { session, id, title });
+        this.card = this.order = this.build = this.details = null;
+        this.rank = -1; // Where the lesson saved it; -1 while only a card that is still arriving shows it.
         this.owner = `${session.sessionId}|${id}`;
         this.wantsRunning = false; // The last frame was running or opening, so the next place starts it too.
         this.place = null;
         this.host = null;
         this.instance = null;
     }
+    attach({ title, order, card, build }) {
+        Object.assign(this, { title, order, card, build });
+    }
+    detach() {
+        this.card = this.order = this.build = null;
+    }
     sync() {
         const { session } = this;
         const home = session.homeOf(this.id);
         const shown = home === "panel" && session.panel && session.shownId() === this.id;
+        if (!this.card) {
+            // Without a card the notebook only runs in the tab; going home just ends it.
+            if (shown)
+                this.relocate({ place: "panel", host: session.panel.host });
+            else if (home === "card")
+                this.release();
+            else
+                this.relocate(null);
+            return;
+        }
         // The card's slot must be on screen while the frame leaves it, and hidden only afterwards.
         if (home === "card")
             this.card.setDocked(false);
@@ -202,7 +277,7 @@ export class LessonItem {
         this.host = want?.host ?? null;
         this.place = want?.place ?? null;
         if (want)
-            this.instance = this.build(want.host, want.place, this.wantsRunning);
+            this.instance = this.card ? this.build(want.host, want.place, this.wantsRunning) : this.session.buildWithoutCard(this, want.host, want.place);
     }
 }
 
@@ -282,4 +357,19 @@ function mountLessonPanel(ctx, container, { sessionId, itemId, signal, onSelectI
         session.detachPanel();
         root.remove();
     }, { once: true });
+}
+
+/** Lists the notebooks the lesson saved in the Marimo tab, even those whose messages the thread has not loaded. */
+export function watchSavedNotebooks(ctx, store, openSettings) {
+    let shown = null;
+    ctx.app.lessonItems.watchSaved([TOOL_NAMES.visualize, TOOL_NAMES.update], (sessionId, calls) => {
+        if (shown && shown !== sessionId)
+            lessonSession(ctx, shown).setSaved([]);
+        shown = sessionId;
+        if (!sessionId)
+            return;
+        const session = lessonSession(ctx, sessionId);
+        session.runtime = { store, openSettings };
+        session.setSaved(calls);
+    });
 }

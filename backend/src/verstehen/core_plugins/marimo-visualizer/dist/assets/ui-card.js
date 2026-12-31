@@ -1,7 +1,7 @@
 import { KEPT_REVISIONS, isMarimoToolDetails } from "./contract.js";
 import { button, element, followHostScheme, localExecutionChoice, mountMarimoFrame } from "./ui-frame.js";
 import { message } from "./ui-state.js";
-import { LessonItem, lessonSession } from "./ui-lesson.js";
+import { lessonSession } from "./ui-lesson.js";
 export function extractToolDiagnostic(tool) {
     const details = tool.result?.details;
     const stage = typeof details?.stage === "string" ? details.stage.trim().slice(0, 32) : "";
@@ -262,7 +262,7 @@ function mountNotebook(body, bar, dot, store, signal, record, openSettings, tool
         const back = button(dock, "Move back", signal, event => lesson.moveBack(id, event.detail === 0));
         show.setAttribute("aria-label", `Show ${record.title} in the Marimo panel`);
         back.setAttribute("aria-label", `Move ${record.title} back to the conversation`);
-        item = new LessonItem(lesson, { id, title: record.title, order: body, build, card: {
+        item = lesson.attachCard({ id, title: record.title, order: body, build, card: {
                 slot,
                 setDocked(docked) {
                     body.dataset.docked = String(docked);
@@ -274,10 +274,9 @@ function mountNotebook(body, bar, dot, store, signal, record, openSettings, tool
                     return body.ownerDocument.activeElement === moveToPanel;
                 },
             } });
-        lesson.add(item);
         if (tool.arrived)
             lesson.announce(item);
-        signal.addEventListener("abort", () => lesson.remove(item), { once: true });
+        signal.addEventListener("abort", () => lesson.detachCard(item), { once: true });
     }
     else
         build(slot, "card");

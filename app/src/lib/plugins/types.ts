@@ -22,6 +22,14 @@ export interface ToolRenderer {
 	): void | Cleanup | Promise<void | Cleanup>;
 }
 
+/** A call to a plugin's tool that has a result, as the lesson saved it. */
+export interface SavedToolCall {
+	toolCallId: string;
+	toolName: string;
+	input: unknown;
+	result: { text: string; details: unknown; isError: boolean };
+}
+
 export interface ViewRegistration {
 	id: string;
 	name: string;
@@ -289,6 +297,13 @@ export interface PluginAppControls {
 		canMove(panelId: string, sessionId: string): boolean;
 		/** Calls `listener` when either changes. */
 		onChange(listener: () => void): () => void;
+		/** Calls `listener` now, and whenever the lesson on screen (or its saved calls to these tools, oldest first,
+		 * old messages the thread has not shown yet included) changes; `sessionId` is null with no session open.
+		 */
+		watchSaved(
+			toolNames: string[],
+			listener: (sessionId: string | null, calls: SavedToolCall[]) => void
+		): () => void;
 	};
 	/** Whether the panel's tab can be on screen: the side panel is open, or the tab was moved to the main pane. */
 	panelHosted(panelId: string): boolean;

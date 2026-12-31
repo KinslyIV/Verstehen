@@ -1,4 +1,5 @@
 import { untrack } from 'svelte';
+import type { Entry } from '#lib/api/client.js';
 
 /** What the lesson layout tells plugins about the right panel of the session on screen. */
 class SidePanelHost {
@@ -7,6 +8,8 @@ class SidePanelHost {
 	/** The session on screen and its kind (`teaching`, `practice`, `chat` or `code`). */
 	sessionId = $state<string | null>(null);
 	sessionKind = $state<string | null>(null);
+	/** Every saved entry of the session on screen, including the messages the thread has not loaded yet. */
+	entries = $state.raw<Entry[]>([]);
 	/** The tab shown in the main pane instead of the lesson. */
 	mainTab = $state<string | null>(null);
 

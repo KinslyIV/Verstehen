@@ -56,6 +56,15 @@ async function setup(
 	let placement = options.placement ?? 'conversation';
 	let canMove = options.canMove ?? true;
 	const placementListeners = new Set<() => void>();
+	const savedListeners = new Set<(sessionId: string | null, calls: unknown[]) => void>();
+	let savedIds: string[] = [];
+	const savedCalls = () =>
+		savedIds.map((id) => ({
+			toolCallId: id,
+			toolName: 'marimo_visualize',
+			input: { title: `Notebook ${id}` },
+			result: { text: '', isError: false, details: details(id) }
+		}));
 	const hostListeners = new Set<(hosted: boolean) => void>();
 	const removals = new Map<Element, () => void>();
 	const renderers: Renderer[] = [];
@@ -111,6 +120,11 @@ async function setup(
 			onChange(listener: () => void) {
 				placementListeners.add(listener);
 				return () => placementListeners.delete(listener);
+			},
+			watchSaved(_names: string[], listener: (sessionId: string | null, calls: unknown[]) => void) {
+				savedListeners.add(listener);
+				listener(SESSION, savedCalls());
+				return () => savedListeners.delete(listener);
 			}
 		}
 	};
@@ -197,6 +211,11 @@ async function setup(
 		setPlacement(next: 'conversation' | 'panel') {
 			placement = next;
 			placementListeners.forEach((listener) => listener());
+		},
+		/** The lesson's saved notebooks, which exist whether or not their messages are on screen. */
+		setSaved(ids: string[]) {
+			savedIds = ids;
+			savedListeners.forEach((listener) => listener(SESSION, savedCalls()));
 		},
 		setCanMove(next: boolean) {
 			canMove = next;
@@ -808,4 +827,93 @@ test('moving_back_brings_the_conversation_to_the_main_pane_first', async () => {
 	await tick(200);
 	press(content, 'Move back to conversation');
 	expect(app.showConversation).toHaveBeenCalled();
+});
+
+test('notebooks_above_load_previous_messages_are_listed_in_the_tab_and_open_without_a_card', async () => {
+	const { setSaved, available, mountPanel } = await setup();
+	const { content } = page();
+	setSaved(['nb-1', 'nb-2']);
+	expect(available.at(-1)).toEqual(['lesson-notebooks', SESSION, true]);
+	mountPanel(content);
+	await tick(300);
+	const options = [...content.querySelectorAll('option')].map((option) => option.textContent);
+	expect(options).toEqual(['Notebook nb-2', 'Notebook nb-1']);
+	expect(iframes()).toHaveLength(1);
+	expect(content.contains(iframes()[0])).toBe(true);
+	expect(iframes()[0].src).toContain('/nb/nb-2-slug/');
+});
+
+test('the_tab_goes_when_the_saved_notebooks_and_cards_are_gone', async () => {
+	const { setSaved, available } = await setup();
+	setSaved(['nb-1']);
+	expect(available.at(-1)).toEqual(['lesson-notebooks', SESSION, true]);
+	setSaved([]);
+	expect(available.at(-1)).toEqual(['lesson-notebooks', SESSION, false]);
+});
+
+test('moving_back_a_notebook_with_no_card_on_screen_just_ends_it', async () => {
+	const { setSaved, mountPanel, ended } = await setup();
+	const { content } = page();
+	setSaved(['nb-1']);
+	mountPanel(content, 'nb-1');
+	await tick(300);
+	await finish();
+	press(content, 'Move back to conversation');
+	await tick(100);
+	expect(iframes()).toHaveLength(0);
+	expect(ended).toEqual(['s_page']);
+});
+
+test('closing_the_panel_ends_a_notebook_with_no_card_on_screen', async () => {
+	const { setSaved, mountPanel, host, ended } = await setup();
+	const { content } = page();
+	setSaved(['nb-1']);
+	const panel = mountPanel(content, 'nb-1');
+	await tick(300);
+	await finish();
+	host(false);
+	panel.unmount();
+	await tick(100);
+	expect(iframes()).toHaveLength(0);
+	expect(ended).toEqual(['s_page']);
+});
+
+test('a_card_that_mounts_later_takes_over_the_running_notebook_and_show_still_works', async () => {
+	const { setSaved, mountPanel, card } = await setup();
+	const { cards, content } = page();
+	setSaved(['nb-1']);
+	mountPanel(content, 'nb-1');
+	await tick(300);
+	await finish();
+	const frame = iframes()[0];
+	const [first] = cards(1);
+	card(first, 'nb-1');
+	await tick(200);
+	expect(iframes()).toHaveLength(1);
+	expect(iframes()[0]).toBe(frame);
+	expect(dockShown(first)).toBe(true);
+	press(first, 'Move back');
+	await tick(200);
+	expect(first.contains(iframes()[0])).toBe(true);
+	press(first, 'Move to panel');
+	await tick(200);
+	expect(iframes()).toHaveLength(1);
+	expect(content.contains(iframes()[0])).toBe(true);
+});
+
+test('removing_the_card_of_a_notebook_the_lesson_still_saves_keeps_it_listed_but_ends_a_rewound_one', async () => {
+	const { setSaved, mountPanel, card, stopCard, available } = await setup();
+	const { cards, content } = page();
+	const [first] = cards(1);
+	setSaved(['nb-1']);
+	card(first, 'nb-1', true);
+	await tick(300);
+	press(first, 'Move to panel');
+	mountPanel(content);
+	await tick(200);
+	stopCard('nb-1');
+	setSaved([]);
+	await tick(200);
+	expect(iframes()).toHaveLength(0);
+	expect(available.at(-1)).toEqual(['lesson-notebooks', SESSION, false]);
 });
