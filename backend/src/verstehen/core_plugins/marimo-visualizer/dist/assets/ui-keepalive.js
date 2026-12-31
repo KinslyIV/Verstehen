@@ -42,7 +42,7 @@ export function dropParked() { for (const entry of [...parked])
     drop(entry); }
 /** Keep a finished notebook running off screen for `ttlSeconds`; `away` parks are the notebooks scrolled out of
  * view, of which one waits. `onDrop` runs when it is let go for good: expiry, the limit, or a lost connection. */
-export function parkFrame(key, frame, origin, height, ttlSeconds, { away = false, onDrop } = {}) {
+export function parkFrame(key, frame, origin, height, ttlSeconds, { away = false, onDrop, owner } = {}) {
     const doc = frame.ownerDocument;
     const win = doc.defaultView;
     if (!lot?.isConnected) {
@@ -67,7 +67,7 @@ export function parkFrame(key, frame, origin, height, ttlSeconds, { away = false
         release(earlier);
     const events = new AbortController();
     const timer = win.setTimeout(() => drop(entry), ttlSeconds * 1000);
-    const entry = { key, frame, height, away, onDrop, stop() { win.clearTimeout(timer); events.abort(); } };
+    const entry = { key, frame, height, away, onDrop, owner, stop() { win.clearTimeout(timer); events.abort(); } };
     win.addEventListener("message", event => {
         if (event.source === frame.contentWindow && event.origin === origin &&
             (event.data?.type === "lh-marimo-disconnected" || event.data?.type === "lh-marimo-error"))
@@ -80,6 +80,11 @@ export function parkFrame(key, frame, origin, height, ttlSeconds, { away = false
     while (parked.length > MAX_PARKED)
         drop(parked[0]);
     return true;
+}
+/** Lets go of every frame `owner` has waiting, as when its card is removed. */
+export function dropParkedOwned(owner) {
+    for (const entry of parked.filter(item => item.owner === owner))
+        drop(entry);
 }
 export const isParked = (key) => parked.some(entry => entry.key === key);
 /** Move a kept notebook into `stage`. */

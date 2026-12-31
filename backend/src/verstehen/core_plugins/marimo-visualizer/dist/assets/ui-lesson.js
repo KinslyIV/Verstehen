@@ -1,6 +1,7 @@
 import { LESSON_PANEL } from "./contract.js";
 import { button, element } from "./ui-frame.js";
 import { NOTEBOOK_ICON } from "./ui-code.js";
+import { dropParkedOwned } from "./ui-keepalive.js";
 
 /** The notebooks one lesson's conversation shows, where each runs, and the Marimo tab that lists them.
  * A notebook has one running frame: in its card, or in the tab while it is docked there. */
@@ -112,6 +113,8 @@ class LessonSession {
         if (this.selected === id)
             this.selected = null;
         this.pendingFocus = keyboard ? { id, side: "card" } : null;
+        // A tab shown in the main pane hides the conversation; the notebook went back to a card nobody can see.
+        this.ctx.app.showConversation();
         this.sync();
     }
     showInPanel(id, keyboard = false) {
@@ -148,7 +151,13 @@ class LessonSession {
         const wanted = this.pendingFocus;
         if (wanted) {
             this.pendingFocus = null;
-            queueMicrotask(() => wanted.side === "card" ? this.items.get(wanted.id)?.card.focusMove() : this.panel?.focusBack?.());
+            // The control may still be coming back on screen, so it is tried for a few frames.
+            const attempt = left => {
+                const done = wanted.side === "card" ? this.items.get(wanted.id)?.card.focusMove() : this.panel?.focusBack?.();
+                if (!done && left > 0)
+                    requestAnimationFrame(() => attempt(left - 1));
+            };
+            queueMicrotask(() => attempt(20));
         }
     }
 }
@@ -157,6 +166,8 @@ class LessonSession {
 export class LessonItem {
     constructor(session, { id, title, order, card, build }) {
         Object.assign(this, { session, id, title, order, card, build });
+        this.owner = `${session.sessionId}|${id}`;
+        this.wantsRunning = false; // The last frame was running or opening, so the next place starts it too.
         this.place = null;
         this.host = null;
         this.instance = null;
@@ -172,15 +183,18 @@ export class LessonItem {
         if (home === "panel")
             this.card.setDocked(true);
     }
+    /** The card is gone: its frame stops, and one waiting in the parking lot goes with it. */
     release() {
         this.instance?.stop();
         this.instance = this.host = this.place = null;
+        dropParkedOwned(this.owner);
     }
     /** Moves the running frame: the old copy is parked and stopped, and the new one takes it, so there is only one. */
     relocate(want) {
         if ((want?.host ?? null) === this.host)
             return;
         if (this.instance) {
+            this.wantsRunning = this.instance.api.active();
             this.instance.api.keep("move");
             this.instance.stop();
             this.instance = null;
@@ -188,7 +202,7 @@ export class LessonItem {
         this.host = want?.host ?? null;
         this.place = want?.place ?? null;
         if (want)
-            this.instance = this.build(want.host, want.place);
+            this.instance = this.build(want.host, want.place, this.wantsRunning);
     }
 }
 
@@ -228,6 +242,10 @@ function mountLessonPanel(ctx, container, { sessionId, itemId, signal, onSelectI
             session.moveBack(id, event?.detail === 0);
     });
     back.setAttribute("aria-label", "Move back to conversation");
+    const focusBack = () => {
+        back.focus({ preventScroll: true });
+        return back.ownerDocument.activeElement === back;
+    };
     const empty = element(root, "p", "caption", "Choose a notebook to show it here, or press Move to panel on one in the conversation.");
     const stage = element(root, "div", "lesson-stage");
     fillHeight(root, signal);
@@ -256,7 +274,7 @@ function mountLessonPanel(ctx, container, { sessionId, itemId, signal, onSelectI
     ];
     if (itemId)
         session.choose(itemId);
-    session.attachPanel({ host: stage, focusBack: () => back.focus({ preventScroll: true }) });
+    session.attachPanel({ host: stage, focusBack });
     render();
     signal.addEventListener("abort", () => {
         for (const stop of stops)

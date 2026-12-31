@@ -96,6 +96,7 @@ async function setup(
 		openSettings: vi.fn(),
 		openPanel: vi.fn(),
 		panelHosted: vi.fn(() => true),
+		showConversation: vi.fn(),
 		onPanelHostChange(_panel: string, listener: (hosted: boolean) => void) {
 			hostListeners.add(listener);
 			return () => hostListeners.delete(listener);
@@ -715,4 +716,96 @@ test('in_a_session_without_the_tab_a_notebook_stays_in_the_conversation_and_wait
 	expect(visible(first, 'Move to panel')).toBeFalsy();
 	expect(dockShown(first)).toBe(false);
 	expect(visible(first, 'Load notebook')).toBeTruthy();
+});
+
+test('a_docked_notebook_parked_in_a_hidden_tab_is_released_at_once_when_its_card_goes', async () => {
+	const { card, mountPanel, beforeRemoval, stopCard, ended } = await setup();
+	const { cards, content } = page();
+	const [first] = cards(1);
+	card(first, 'nb-1', true);
+	await tick(300);
+	await finish();
+	press(first, 'Move to panel');
+	const panel = mountPanel(content);
+	await tick(200);
+	beforeRemoval();
+	panel.unmount();
+	content.replaceChildren();
+	await tick(100);
+	expect(iframes()).toHaveLength(1);
+	stopCard('nb-1');
+	await tick(100);
+	expect(iframes()).toHaveLength(0);
+	expect(ended).toEqual(['s_page']);
+});
+
+test('moving_back_without_moveBefore_still_starts_a_running_notebook_in_its_card', async () => {
+	const moveBefore = Element.prototype.moveBefore;
+	// @ts-expect-error the browser may not have it; the plugin must cope.
+	delete Element.prototype.moveBefore;
+	try {
+		const { card, mountPanel } = await setup();
+		const { cards, content } = page();
+		const [first] = cards(1);
+		card(first, 'nb-1', true);
+		await tick(300);
+		await finish();
+		press(first, 'Move to panel');
+		mountPanel(content);
+		await tick(200);
+		press(content, 'Move back to conversation');
+		await tick(300);
+		expect(iframes()).toHaveLength(1);
+		expect(first.contains(iframes()[0])).toBe(true);
+		expect(visible(first, 'Load notebook')).toBeFalsy();
+	} finally {
+		Element.prototype.moveBefore = moveBefore;
+	}
+});
+
+test('moving_back_before_the_notebook_finished_opening_starts_it_in_its_card', async () => {
+	const { card, mountPanel } = await setup();
+	const { cards, content } = page();
+	const [first] = cards(1);
+	card(first, 'nb-1', true);
+	await tick(300);
+	press(first, 'Move to panel');
+	mountPanel(content);
+	await tick(200);
+	press(content, 'Move back to conversation');
+	await tick(300);
+	expect(iframes()).toHaveLength(1);
+	expect(first.contains(iframes()[0])).toBe(true);
+	expect(visible(first, 'Load notebook')).toBeFalsy();
+});
+
+test('a_notebook_that_arrives_while_another_is_docked_leaves_the_dock_alone', async () => {
+	const { card, mountPanel, announced } = await setup();
+	const { cards, content } = page();
+	const [first, second] = cards(2);
+	card(first, 'nb-1', true);
+	await tick(300);
+	await finish();
+	press(first, 'Move to panel');
+	mountPanel(content);
+	await tick(200);
+	const frame = iframes()[0];
+	card(second, 'nb-2', true);
+	await tick(300);
+	expect(content.contains(frame)).toBe(true);
+	expect(dockShown(first)).toBe(true);
+	expect(announced.length).toBeGreaterThan(1);
+});
+
+test('moving_back_brings_the_conversation_to_the_main_pane_first', async () => {
+	const { card, mountPanel, app } = await setup();
+	const { cards, content } = page();
+	const [first] = cards(1);
+	card(first, 'nb-1', true);
+	await tick(300);
+	press(first, 'Move to panel');
+	mountPanel(content);
+	await tick(200);
+	press(content, 'Move back to conversation');
+	expect(app.showConversation).toHaveBeenCalled();
 });

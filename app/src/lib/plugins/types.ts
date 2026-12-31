@@ -297,6 +297,8 @@ export interface PluginAppControls {
 	 * Live content (an iframe) moved elsewhere then keeps running; after the removal it would restart.
 	 */
 	onBeforeRemoval(element: HTMLElement, listener: () => void): () => void;
+	/** Brings the conversation back to the main pane when a tab is shown there instead of it. */
+	showConversation(): void;
 	/** Opens the panel's tab for the open session and shows `itemId` in it, as if the learner opened it. */
 	openPanel(panelId: string, sessionId: string, itemId?: string): void;
 }

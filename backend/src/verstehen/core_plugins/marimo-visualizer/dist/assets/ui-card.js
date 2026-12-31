@@ -240,11 +240,13 @@ function mountNotebook(body, bar, dot, store, signal, record, openSettings, tool
     let item = null;
     let current = null;
     let built = 0;
-    function build(host, place) {
+    function build(host, place, resume = false) {
         const own = new AbortController();
-        // A notebook that arrives while the learner watches starts by itself; later ones wait for Load notebook.
-        const start = place === "panel" ? "now" : !built++ && tool.arrived ? "near" : "click";
-        const api = mountMarimoFrame(host, { ...record, store, signal: AbortSignal.any([signal, own.signal]), openSettings, place, start,
+        // A notebook that arrives while the learner watches starts by itself, as does one that was running
+        // before it moved; others wait for Load notebook.
+        const first = built++ === 0;
+        const start = place === "panel" ? "now" : resume || (first && tool.arrived) ? "near" : "click";
+        const api = mountMarimoFrame(host, { ...record, store, signal: AbortSignal.any([signal, own.signal]), openSettings, place, start, owner: lesson && `${tool.sessionId}|${tool.toolCallId}`,
             onEscape: () => expand.exit(), onStep: by => expand.step(by), onState(state) {
                 dot.dataset.state = state;
                 dot.title = `Notebook: ${state}`;
@@ -267,7 +269,10 @@ function mountNotebook(body, bar, dot, store, signal, record, openSettings, tool
                     moveToPanel.hidden = docked || !lesson.canMove();
                 },
                 beforeMove: () => expand.exit(),
-                focusMove: () => moveToPanel.focus({ preventScroll: true }),
+                focusMove() {
+                    moveToPanel.focus({ preventScroll: true });
+                    return body.ownerDocument.activeElement === moveToPanel;
+                },
             } });
         lesson.add(item);
         if (tool.arrived)

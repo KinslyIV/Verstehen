@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { onDestroy } from 'svelte';
 	import { layout } from '#lib/layout/tiers.svelte.js';
+	import { sidePanelHost } from '#lib/layout/side-panel-host.svelte.js';
 	import { scheduleCleanup } from '#lib/layout/idle-cleanup.js';
 	import DemoControls from './demo-controls.svelte';
 	import { DemoFrames } from './demo-frames.svelte.js';
@@ -99,10 +100,11 @@
 	$effect(() => {
 		const wanted = lesson?.pendingFocus;
 		if (!lesson || !wanted || wanted.side !== 'card' || wanted.id !== id || docked || !card) return;
-		card
-			.querySelector<HTMLElement>('[data-testid="demo-move-to-panel"]')
-			?.focus({ preventScroll: true });
-		lesson.pendingFocus = null;
+		void sidePanelHost.mainTab;
+		const button = card.querySelector<HTMLElement>('[data-testid="demo-move-to-panel"]');
+		button?.focus({ preventScroll: true });
+		// The conversation may still be coming back from the main pane; the effect runs again when it does.
+		if (document.activeElement === button) lesson.pendingFocus = null;
 	});
 
 	function toggleZoom() {

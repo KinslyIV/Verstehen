@@ -119,6 +119,10 @@ export function createContext(
 			runtime.addCleanup(stop);
 			return stop;
 		},
+		showConversation: () => {
+			runtime.requireLive();
+			sidePanelHost.showLesson();
+		},
 		openPanel: (panelId, sessionId, itemId = '') => {
 			runtime.requireLive();
 			sidePanelNotices.open({ sessionId, tab: panelTab(id, panelId), itemId, label: '' });

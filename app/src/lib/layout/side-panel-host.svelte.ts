@@ -10,6 +10,13 @@ class SidePanelHost {
 	/** The tab shown in the main pane instead of the lesson. */
 	mainTab = $state<string | null>(null);
 
+	/** Counts requests to bring the conversation back from a tab shown in the main pane. */
+	lessonRequests = $state(0);
+
+	showLesson(): void {
+		this.lessonRequests++;
+	}
+
 	/** Whether this tab can be on screen: in the open panel or in the main pane. */
 	hosts(tab: string): boolean {
 		return this.open || this.mainTab === tab;

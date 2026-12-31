@@ -2203,7 +2203,7 @@ test('a_demo_arriving_while_demos_is_in_front_leaves_no_dot', async () => {
 	await expect.element(page.getByTestId('demo-choice').first()).toHaveTextContent('Orbit');
 });
 
-test('a_demo_arriving_while_the_learner_is_away_from_demos_is_the_one_on_show_on_return', async () => {
+test('a_demo_arriving_while_the_learner_is_away_from_demos_keeps_the_docked_demo_and_only_dots_the_tab', async () => {
 	lessonWithDemos('one', 'Slope', 'Orbit');
 	await render(Lesson, { sessionId: 'one' });
 	await page.getByRole('button', { name: 'Toggle right panel' }).click();
@@ -2218,7 +2218,9 @@ test('a_demo_arriving_while_the_learner_is_away_from_demos_is_the_one_on_show_on
 	await expect.element(sessionTools().getByTestId('demos-dot')).toBeVisible();
 	await demosTab().click();
 
-	await expect.element(sessionTools().getByTestId('demo-chooser')).toHaveTextContent('Pendulum');
+	await expect.element(sessionTools().getByTestId('demo-chooser')).toHaveTextContent('Slope');
+	await sessionTools().getByTestId('demo-chooser').click();
+	await expect.element(page.getByTestId('demo-choice').first()).toHaveTextContent('Pendulum');
 	await expect.element(sessionTools().getByTestId('demos-dot')).not.toBeInTheDocument();
 });
 
@@ -2443,4 +2445,39 @@ test('the_lesson_demos_setting_defaults_to_conversation_is_remembered_and_is_not
 	await page.viewport(400, 800);
 	const phone = await render(Settings);
 	await expect.element(phone.getByText('Show lesson demos in')).not.toBeInTheDocument();
+});
+
+test('moving_a_demo_back_from_the_demos_tab_in_the_main_pane_brings_the_conversation_back', async () => {
+	lessonWithDemos('one', 'Slope');
+	await render(Lesson, { sessionId: 'one' });
+	await toggleRightPanel().click();
+	await demosTab().click();
+	await sessionTools().getByTestId('move-to-main').click();
+	const main = page.getByTestId('main-tab-screen');
+	await expect.element(main.getByTestId('demo-iframe')).toBeInTheDocument();
+
+	await main.getByRole('button', { name: 'Move back to conversation' }).click();
+
+	await expect.element(main).not.toBeInTheDocument();
+	await expect.element(page.getByTestId('demo-card')).toBeVisible();
+	await expect.element(page.getByTestId('demo-docked-row')).not.toBeInTheDocument();
+	await expect.element(page.getByTestId('demo-iframe')).toBeInTheDocument();
+});
+
+test('a_keyboard_move_back_from_the_main_pane_focuses_the_cards_move_button_once_it_is_back', async () => {
+	lessonWithDemos('one', 'Slope');
+	await render(Lesson, { sessionId: 'one' });
+	await toggleRightPanel().click();
+	await demosTab().click();
+	await sessionTools().getByTestId('move-to-main').click();
+	const main = page.getByTestId('main-tab-screen');
+	const back = main.getByRole('button', { name: 'Move back to conversation' });
+	await expect.element(back).toBeVisible();
+	back.element().focus();
+	await userEvent.keyboard('{Enter}');
+
+	await expect.element(main).not.toBeInTheDocument();
+	await expect
+		.poll(() => document.activeElement?.getAttribute('data-testid'))
+		.toBe('demo-move-to-panel');
 });

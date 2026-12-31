@@ -424,6 +424,15 @@
 		mainTab = null;
 	}
 
+	/** A tab shown in the main pane asked to bring the conversation back (a demo moved to its card). */
+	let handledLessonRequests = 0;
+	$effect(() => {
+		const requests = sidePanelHost.lessonRequests;
+		untrack(() => {
+			if (requests !== handledLessonRequests) returnToLesson();
+			handledLessonRequests = requests;
+		});
+	});
 	function followPlanNode(nodeId: string) {
 		const step = teachingSteps.get(nodeId);
 		if (!step || !jumpToStep) return;

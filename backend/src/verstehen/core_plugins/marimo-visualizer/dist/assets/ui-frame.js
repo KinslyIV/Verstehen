@@ -268,7 +268,8 @@ function holdTop(root, change) {
         }
     }
 }
-/** `options.place` is `card` (in the conversation) or `panel` (docked in the tab). `options.start` is `near`
+/** `options.owner` names the card whose frame this is, so removing the card can drop its parked frame.
+ * `options.place` is `card` (in the conversation) or `panel` (docked in the tab). `options.start` is `near`
  * (a notebook that just arrived starts when it comes into view), `click` (it waits for Load notebook) or `now`.
  * `options.onEvicted` runs when a notebook is let go for good while the card stays. */
 export function mountMarimoFrame(container, options) {
@@ -793,7 +794,7 @@ export function mountMarimoFrame(container, options) {
                 evicted = true;
                 render();
             };
-            if (!parkFrame(routeKey, child, origin, nextHeight ?? 0, away ? AWAY_SECONDS : store.state.settings.sessionTtlSeconds, { away, onDrop }))
+            if (!parkFrame(routeKey, child, origin, nextHeight ?? 0, away ? AWAY_SECONDS : store.state.settings.sessionTtlSeconds, { away, onDrop, owner: options.owner }))
                 return false;
             frame = undefined;
             return true;
@@ -862,5 +863,7 @@ export function mountMarimoFrame(container, options) {
     const leave = store.ctx.onAppEvent('session-leaving', () => keep?.());
     signal.addEventListener('abort', leave, {once:true});
     store.subscribe(signal, render);
-    return { reload, syncLayout, keep: kind => keep?.(kind) ?? false, root };
+    // Running, or about to: a move to another place carries this on so it starts again there.
+    const active = () => started || Boolean(frame);
+    return { reload, syncLayout, keep: kind => keep?.(kind) ?? false, active, root };
 }

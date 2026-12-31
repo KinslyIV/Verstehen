@@ -1,6 +1,7 @@
 import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 import type { Entry } from '#lib/api/client.js';
 import { lessonDemoPlacement } from '#lib/layout/lesson-demo-placement.svelte.js';
+import { sidePanelHost } from '#lib/layout/side-panel-host.svelte.js';
 import { sidePanelNotices } from '#lib/layout/side-panel-notices.svelte.js';
 import { asObject } from '#lib/questions/question-input.js';
 import { DemoFrames } from './demo-frames.svelte.js';
@@ -129,6 +130,7 @@ export class LessonDemos {
 		if (this.dockedId === id) this.dockedId = null;
 		if (this.selectedId === id) this.selectedId = null;
 		this.pendingFocus = keyboard ? { id, side: 'card' } : null;
+		sidePanelHost.showLesson();
 	}
 
 	/** Asks the layout to open the tab on this demo; a keyboard move puts focus on the tab's button. */
@@ -169,10 +171,7 @@ export class LessonDemos {
 			this.known.add(demo.id);
 			this.unseen.add(demo.id);
 		}
-		if (!inFront) {
-			this.selectedId = null;
-			this.dockedId = null;
-		}
+		if (!inFront && this.dockedId === null) this.selectedId = null;
 		return { tabAppeared: arrived.length === this.list.length };
 	}
 
