@@ -158,10 +158,11 @@ class Validators:
                 )
                 if self.groups is not None:
                     listing = self.groups / str(proc.pid)
-                    listing.touch()
                     worker.callback(forget_group, proc, listing)
                 worker.callback(kill_validator, proc)
                 self.active[worker] = proc
+                if self.groups is not None:
+                    listing.touch()
                 return worker
         except BaseException:
             self._close(worker)

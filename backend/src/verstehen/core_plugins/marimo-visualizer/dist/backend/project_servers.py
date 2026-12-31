@@ -92,6 +92,7 @@ class ProjectServer:
     ) -> None:
         self.folder = folder
         self.scratch = scratch
+        self.instance = scratch.name
         self.busy = 0
         self.launch = launch
         self.process = process
@@ -179,6 +180,7 @@ class ProjectServers:
         start_seconds: float = START_SECONDS,
     ) -> None:
         self.directory = data_directory.resolve() / "project-servers"
+        shutil.rmtree(self.directory, ignore_errors=True)
         self.copies = data_directory.resolve() / "code-notebooks"
         self.runtime = runtime
         self.settings = settings
@@ -252,9 +254,9 @@ class ProjectServers:
         capability, secret = secrets.token_hex(24), secrets.token_hex(32)
         include_code = bool(self.settings().get("includeCode", True))
         ttl = int(self.settings().get("sessionTtlSeconds", 300))
-        scratch = self.directory / key_for(folder)
-        shutil.rmtree(scratch / VALIDATOR_GROUPS, ignore_errors=True)
-        scratch.mkdir(parents=True, exist_ok=True)
+        # Each run has its own: a server still stopping must not see its successor's validators.
+        scratch = self.directory / key_for(folder) / secrets.token_hex(8)
+        scratch.mkdir(parents=True)
         descriptor = self.runtime.lock_descriptor
         process = await asyncio.create_subprocess_exec(
             *plan.command,
@@ -326,6 +328,7 @@ class ProjectServers:
         drain = asyncio.create_task(self.drain(server))
         code = await process.wait()
         self.reap(server)
+        shutil.rmtree(server.scratch, ignore_errors=True)
         if not (server.stopping and code == 73):
             self.runtime.note_uncertain_descendants()
         if self.servers.get(server.folder) is server:

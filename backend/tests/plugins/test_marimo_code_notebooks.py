@@ -37,6 +37,7 @@ class FakeServer:
     def __init__(self, launch: tuple[str, str]) -> None:
         self.launch = type("Launch", (), {"environment": launch[0], "note": launch[1]})
         self.alive = True
+        self.instance = secrets.token_hex(8)
         self.answers: list[dict[str, Any]] = []
         self.published: dict[str, Path] = {}
         self.tokens: dict[str, str] = {}

@@ -10,9 +10,9 @@ export function registerCodePanel(ctx, store) {
         mount: (container, mount) => mountCodePanel(ctx, store, container, mount),
     });
 }
-/** Whether the browser opened the link; the desktop shell reports a refusal by event instead. */
+/** Without an opener the call never says whether it worked: the desktop shell reports a refusal by event. */
 export function openInBrowser(url) {
-    return window.open(url, "_blank", "noopener,noreferrer") !== null;
+    window.open(url, "_blank", "noopener,noreferrer");
 }
 function mountCodePanel(ctx, store, container, { sessionId, itemId, signal, onSelectItem }) {
     const root = element(container, "div", "code");
@@ -28,9 +28,10 @@ function mountCodePanel(ctx, store, container, { sessionId, itemId, signal, onSe
     refused.setAttribute("role", "status");
     refused.hidden = true;
     const stage = element(root, "div", "code-stage");
-    let data = { trusted: false, serving: false, notebooks: [], note: null, environment: null };
+    let data = { trusted: false, serving: false, instance: null, notebooks: [], note: null, environment: null };
     let selected = itemId;
     let shown; // The notebook and revision the frame was loaded for.
+    let shownInstance; // The server run that frame came from; its links die with it.
     let stopped; // The one whose server exited while it was shown; it starts again only when asked.
     let url = null;
     let loading = 0;
@@ -75,6 +76,7 @@ function mountCodePanel(ctx, store, container, { sessionId, itemId, signal, onSe
         const key = `${notebook.id}:${notebook.revision}`;
         if (data.serving && stopped === key) stopped = undefined;
         if (shown === key && !data.serving && loading === 0) return serverStopped(key);
+        if (shown === key && loading === 0 && data.instance !== shownInstance) shown = undefined;
         if (shown === key || stopped === key) return render();
         shown = key;
         loading += 1;
@@ -83,7 +85,8 @@ function mountCodePanel(ctx, store, container, { sessionId, itemId, signal, onSe
             const opened = await call(RPC_OPS.codeOpen, { sessionId, id: notebook.id });
             if (shown !== key || signal.aborted) return;
             url = opened.url;
-            data = { ...data, note: opened.note };
+            shownInstance = opened.instance;
+            data = { ...data, serving: true, instance: opened.instance, note: opened.note };
             const frame = element(stage, "iframe", "code-frame");
             frame.title = notebook.title;
             frame.setAttribute("sandbox", "allow-scripts allow-same-origin allow-forms allow-downloads allow-popups");
@@ -122,7 +125,7 @@ function mountCodePanel(ctx, store, container, { sessionId, itemId, signal, onSe
         try {
             const opened = await call(RPC_OPS.codeOpen, { sessionId, id: notebook.id });
             opening = opened.url;
-            if (!signal.aborted && !openInBrowser(opened.url)) refuse();
+            if (!signal.aborted) openInBrowser(opened.url);
         }
         catch (error) {
             if (!signal.aborted) failure.textContent = message(error);

@@ -152,14 +152,14 @@ core knows nothing about notebooks. Lessons and practice keep their venv, offlin
   server by a `Q` on its stdin, then its process group; a force stop marks the runtime's descendants
   uncertain, like a lesson server. After every stop or unexpected exit (`ProjectServers.watch`) the host
   kills the server's process group and every validator group, which the server lists as files in
-  `project-servers/<key>/validator-groups/` because each validator has a group of its own. Adopting staged packages in the plugin's own environment stops
+  `project-servers/<key>/<run>/validator-groups/` because each validator has a group of its own. Adopting staged packages in the plugin's own environment stops
   the servers that run in it before the old environment is removed (`Runtime.before_environment_removed`). The link is served only on `127.0.0.2` behind the fresh token, so it
   grants no app route, cookie or pane token.
 - **Tab** (`assets/ui-code.js`). Lists the session's notebooks (newest first), shows the selected one in a
   frame, **Reload** (the plugin rereads and checks the project file; on failure the last good copy
   stays and the error shows) and **Open in browser** (it asks the plugin for the notebook's link, which
-  starts the server again if needed, and hands it to `window.open`; if the browser or the desktop
-  shell refuses, the tab says so). When the server exits while a notebook is shown, the frame goes
+  starts the server again if needed, and hands it to `window.open`; if the desktop shell
+  refuses it, the tab says so). When the server exits while a notebook is shown, the frame goes
   away and the tab offers **Start again**; it never restarts by itself. There is no Remove action. A notebook an agent shows or updates announces
   `New notebook: <title>` (`code-notebook-new` → `announceItem`). With trust off the tab shows the
   consent card of the lesson cards and **Open Settings**.

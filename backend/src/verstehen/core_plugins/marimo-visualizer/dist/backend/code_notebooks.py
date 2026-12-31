@@ -249,6 +249,7 @@ class CodeNotebookService:
             "trusted": self.service.settings.trust_local_python,
             "notebooks": [item.model_dump(by_alias=True) for item in records],
             "serving": server is not None,
+            "instance": server.instance if server else None,
             "environment": server.launch.environment if server else None,
             "note": server.launch.note if server else None,
         }
@@ -272,6 +273,7 @@ class CodeNotebookService:
                     )
                 return {
                     "url": url,
+                    "instance": server.instance,
                     "environment": server.launch.environment,
                     "note": server.launch.note,
                 }

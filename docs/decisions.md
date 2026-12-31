@@ -55,7 +55,9 @@ alternative, and the consequence, until the user reviews them at the end of the 
   it half working; the page reconnects to the new revision. Whether the page then reloads cleanly is
   marimo's behavior and was not checked in a browser. The same revision published again changes nothing.
 - **"Open in browser" asks for the link each time** (and starts the server if needed) instead of
-  keeping the link from the frame, and the tab says when the browser or the desktop shell refused.
+  keeping the link from the frame, and the tab says when the desktop shell refused. A plain browser that blocks the pop-up cannot be detected.
+- **Accepted limit: a full disk.** If the plugin's disk fills between serving a reloaded notebook and
+  saving its index, the page shows the new version while the tab still lists the old one.
 - **Desktop link policy:** one more exact shape is opened in the system browser,
   `http://127.0.0.2:<port>/n/<64 hex>/`; core does not know what serves it
   ([plugin authoring](plugin-authoring.md#embedding-a-local-web-app)).

@@ -274,10 +274,9 @@ def test_a_project_with_a_venv_gets_marimo_layered_on_top_without_syncing(
         assert not {"sync", "lock", "venv", "pip", "--project", "--active"} & set(words)
         [launch] = harness.launches()
         assert launch["cwd"] == str(folder)
-        assert launch["argv"][5:7] == [
-            str(folder),
-            str(harness.servers.directory / servers_module.key_for(folder)),
-        ]
+        assert launch["argv"][5:7] == [str(folder), str(server.scratch)]
+        project_directory = harness.servers.directory / servers_module.key_for(folder)
+        assert server.scratch.parent == project_directory
         assert launch["argv"][7] == str(harness.servers.copies)
         assert launch["lock"] == os.devnull
         env = launch["env"]
@@ -513,7 +512,7 @@ def test_a_forced_stop_also_ends_a_validator_that_has_a_group_of_its_own(
         assert alive(validator)
         await harness.servers.stop_all()
         await until(lambda: not alive(validator))
-        assert not list((server.scratch / servers_module.VALIDATOR_GROUPS).iterdir())
+        assert not server.scratch.exists()
 
     asyncio.run(scenario())
 
@@ -533,6 +532,32 @@ def test_a_server_that_dies_by_itself_leaves_neither_children_nor_validators(
         await until(lambda: not alive(child) and not alive(validator))
 
     run(harness, scenario)
+
+
+def test_a_server_still_stopping_leaves_its_successors_validators_alone(
+    harness: Harness, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr(servers_module, "STOP_SECONDS", 1.0)
+
+    async def scenario():
+        folder = harness.project()
+        for name in ("ignore-q", "validator"):
+            (harness.control / name).touch()
+        first = await harness.servers.ensure(folder)
+        old = int((harness.control / "validator.pid").read_text())
+        stopping = asyncio.create_task(harness.servers.stop(first))
+        await until(lambda: first.stopping)
+        (harness.control / "ignore-q").unlink()
+        second = await harness.servers.ensure(folder)
+        new = int((harness.control / "validator.pid").read_text())
+        assert second is not first and new != old
+        await stopping
+        await until(lambda: not alive(old))
+        assert alive(new) and second.alive
+        await harness.servers.stop_all()
+        await until(lambda: not alive(new))
+
+    asyncio.run(scenario())
 
 
 def test_a_stop_during_a_check_ends_the_validator_the_check_started(

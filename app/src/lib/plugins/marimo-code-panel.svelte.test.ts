@@ -45,7 +45,8 @@ function setup(initial: { notebooks?: Notebook[]; trusted?: boolean } = {}) {
 	const world = {
 		notebooks: initial.notebooks ?? [],
 		reload: { ok: true } as Notebook,
-		serving: true
+		serving: true,
+		instance: 'run1'
 	};
 	const requests: { op: string; input: Record<string, unknown> }[] = [];
 	const backend = {
@@ -55,11 +56,16 @@ function setup(initial: { notebooks?: Notebook[]; trusted?: boolean } = {}) {
 				return {
 					trusted: store.state.settings.trustLocalPython,
 					serving: world.serving,
+					instance: world.serving ? world.instance : null,
 					notebooks: world.notebooks,
 					note: null
 				};
 			if (op === 'code-open')
-				return { url: `http://127.0.0.2:9/n/${input.id}/`, note: 'Running in the project venv.' };
+				return {
+					url: `http://127.0.0.2:9/n/${input.id}/`,
+					instance: world.instance,
+					note: 'Running in the project venv.'
+				};
 			if (op === 'code-reload') return world.reload;
 			throw new Error(`unexpected ${op}`);
 		})
@@ -227,7 +233,8 @@ test('a_failed_reload_keeps_the_last_version_in_the_frame_and_shows_the_error', 
 });
 
 test('open_in_browser_asks_for_a_fresh_private_link_and_sends_no_referrer', async () => {
-	const open = vi.spyOn(window, 'open').mockReturnValue({} as Window);
+	// Without an opener, `window.open` answers null even when it worked.
+	const open = vi.spyOn(window, 'open').mockReturnValue(null);
 	const { mount, container, requests } = setup({ notebooks: [notebook('n1', 'Orbits')] });
 	mount();
 	await settle();
@@ -236,16 +243,6 @@ test('open_in_browser_asks_for_a_fresh_private_link_and_sends_no_referrer', asyn
 	expect(requests.filter((request) => request.op === 'code-open')).toHaveLength(2);
 	expect(open).toHaveBeenCalledWith('http://127.0.0.2:9/n/n1/', '_blank', 'noopener,noreferrer');
 	expect(container.textContent).not.toContain('could not open');
-});
-
-test('a_browser_that_will_not_open_the_link_is_reported_in_the_tab', async () => {
-	vi.spyOn(window, 'open').mockReturnValue(null);
-	const { mount, container } = setup({ notebooks: [notebook('n1', 'Orbits')] });
-	mount();
-	await settle();
-	press(container, 'Open in browser');
-	await settle();
-	expect(container.textContent).toContain('Verstehen could not open the notebook in your browser.');
 });
 
 test('a_link_the_desktop_shell_refuses_is_reported_but_other_refused_links_are_not', async () => {
@@ -285,6 +282,24 @@ test('a_server_that_exited_removes_the_frame_and_link_and_is_started_again_only_
 	expect(requests.filter((request) => request.op === 'code-open')).toHaveLength(2);
 	expect(frame(container)?.src).toContain('/n/n1/');
 	expect(container.textContent).not.toContain('The notebook server stopped.');
+});
+
+test('a_frame_from_an_earlier_server_run_is_replaced_when_another_run_already_serves', async () => {
+	const { mount, container, world, requests, notify } = setup({
+		notebooks: [notebook('n1', 'Orbits')]
+	});
+	mount();
+	await settle();
+	const dead = frame(container);
+	notify('servers-changed', {});
+	await settle();
+	expect(frame(container)).toBe(dead);
+	world.instance = 'run2';
+	notify('servers-changed', {});
+	await settle();
+	expect(frame(container)).not.toBeNull();
+	expect(frame(container)).not.toBe(dead);
+	expect(requests.filter((request) => request.op === 'code-open')).toHaveLength(2);
 });
 
 test('open_in_browser_after_the_server_exited_asks_for_a_new_link', async () => {
