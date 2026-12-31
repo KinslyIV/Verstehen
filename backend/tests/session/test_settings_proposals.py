@@ -39,7 +39,7 @@ from verstehen.session.settings_proposals import (
 from verstehen.session.turns import TurnInput, TurnService
 from verstehen.store.entries import MarkerEntry, ToolResultEntry
 from verstehen.store.graph import SourceFolder
-from verstehen.store.settings import ModelPick, Settings
+from verstehen.store.settings import ModelPick, Settings, TerminalColors
 from verstehen.store.sync import SyncStore
 from verstehen.sync.prompt_overrides import PromptOverridesService
 from verstehen.teaching.prompts import fragment_text, read_override
@@ -445,6 +445,31 @@ def test_only_the_terminal_fields_a_change_gives_can_make_it_stale(tmp_path: Pat
     change = [{"type": "terminal_appearance", "font_size": 17}]
     run(tmp_path / "unrelated", change, unrelated)
     run(tmp_path / "given", change, given)
+
+
+def test_colors_recorded_before_selection_foreground_existed_are_not_stale(
+    tmp_path: Path,
+):
+    colors = TerminalColors.model_validate(COLORS)
+    recorded = json.dumps(colors.model_dump(exclude={"selection_foreground"}))
+
+    async def check(lesson: Lesson):
+        store = lesson.turns.settings_store
+        saved = await store.read()
+        saved.terminal = saved.terminal.model_copy(update={"colors": colors})
+        await store.write(saved, fields={"terminal"})
+        async with lesson.turns.sessions_store.database.transaction() as connection:
+            cursor = await connection.execute(
+                "UPDATE entries SET payload = json_set(payload, "
+                "'$.details.items[0].snapshot.look.colors', json(?)) "
+                "WHERE session_id = ? AND kind = 'tool_result'",
+                (recorded, lesson.session_id),
+            )
+            assert cursor.rowcount == 1
+        assert await lesson.statuses("item-1") == ["applied"]
+
+    change = {"type": "terminal_appearance", "colors": COLORS | {"cursor": "#ffffff"}}
+    run(tmp_path, [change], check)
 
 
 def test_a_terminal_proposal_is_left_open_on_a_server_without_terminals(

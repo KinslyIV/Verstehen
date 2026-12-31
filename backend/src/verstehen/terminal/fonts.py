@@ -110,6 +110,11 @@ def _file_has_style(file: Path, index: str, style: str) -> bool:
     return wanted.minimum <= weight < wanted.below and (slant > 0) == wanted.italic
 
 
+def _is_named_instance(index: str) -> bool:
+    """Whether a fontconfig index names an instance of a variable font, kept in its high bits."""
+    return index.isdecimal() and int(index) >> 16 > 0
+
+
 def _match_font_file(
     fonts: MonospaceFonts, family: str, style: str, regular: Path | None = None
 ) -> Path | None:
@@ -129,7 +134,9 @@ def _match_font_file(
         return None
     if candidate.suffix.lower() not in ALLOWED_FONT_SUFFIXES:
         return None
-    if candidate == regular or candidate not in fonts.files or not candidate.is_file():
+    if candidate not in fonts.files or not candidate.is_file():
+        return None
+    if candidate == regular and not _is_named_instance(index):
         return None
     if style != "regular" and not _file_has_style(candidate, index, style):
         return None

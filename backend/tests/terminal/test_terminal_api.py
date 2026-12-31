@@ -703,6 +703,29 @@ def test_font_file_style_resolves_real_variants_and_skips_missing_ones(
             assert resp.status_code == 404
 
 
+def test_a_variable_font_serves_its_one_file_for_every_weight_it_has(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    variable = tmp_path / "Alpha-VF.ttf"
+    variable.write_bytes(b"VARIABLE")
+    semibold = 4 << 16
+    matches = {
+        "Alpha Mono": f"Alpha Mono|0|{variable}",
+        "Alpha Mono:weight=semibold": f"Alpha Mono|{semibold}|{variable}",
+        "Alpha Mono:slant=italic": f"Alpha Mono|0|{variable}",
+    }
+    fake_run = _fontconfig_fake(variable, matches, {variable: "80|0"}, [variable])
+
+    def run(argv: list[str], **kwargs: object):
+        if argv[:3] == ["fc-query", "-i", str(semibold)]:
+            return subprocess.CompletedProcess(argv, 0, stdout="180|0\n", stderr="")
+        return fake_run(argv, **kwargs)
+
+    monkeypatch.setattr(terminal_fonts.subprocess, "run", run)
+    assert resolve_font_file("Alpha Mono", "semibold") == FontLookup(variable.resolve())
+    assert resolve_font_file("Alpha Mono", "italic") == FontLookup(None)
+
+
 def test_a_missing_style_request_lists_fonts_once_and_matches_regular_once(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):

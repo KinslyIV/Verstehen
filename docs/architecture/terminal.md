@@ -219,7 +219,8 @@ All under `/api/code`, `/api/terminal`, `/api/terminals`:
   report the requested family, and `fc-query` on the matched file and face index must show the file
   has the weight (`STYLE_RANGES`; bold at 180 or more) and slant asked for (a bold file is upright, an italic
   one not bold, bold-italic both; fc-match may report a synthesized slant), or the style answers **204** (as
-  does a match that is the regular file). `VERSTEHEN_FAKE_FOLDER_PICKER` gives browser-only
+  does a match that is the regular file, unless it is a variable font's instance of that weight: the page
+  registers that one file again at the weight). `VERSTEHEN_FAKE_FOLDER_PICKER` gives browser-only
   runs a fixed picker.
 - **The Qt folder picker** (`DesktopFolderPicker`) lives on the Qt main thread and opens
   `QFileDialog.getExistingDirectory` (the portal on Wayland). The backend asks for it over
@@ -276,7 +277,8 @@ All under `/api/code`, `/api/terminal`, `/api/terminals`:
   A failed restore shows **Retry**, which sends the restore again.
 - **Replay.** The replay sits between `replay-start` and `replay-end`; `replay-gate.ts` drops xterm's
   input (query replies) until xterm's write callback after the replay fires, so old queries get no
-  reply. The socket connects with the pane's fitted size so the PTY takes it before the scrollback
+  reply. The first connection waits for the saved settings, so the replay never meets a smaller line
+  limit. The socket connects with the pane's fitted size so the PTY takes it before the scrollback
   snapshot. Scrollback is raw output laid out for the size the shell had, and a shell's redraw after
   a resize moves by rows of that size, so the backend records each size change and every part is
   replayed at its own size: `replay-start` gives the first and `replay-size` each later one, which

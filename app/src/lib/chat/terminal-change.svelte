@@ -5,6 +5,8 @@
 	let { preview }: { preview: Extract<Preview, { kind: 'terminal_appearance' }> } = $props();
 	const { current, proposed } = $derived(preview);
 	const onOff = (on: boolean | undefined) => (on ? 'On' : 'Off');
+	const selectedText = $derived(current.colors?.selection_foreground ?? null);
+	const newSelectedText = $derived(proposed.colors?.selection_foreground ?? null);
 	const rows = $derived(
 		[
 			'font_family' in proposed && {
@@ -31,7 +33,13 @@
 				label: 'Ligatures',
 				before: onOff(current.ligatures),
 				after: onOff(proposed.ligatures)
-			}
+			},
+			'colors' in proposed &&
+				selectedText !== newSelectedText && {
+					label: 'Selected text',
+					before: selectedText ?? 'keeps its colors',
+					after: newSelectedText ?? 'keeps its colors'
+				}
 		].filter((row) => row !== false)
 	);
 </script>

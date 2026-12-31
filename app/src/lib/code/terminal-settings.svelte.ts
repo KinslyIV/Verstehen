@@ -46,6 +46,14 @@ function apply(settings: Settings) {
 }
 
 let watching = false;
+let loaded = false;
+const whenLoaded: (() => void)[] = [];
+
+/** Run `callback` once the saved settings have been read, or could not be. */
+export function onTerminalSettingsLoaded(callback: () => void): void {
+	if (loaded) callback();
+	else whenLoaded.push(callback);
+}
 
 /** Load the saved settings once and follow later saves; safe to call from every terminal. */
 export function watchTerminalSettings(): void {
@@ -57,5 +65,9 @@ export function watchTerminalSettings(): void {
 	});
 	void getSettings()
 		.then(apply)
-		.catch(() => {});
+		.catch(() => {})
+		.then(() => {
+			loaded = true;
+			for (const callback of whenLoaded.splice(0)) callback();
+		});
 }

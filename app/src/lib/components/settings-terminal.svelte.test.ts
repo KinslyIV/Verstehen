@@ -36,6 +36,24 @@ test('custom_colors_can_be_picked_again_after_trying_a_scheme', async () => {
 	expect(saved.terminal).toMatchObject({ colors: custom });
 });
 
+test('a_failed_save_shows_the_saved_choice_again', async () => {
+	const screen = await render(SettingsTerminal);
+	const colors = screen.getByTestId('terminal-colors-select');
+	const weight = screen.getByTestId('terminal-bold-weight-select');
+	await expect.element(colors).toHaveValue('custom');
+	vi.mocked(saveSettings).mockRejectedValueOnce(new Error('No connection'));
+	await colors.selectOptions('Dracula');
+	await expect.element(screen.getByRole('alert')).toHaveTextContent('No connection');
+	await expect.element(colors).toHaveValue('custom');
+	vi.mocked(saveSettings).mockRejectedValueOnce(new Error('No connection'));
+	await weight.selectOptions('SemiBold');
+	await expect.element(screen.getByRole('alert')).toHaveTextContent('No connection');
+	await expect.element(weight).toHaveValue('700');
+	await weight.selectOptions('SemiBold');
+	await expect.element(weight).toBeEnabled();
+	await expect.element(weight).toHaveValue('600');
+});
+
 test('a_background_that_is_not_a_color_is_refused_and_not_saved', async () => {
 	const screen = await render(SettingsTerminal);
 	const background = screen.getByTestId('terminal-background-input');

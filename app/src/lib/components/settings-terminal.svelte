@@ -86,15 +86,15 @@
 		);
 	});
 
-	let queue: Promise<void> = Promise.resolve();
+	let queue: Promise<unknown> = Promise.resolve();
 	let pendingSaves = 0;
 
 	/** Saves run one after another and send only the terminal group, so other settings are never overwritten. */
-	function save(patch: Partial<Terminal>): Promise<void> {
+	function save(patch: Partial<Terminal>): Promise<boolean> {
 		pendingSaves++;
 		saving = true;
 		error = null;
-		queue = queue.then(async () => {
+		const result = queue.then(async () => {
 			try {
 				const settings = await getSettings();
 				show(
@@ -102,15 +102,23 @@
 						terminal: { ...defaults, ...settings.terminal, ...patch }
 					})
 				);
+				return true;
 			} catch (cause) {
 				error = (cause as Error).message;
+				return false;
 			} finally {
 				pendingSaves--;
 				saving = pendingSaves > 0;
 				if (!saving) queuedSize = undefined;
 			}
 		});
-		return queue;
+		queue = result;
+		return result;
+	}
+
+	/** Save a picked option; the select shows the saved one again when that fails. */
+	async function pick(select: HTMLSelectElement, patch: Partial<Terminal>, saved: () => string) {
+		if (!(await save(patch))) select.value = saved();
 	}
 
 	async function commitSize() {
@@ -164,7 +172,8 @@
 			data-testid="terminal-font-select"
 			disabled={!current || saving}
 			value={terminal.font_family ?? ''}
-			onchange={(event) => void save({ font_family: event.currentTarget.value || null })}
+			onchange={({ currentTarget: select }) =>
+				void pick(select, { font_family: select.value || null }, () => terminal.font_family ?? '')}
 		>
 			<option value="">System default</option>
 			{#each fontOptions as family (family)}
@@ -216,8 +225,10 @@
 			data-testid="terminal-bold-weight-select"
 			disabled={!current || saving}
 			value={String(terminal.bold_weight)}
-			onchange={(event) =>
-				void save({ bold_weight: Number(event.currentTarget.value) as BoldWeight })}
+			onchange={({ currentTarget: select }) =>
+				void pick(select, { bold_weight: Number(select.value) as BoldWeight }, () =>
+					String(terminal.bold_weight)
+				)}
 		>
 			{#each BOLD_WEIGHTS as weight (weight.value)}
 				<option value={String(weight.value)}>{weight.label}</option>
@@ -339,7 +350,8 @@
 				data-testid="terminal-colors-select"
 				disabled={!current || saving}
 				value={schemeName}
-				onchange={(event) => void save({ colors: schemeColors(event.currentTarget.value) })}
+				onchange={({ currentTarget: select }) =>
+					void pick(select, { colors: schemeColors(select.value) }, () => schemeName)}
 			>
 				<option value={APP_SCHEME}>Verstehen theme</option>
 				{#each TERMINAL_SCHEMES as scheme (scheme.name)}

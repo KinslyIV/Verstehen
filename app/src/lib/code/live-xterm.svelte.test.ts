@@ -20,7 +20,11 @@ import {
 } from './live-terminals.svelte.js';
 import { LiveXterm } from './live-xterm.svelte.js';
 import TerminalPane from './terminal-pane.svelte';
-import { terminalSettings } from './terminal-settings.svelte.js';
+import {
+	terminalSettings,
+	watchTerminalSettings,
+	onTerminalSettingsLoaded
+} from './terminal-settings.svelte.js';
 
 vi.mock('#lib/api/client.js', async (importOriginal) => ({
 	...(await importOriginal<typeof import('#lib/api/client.js')>()),
@@ -70,13 +74,15 @@ class TestSocket extends EventTarget {
 
 const cleanups: (() => void)[] = [];
 
-beforeEach(() => {
+beforeEach(async () => {
 	TestSocket.instances = [];
 	vi.stubGlobal('WebSocket', TestSocket);
 	vi.mocked(getSettings).mockResolvedValue({} as never);
 	vi.mocked(reconcileCodeSession).mockReset().mockResolvedValue({ layout: {}, panes: [] });
 	gpu.activate.mockClear();
 	gpu.dispose.mockClear();
+	watchTerminalSettings();
+	await new Promise<void>(onTerminalSettingsLoaded);
 });
 
 afterEach(() => {
