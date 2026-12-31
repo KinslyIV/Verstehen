@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { flushSync } from 'svelte';
 import { SessionController } from './controller.svelte';
+import { announcedDemos } from '#lib/jobs/lesson-demos.svelte.js';
 import {
 	COMPOSER_DRAFTS_STORAGE_KEY,
 	readComposerDraft,
@@ -57,6 +58,7 @@ const record = (
 });
 let controller: SessionController;
 beforeEach(() => {
+	announcedDemos.clear();
 	localStorage.removeItem(COMPOSER_DRAFTS_STORAGE_KEY);
 	vi.mocked(api.getSession).mockReset().mockResolvedValue(record());
 	vi.mocked(api.getJobs).mockReset().mockResolvedValue({ jobs: [], turn_in_flight: false });

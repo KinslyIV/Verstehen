@@ -18,6 +18,7 @@ import { scheduleCleanup } from '#lib/layout/idle-cleanup.js';
 import type { Notification } from '#lib/api/client.js';
 import { forgetDemoNotices, hasUnseenDemo } from '#lib/code/demos.svelte.js';
 import { sidePanelNotices } from '#lib/layout/side-panel-notices.svelte.js';
+import { announcedDemos } from '#lib/jobs/lesson-demos.svelte.js';
 import { returnPath } from '#lib/layout/return-path.svelte.js';
 import { settingsOverlay } from '#lib/layout/settings-overlay.svelte.js';
 import { compactMode } from '#lib/layout/compact-mode.svelte.js';
@@ -39,11 +40,13 @@ const {
 	codeDetails,
 	lessonEntries,
 	lessonKinds,
+	lessonRewinds,
 	clientModeMock
 } = vi.hoisted(() => ({
 	codeDetails: { gate: undefined as Promise<void> | undefined },
 	lessonEntries: new Map<string, unknown[]>(),
 	lessonKinds: new Map<string, string>(),
+	lessonRewinds: new Map<string, number>(),
 	clientModeMock: vi.fn(() => 'sidecar'),
 	gotoCalls: vi.fn(),
 	renameRequests: vi.fn(async (id: string, title: string) => ({ id, title })),
@@ -91,6 +94,7 @@ vi.mock('#lib/api/client.js', async (original) => {
 			kind: lessonKinds.get(id) ?? (id.startsWith('code-') ? 'code' : 'teach'),
 			turn_in_flight: false,
 			turn_error: null,
+			rewinds: lessonRewinds.get(id) ?? 0,
 			side_segments: id.startsWith('code-')
 				? { by_entry: {}, entry_points: {}, current: null }
 				: { by_entry: { a: 'a' }, entry_points: { a: 'a' }, current: 'a' },
@@ -202,7 +206,9 @@ afterEach(async () => {
 });
 
 beforeEach(() => {
+	announcedDemos.clear();
 	lessonEntries.clear();
+	lessonRewinds.clear();
 	lessonKinds.clear();
 	clientModeMock.mockReturnValue('sidecar');
 	gotoCalls.mockClear();
@@ -2140,6 +2146,20 @@ test('a_demo_arriving_while_the_learner_watches_only_dots_the_tab_and_never_open
 	await demosTab().click();
 	await expect.element(sessionTools().getByTestId('demos-dot')).not.toBeInTheDocument();
 	expect(sidePanelNotices.hasUnseen('one')).toBe(false);
+});
+
+test('a_rewind_past_an_unseen_demo_takes_its_dot_away', async () => {
+	lessonWithDemos('one', 'Slope');
+	await render(Lesson, { sessionId: 'one' });
+	await expect.element(page.getByText('Slope is rise over run.')).toBeVisible();
+	await expect.poll(() => subscribers.size).toBeGreaterThan(0);
+	lessonWithDemos('one', 'Slope', 'Orbit');
+	announceChange('one');
+	await expect.element(page.getByTestId('panel-toggle-dot')).toBeVisible();
+	lessonWithDemos('one', 'Slope');
+	lessonRewinds.set('one', 1);
+	announceChange('one');
+	await expect.element(page.getByTestId('panel-toggle-dot')).not.toBeInTheDocument();
 });
 
 test('a_demo_arriving_with_the_panel_open_elsewhere_dots_the_tab_and_keeps_focus_and_tab', async () => {

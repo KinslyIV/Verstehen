@@ -280,16 +280,26 @@
 	});
 	/** A lesson's new demo only dots its tab, never opens the panel; a stale Demos choice does not jump to it. */
 	$effect(() => {
-		const id = watched?.id;
 		const arrival = watched?.lessonDemos?.takeArrival(untrack(() => tabVisible(LESSON_DEMOS_TAB)));
-		if (!id || !arrival) return;
+		if (!arrival) return;
 		untrack(() => {
 			if (arrival.tabAppeared && activeTab === LESSON_DEMOS_TAB)
 				activeTab =
 					tabs.find((tab) => tab.value !== LESSON_DEMOS_TAB && tab.value !== shownMainTab)?.value ??
 					'plan';
-			if (!tabVisible(LESSON_DEMOS_TAB))
-				sidePanelNotices.markUnseen(id, LESSON_DEMOS_TAB, 'New demo', false);
+		});
+	});
+	/** The dot follows the unseen demos, so it goes when they are seen or a rewind removes them. */
+	$effect(() => {
+		const demos = watched?.lessonDemos;
+		if (!demos) return;
+		const visible = tabVisible(LESSON_DEMOS_TAB);
+		const unseen = demos.hasUnseen;
+		untrack(() => {
+			if (visible) demos.markSeen();
+			else if (unseen)
+				sidePanelNotices.markUnseen(demos.sessionId, LESSON_DEMOS_TAB, 'New demo', false);
+			else sidePanelNotices.markSeen(demos.sessionId, LESSON_DEMOS_TAB);
 		});
 	});
 	/** Opens the tab a message pointed at, selecting its item, once that session's tab exists. */

@@ -151,6 +151,37 @@ test('an_arrival_while_away_puts_the_newest_demo_on_show_even_after_a_choice', (
 	expect(demos.selected?.id).toBe('d3');
 });
 
+test('a_rewind_past_an_unseen_demo_leaves_nothing_unseen', () => {
+	const lesson = $state({ entries: [demo('d1', 'One')] });
+	const demos = new LessonDemos('lesson', () => lesson.entries);
+	lesson.entries = [...lesson.entries, demo('d2', 'Two')];
+	demos.takeArrival(false);
+	expect(demos.hasUnseen).toBe(true);
+	lesson.entries = lesson.entries.slice(0, 1);
+	expect(demos.hasUnseen).toBe(false);
+});
+
+test('a_demo_replayed_after_returning_mid_turn_is_not_an_arrival_again', () => {
+	const lesson = $state({ entries: [demo('mid-1', 'One')] });
+	new LessonDemos('mid-turn', () => lesson.entries).dispose();
+	lesson.entries = [];
+	const returned = new LessonDemos('mid-turn', () => lesson.entries);
+	lesson.entries = [demo('mid-1', 'One')];
+	expect(returned.takeArrival(false)).toBeNull();
+	lesson.entries = [...lesson.entries, demo('mid-2', 'Made meanwhile')];
+	expect(returned.takeArrival(false)).not.toBeNull();
+});
+
+test('streamed_updates_keep_the_same_list_so_nothing_rerenders', () => {
+	const lesson = $state({ entries: [demo('d1', 'One')] });
+	const demos = new LessonDemos('lesson', () => lesson.entries);
+	const before = demos.list;
+	lesson.entries = [...lesson.entries, { kind: 'user', entry_id: 'u', text: 'Hi' }];
+	expect(demos.list).toBe(before);
+	lesson.entries = [...lesson.entries, demo('d2', 'Two')];
+	expect(demos.list).not.toBe(before);
+});
+
 test('leaving_the_lesson_takes_its_tab_dot_with_it', () => {
 	const demos = new LessonDemos('lesson', () => []);
 	sidePanelNotices.markUnseen('lesson', 'demos', 'New demo', false);

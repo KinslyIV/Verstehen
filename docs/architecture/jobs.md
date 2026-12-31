@@ -173,7 +173,9 @@ native MuPDF errors to their built-in Python base type without importing the lib
   teaching sessions) lists the demos in the entries, newest first, and `lesson-demos-panel.svelte`
   shows the selected one large in `DemoFrame` (`fill`) with the card's controls; zoom opens the tab's
   own `<dialog>` in place, as the card does. The tab's frame is separate from the card's and exists
-  only while the tab is in front. Arrivals after the lesson opened (`takeArrival`) dot the tab through
+  only while the tab is in front. A streamed update that brings no
+  demo keeps the same list, a rewind past an unseen demo clears its dot, and a demo announced once in
+  this window is not announced again when a running lesson is reopened. Arrivals after the lesson opened (`takeArrival`) dot the tab through
   `sidePanelNotices` without a sidebar dot ([frontend shell](frontend-shell.md#new-things-in-other-sessions));
   a stale Demos choice left by another session never jumps to a lesson's first demo.
 - **Artifact views.** The invert switch of figures and demos is saved in `artifact_views`, never
