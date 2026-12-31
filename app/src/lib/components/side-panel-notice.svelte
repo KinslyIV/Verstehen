@@ -14,6 +14,9 @@
 	let hovered = $state(false);
 	let focused = $state(false);
 
+	/** A click must not take the focus from where the learner is typing. */
+	const keepFocus = (event: MouseEvent) => event.preventDefault();
+
 	/** Leaves after a few seconds, counted again when the notice is replaced or the learner leaves it. */
 	$effect(() => {
 		void notice;
@@ -33,7 +36,13 @@
 	onfocusout={() => (focused = false)}
 >
 	<span class="min-w-0 flex-1 truncate" title={notice.label}>{notice.label}</span>
-	<Button variant="secondary" size="xs" data-testid="side-panel-notice-open" onclick={onopen}>
+	<Button
+		variant="secondary"
+		size="xs"
+		data-testid="side-panel-notice-open"
+		onmousedown={keepFocus}
+		onclick={onopen}
+	>
 		Open
 	</Button>
 	<Button
@@ -41,6 +50,7 @@
 		size="icon-xs"
 		aria-label="Dismiss"
 		data-testid="side-panel-notice-dismiss"
+		onmousedown={keepFocus}
 		onclick={ondismiss}
 	>
 		<X />

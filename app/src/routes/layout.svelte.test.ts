@@ -1021,11 +1021,15 @@ test('a_frame_resized_to_the_edge_under_a_still_pointer_gets_the_strip', async (
 	compactMode.set(true);
 	await render(Lesson, { page: TopBarScrolledFramePage });
 	const strip = page.getByTestId('top-bar-frame-edge');
-	const frame = page.getByTestId('frame');
-	await userEvent.hover(frame);
-	await expect.element(strip).not.toBeInTheDocument();
 	const pane = page.getByTestId('frame-scroller').element() as HTMLElement;
-	pane.style.bottom = `${pane.clientHeight - 300}px`;
+	const fullHeight = pane.clientHeight;
+	const resizePane = (height: number) => (pane.style.bottom = `${fullHeight - height}px`);
+
+	// The frame starts 300 px above the pane's end: at 100 px here, then at the edge, under the pointer both times.
+	resizePane(400);
+	await userEvent.hover(page.getByTestId('frame'), { position: { x: 100, y: 40 } });
+	await expect.element(strip).not.toBeInTheDocument();
+	resizePane(300);
 	await expect.element(strip).toBeInTheDocument();
 });
 

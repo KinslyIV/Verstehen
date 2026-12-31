@@ -435,6 +435,7 @@
 	async function saveBeforeLeaving() {
 		const notes = activeNotes;
 		if (!notes || (await notes.prepareToLeave())) return true;
+		sidePanelNotices.request = null;
 		openTab('notes');
 		return false;
 	}

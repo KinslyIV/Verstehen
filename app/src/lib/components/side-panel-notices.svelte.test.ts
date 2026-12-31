@@ -49,6 +49,18 @@ test('a_message_never_takes_keyboard_focus', async () => {
 	field.remove();
 });
 
+test('dismissing_with_the_mouse_leaves_the_focus_where_the_learner_types', async () => {
+	render(SidePanelNotices);
+	const field = document.createElement('textarea');
+	document.body.append(field);
+	field.focus();
+	sidePanelNotices.show(arrival('s1'));
+	await page.getByTestId('side-panel-notice-dismiss').click();
+	await expect.element(messages()).not.toBeInTheDocument();
+	expect(document.activeElement).toBe(field);
+	field.remove();
+});
+
 test('a_message_leaves_after_eight_seconds', async () => {
 	vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
 	render(SidePanelNotices);
