@@ -6,6 +6,11 @@ import { models } from '#lib/models/catalog.svelte.js';
 import { testCatalog, testSettings } from '#lib/models/test-fixtures.js';
 import NewSession from './new-session.svelte';
 import SetupDialog from './setup-dialog.svelte';
+const connection = vi.hoisted(() => ({ mode: 'sidecar' }));
+vi.mock('#lib/api/connection.js', async (original) => ({
+	...(await original<typeof import('#lib/api/connection.js')>()),
+	clientMode: () => connection.mode
+}));
 vi.mock('#lib/api/client.js', async (original) => ({
 	...(await original<typeof api>()),
 	getModels: vi.fn(),
@@ -15,6 +20,7 @@ vi.mock('#lib/api/client.js', async (original) => ({
 	createSession: vi.fn()
 }));
 beforeEach(() => {
+	connection.mode = 'sidecar';
 	vi.clearAllMocks();
 	models.reset();
 	vi.mocked(api.refreshModels).mockResolvedValue(undefined);
@@ -233,4 +239,18 @@ test('a_failed_save_then_retry_saves_the_same_slots_again', async () => {
 	await expect.poll(() => done.mock.calls.length).toBe(1);
 	expect(vi.mocked(api.saveSettings).mock.calls).toHaveLength(2);
 	expect(vi.mocked(api.saveSettings).mock.calls[1][0]).toEqual({ models: testCatalog.slots });
+});
+
+test('remote_setup_only_mentions_available_account_types', async () => {
+	connection.mode = 'remote';
+	vi.mocked(api.getModels).mockResolvedValue({ accounts: [], slots: {} });
+	await render(SetupDialog, { onclose: vi.fn(), ondone: vi.fn() });
+	await expect
+		.element(
+			page.getByText('Add a ChatGPT account, or set up Claude Code or Codex in Settings.', {
+				exact: false
+			})
+		)
+		.toBeVisible();
+	await expect.element(page.getByText(/custom endpoint/i)).not.toBeInTheDocument();
 });

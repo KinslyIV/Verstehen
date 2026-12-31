@@ -26,6 +26,16 @@ alternative, and the consequence, until the user reviews them at the end of the 
   Alternative: inherit the SDK's OpenAI environment defaults and browser-style cookie behavior.
   Consequence: endpoint requests use that endpoint's address and configured bearer only.
 
+- **Use a persisted reasoning identity that changes with the address.** Alternative: use the
+  stable account id for reasoning as well as model picks. Consequence: saved picks survive an
+  address change, and saved thinking stays with the previous destination.
+- **Cap the retained compaction tail at half the usable context budget.** Alternative: keep
+  LearnHarness’s fixed 20,000-token tail. Consequence: small models can cut history early,
+  while unknown contexts and budgets of 40,000 or more keep the previous tail.
+- **Disable HTTP environment settings for custom endpoints.** Alternative: inherit the
+  system proxy and certificate environment. Consequence: custom endpoints use direct HTTP
+  connections and cannot be reached through a system HTTP proxy.
+
 - **A thinking switch that matches reported support clears the thinking correction.**
   Alternative: always pin the switch's value. Consequence: after a later discovery, a model
   follows its new reported support unless the learner has corrected it to the opposite value.

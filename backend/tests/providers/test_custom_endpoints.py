@@ -1,6 +1,8 @@
 import asyncio
 import json
 import logging
+import time
+import traceback
 from collections.abc import Iterator
 from datetime import UTC, datetime
 from pathlib import Path
@@ -31,7 +33,6 @@ from verstehen.session.projection import assistant_response
 from verstehen.store.database import DATABASE_FILE, open_database
 from verstehen.store.entries import AssistantEntry, TextPart, ThinkingPart
 from verstehen.store.migrate import migrate
-from verstehen.store.model_identity import ModelIdentity
 from verstehen.store.settings import BackgroundSettings, ModelPick, SettingsStore
 from verstehen.teaching.compaction import context_budget
 
@@ -336,7 +337,8 @@ async def test_streamed_tool_calls_thinking_and_images(tmp_path: Path, fake: Fak
     assert last["messages"][2]["reasoning_content"] == "Let me look."
     headers = fake.requests[-1]["headers"]
     assert headers["authorization"] == "Bearer not-needed"
-    assert used.identity == ModelIdentity(added.id, "vendor/o3")
+    assert used.identity.provider == adapter.endpoint(added.id).reasoning_identity
+    assert used.identity.model == "vendor/o3"
 
 
 async def test_no_effort_is_sent_without_thinking_support(tmp_path: Path, fake: Fake):
@@ -347,21 +349,74 @@ async def test_no_effort_is_sent_without_thinking_support(tmp_path: Path, fake: 
     assert "reasoning_effort" not in fake.chats()[0]
 
 
+@pytest.mark.parametrize("key", [None, KEY])
 async def test_openai_environment_never_sets_the_endpoint_address_or_auth(
-    tmp_path: Path, fake: Fake, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, fake: Fake, monkeypatch: pytest.MonkeyPatch, key: str | None
 ):
-    monkeypatch.setenv("OPENAI_API_KEY", KEY)
+    for name in ("HTTP_PROXY", "ALL_PROXY", "http_proxy", "all_proxy"):
+        monkeypatch.setenv(name, "http://127.0.0.1:1")
+    for name in ("NO_PROXY", "no_proxy"):
+        monkeypatch.setenv(name, "")
+    monkeypatch.setenv("OPENAI_API_KEY", "ambient-key")
     monkeypatch.setenv("OPENAI_BASE_URL", "http://127.0.0.1:1")
     monkeypatch.setenv("OPENAI_ORG_ID", "org-fake")
     monkeypatch.setenv("OPENAI_PROJECT_ID", "proj_fake")
+    monkeypatch.setenv(
+        "OPENAI_CUSTOM_HEADERS",
+        "Authorization: Bearer ambient\nX-Api-Key: ambient\nCookie: ambient=1\nHost: ambient.test",
+    )
     adapter = adapter_for(tmp_path)
-    added = await adapter.add(form(fake))
+    added = await adapter.add(form(fake, api_key=key))
     used = await resolved(adapter, ModelPick(account=added.id, model="small"))
     await run_streamed(Agent(used.model), "Hello")
-    headers = fake.requests[-1]["headers"]
-    assert headers["authorization"] == "Bearer not-needed"
-    assert "openai-organization" not in headers
-    assert "openai-project" not in headers
+    probe, chat = (request["headers"] for request in fake.requests)
+    assert probe.get("authorization") == (f"Bearer {key}" if key else None)
+    assert chat["authorization"] == f"Bearer {key or 'not-needed'}"
+    for headers in (probe, chat):
+        headers = {name.lower(): value for name, value in headers.items()}
+        assert headers["host"] == fake.base_url.split("/")[2]
+        assert (
+            not {"openai-organization", "openai-project", "cookie", "x-api-key"}
+            & headers.keys()
+        )
+
+
+async def test_editing_the_address_rotates_thinking_identity_but_preserves_the_pick(
+    tmp_path: Path, fake: Fake, second: Fake
+):
+    for endpoint in (fake, second):
+        endpoint.models = {"data": [{"id": "small", "reasoning": True}]}
+    adapter = adapter_for(tmp_path)
+    added = await adapter.add(form(fake))
+    pick = ModelPick(account=added.id, model="small")
+    original = await resolved(adapter, pick)
+    entry = AssistantEntry(
+        provider=original.identity.provider,
+        model=pick.model,
+        parts=[
+            ThinkingPart(thinking="First destination only", id="reasoning_content"),
+            TextPart(text="Earlier"),
+        ],
+    )
+    await adapter.update(pick.account, form(fake, name="Same destination"))
+    same = await resolved(adapter_for(tmp_path), pick)
+    assert same.identity == original.identity
+    await run_streamed(
+        Agent(same.model),
+        "Again",
+        message_history=[assistant_response(entry, same.identity)],
+    )
+    assert "First destination only" in json.dumps(fake.chats()[-1])
+
+    await adapter.update(pick.account, form(second))
+    moved = await resolved(adapter_for(tmp_path), pick)
+    assert moved.account.id == pick.account and moved.identity != original.identity
+    await run_streamed(
+        Agent(moved.model),
+        "Again",
+        message_history=[assistant_response(entry, moved.identity)],
+    )
+    assert "First destination only" not in json.dumps(second.chats()[-1])
 
 
 async def test_two_endpoints_work_side_by_side_without_sharing_thinking(
@@ -372,19 +427,21 @@ async def test_two_endpoints_work_side_by_side_without_sharing_thinking(
     other = await adapter.add(form(second, name="Other"))
     fake.replies = [{"text": "From one"}]
     second.replies = [{"text": "From two"}]
+    first_model = await resolved(adapter, ModelPick(account=first.id, model="small"))
+    other_model = await resolved(adapter, ModelPick(account=other.id, model="small"))
     history = [
         assistant_response(
             AssistantEntry(
                 entry_id="a",
                 created_at=datetime.now(UTC),
-                provider=first.id,
+                provider=first_model.identity.provider,
                 model="small",
                 parts=[
                     ThinkingPart(thinking="private thought", id="reasoning_content"),
                     TextPart(text="Earlier"),
                 ],
             ),
-            ModelIdentity(other.id, "small"),
+            other_model.identity,
         )
     ]
     for endpoint, text in ((first, "From one"), (other, "From two")):
@@ -458,7 +515,9 @@ def test_the_api_never_returns_logs_or_saves_the_key_outside_credentials(
 ):
     caplog.set_level(logging.DEBUG)
     body = {"name": "Local", "base_url": fake.base_url, "api_key": KEY}
-    app = create_app(Settings(tmp_path, fake_model_script=script(tmp_path)))
+    app = create_app(
+        Settings(tmp_path, fake_model_script=script(tmp_path), provider_events=True)
+    )
     with TestClient(app, base_url="http://localhost") as client:
         added = client.post("/api/accounts/custom", json=body)
         assert added.status_code == 200, added.text
@@ -466,8 +525,39 @@ def test_the_api_never_returns_logs_or_saves_the_key_outside_credentials(
         assert client.post("/api/models/refresh").status_code == 204
         pick = {"account": account, "model": "small"}
         assert client.put("/api/settings/models/strong", json=pick).status_code == 200
+        assert client.put("/api/settings/models/cheap", json=pick).status_code == 200
+        assert client.put("/api/settings/models/vision", json=pick).status_code == 200
+        session = client.post(
+            "/api/sessions", json={"title": "Local", "kind": "chat"}
+        ).json()["id"]
+        fake.chat_status = 401
+        fake.error_message = f"Rejected bearer {KEY}"
+        posted = client.post(
+            f"/api/sessions/{session}/input", json={"type": "text", "text": "Hi"}
+        )
+        assert posted.status_code == 200, posted.text
+        deadline = time.monotonic() + 10
+        while True:
+            detail = client.get(f"/api/sessions/{session}")
+            if not detail.json()["turn_in_flight"]:
+                break
+            assert time.monotonic() < deadline
+            time.sleep(0.01)
+        assert "Check its API key" in detail.text
+        assert fake.chats()
+
+        adapter = app.state.custom_adapter
+        assert client.portal is not None
+        used = client.portal.call(resolved, adapter, ModelPick(**pick))
+        with pytest.raises(AccountUnavailable) as failure:
+            client.portal.call(Agent(used.model).run, "Hi")
+        assert failure.value.__context__ is None
         texts = [
             added.text,
+            posted.text,
+            detail.text,
+            str(failure.value),
+            "".join(traceback.format_exception(failure.value)),
             client.get("/api/accounts/custom").text,
             client.get("/api/models").text,
             (tmp_path / "model-catalog.json").read_text(),

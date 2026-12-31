@@ -18,6 +18,7 @@ class Fake:
     replies: list[dict] = field(default_factory=list)
     models_status: int = 200
     chat_status: int = 200
+    error_message: str = "Scripted failure"
     models_delay: float = 0
     key: str | None = None
     requests: list[dict] = field(default_factory=list)
@@ -86,7 +87,7 @@ class Handler(BaseHTTPRequestHandler):
         if status == 200:
             return False
         headers = {"location": "/elsewhere"} if 300 <= status < 400 else {}
-        error = {"error": {"message": "Scripted failure", "code": None}}
+        error = {"error": {"message": self.fake.error_message, "code": None}}
         self.send(status, json.dumps(error).encode(), "application/json", **headers)
         return True
 

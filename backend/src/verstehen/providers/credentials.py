@@ -67,6 +67,7 @@ class StoredEndpoint(BaseModel):
     name: str
     base_url: str
     api_key: str | None = Field(default=None, repr=False)
+    reasoning_identity: str
     manual_models: list[str] = Field(default_factory=list)
     overrides: dict[str, ModelOverride] = Field(default_factory=dict)
     models: list[ReportedModel] = Field(default_factory=list)

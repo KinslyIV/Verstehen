@@ -24,7 +24,7 @@ Backend, `backend/src/verstehen/providers/`:
 | `antigravity/` | `AntigravityAccountAdapter` (account states, the catalog grouped from `agy`'s model list), `binary.py` (`agy` on `PATH` or `~/.local/bin`), `client.py` (`AgyProcess`: one `agy acp` process over ACP stdio, the only place that imports the `acp` package), `model.py` (`AntigravityModel`, requests without tools), `render.py` (history as a labelled transcript) |
 | `codex/` | `CodexAccountAdapter` & `CodexSignInService` (private `<data dir>/codex/` `CODEX_HOME`, single `codex` account, device-code sign-in, all three slots), `binary.py` (`codex` discovery and version states), `catalog.py` (patched `verstehen-models.json` with unpatched context limits), `client.py` (one multiplexed `codex app-server` process, generation-tracked restarts), `model.py` (`CodexModel`, stateful held-call model in Pydantic AI's normal loop), `conversations.py` (explicit session-owned thread pool), `render.py` (structured Responses items & fingerprints), `errors.py` |
 | `images.py` | `trim_images_to_budget` (30 MiB newest-first image budget, shared by ChatGPT, Codex and custom endpoints) |
-| `credentials.py` | `CredentialsStore`: the private atomic `<data dir>/credentials.json` (0600) for ChatGPT tokens and search keys |
+| `credentials.py` | `CredentialsStore`: the private atomic `<data dir>/credentials.json` (0600) for ChatGPT tokens, custom endpoints and their keys, and search keys |
 | `search_keys.py` | Tavily and Brave key status and storage |
 | `fake.py` | `FakeAccountAdapter` and the scripted streaming model, enabled only by `VERSTEHEN_FAKE_MODEL_SCRIPT` |
 | `events.py` | `log_provider_event`, raw events to the log when `VERSTEHEN_PROVIDER_EVENTS=1` |
@@ -200,6 +200,7 @@ manual refresh), `components/settings-accounts.svelte`, `components/codex-accoun
 desktop `/api/accounts/custom` routes edit a private atomic record in `credentials.json`
 containing the address, optional key, typed model IDs, discovery snapshot, and corrections.
 The settings component receives only the key's presence. The routes refuse server mode.
+Requests use direct HTTP connections and omit OpenAI environment headers.
 
 Adding or saving probes `GET <base>/models` with a 15-second, 8 MiB, 10,000-row limit.
 Authentication failures, redirects, and limit violations prevent saving. Other failures
@@ -209,10 +210,11 @@ of address drops the saved key and corrections. Corrections can be saved offline
 All listed models are unpriced and can serve Main, Cheap and Vision. Context comes from a
 correction, reported metadata, or the 8,192 default. Small contexts reserve at most half
 for compaction. Thinking support comes from reported metadata or a correction. Dispatch uses
-a conservative Chat Completions profile and identifies responses by endpoint account and
-model, so stored thinking stays with its originating account. There is one background
+a conservative Chat Completions profile and identifies responses by a stored reasoning identity and model. Editing the address rotates
+the reasoning identity while keeping saved picks. There is one background
 consent switch and no native web search. Changes invalidate the saved catalog and the UI
-refreshes it. Dispatch always resolves against the current endpoint record.
+refreshes it. Dispatch always resolves against the current endpoint record. Settings keeps
+unsaved model corrections during filtering and renders up to 50 matching rows.
 
 ## Traps found in M1–M9
 

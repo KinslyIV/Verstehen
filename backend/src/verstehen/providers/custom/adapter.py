@@ -136,7 +136,7 @@ def checked_key(raw: str | None) -> str | None:
 
 def create_http_client() -> httpx2.AsyncClient:
     cookies = CookieJar(policy=DefaultCookiePolicy(allowed_domains=()))
-    return httpx2.AsyncClient(cookies=cookies, follow_redirects=False)
+    return httpx2.AsyncClient(cookies=cookies, follow_redirects=False, trust_env=False)
 
 
 class CustomEndpointAdapter:
@@ -281,6 +281,9 @@ class CustomEndpointAdapter:
                 name=name,
                 base_url=base_url,
                 api_key=key,
+                reasoning_identity=kept.reasoning_identity
+                if kept
+                else f"custom:{uuid4()}",
                 manual_models=manual,
                 overrides={k: v for k, v in overrides.items() if k in listed},
                 models=discovered,

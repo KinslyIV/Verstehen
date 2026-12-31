@@ -34,8 +34,9 @@ field has a default. The compaction reserve shrinks for context limits under 32,
 
 **Endpoint record** (`credentials.json`, private, atomic): `id` (`custom:<uuid>`), `name`,
 `base_url`, `api_key | None`, `manual_models`, `overrides` by model id (`context_limit`, `thinking`),
-and the last discovered models with their reported metadata. Key and address share one record, so
-LH's separate binding nonce is not needed. There is no environment-variable key.
+a reasoning identity that changes with the address, and the last discovered models with their
+reported metadata. Key and address share one record, so LH's separate binding nonce is not needed.
+There is no environment-variable key.
 
 **Address.** As LH's `normalizeBaseUrl`: http or https, private addresses allowed; credentials in
 the URL, query strings, and fragments are refused; `/v1` is never appended.
@@ -61,8 +62,8 @@ account refuses with the existing 503.
 an explicit conservative profile that does not depend on the model's name. `accepts_images=True` for
 every model (LH: all are vision-selectable and errors surface). Thinking levels `minimal`, `low`,
 `medium`, `high` only when reported or switched on by the learner; none otherwise, and then no effort
-is sent. Unpriced. `model.system` must identify the endpoint (its account id), so one endpoint's saved
-thinking is never resent to another or to OpenAI. No output cap is sent (LH sends 4,096 by default).
+is sent. Unpriced. `model.system` uses the endpoint’s reasoning identity. Editing the address
+rotates it while keeping the account id and saved picks. No output cap is sent (LH sends 4,096 by default).
 
 **Errors.** Map to `AccountUnavailable` like ChatGPT's client: unreachable, timeout, 401/403 (check
 the key), 404 model, 413 or context overflow, 429. Messages name the endpoint, never the key.
@@ -73,8 +74,10 @@ the key), 404 model, 413 or context overflow, 429. Messages name the endpoint, n
 note edits would always be refused and compaction would be attempted every turn. Use one helper,
 `context_budget(limit) = max(1, limit - min(16_384, limit // 2))`, at all four call sites
 (`teaching/compaction.py`, `sidechat/service.py`, `sidechat/delivery.py`, `session/note_edit.py`).
-Limits of 32,768 and above behave exactly as before. LH bounds the same reserve by the model's
-maximum output for side chat and wakes, but not for compaction.
+The input budget is unchanged at limits of 32,768 or above. Compaction retains at most
+`min(20_000, context_budget(limit) // 2)` tokens when the context limit is known, and uses the
+20,000-token tail when it is unknown. LearnHarness uses a fixed tail and also bounds the reserve
+for side chat and wakes by the model’s maximum output.
 
 **Settings UI.** For each endpoint: name, address, state, Edit, Remove, and a model list with the
 context size labelled *reported*, *set by you*, or *unknown, using 8,192*, an input to correct it
@@ -82,7 +85,7 @@ context size labelled *reported*, *set by you*, or *unknown, using 8,192*, an in
 teacher's instructions alone need more than 8,192 tokens, so set the size the server really uses.
 Long lists need a filter. The form has name, address, key (password field, blank keeps the saved
 one), and optional model IDs. Hidden with `--server` and in remote mode, whose routes also refuse.
-Setup's connect text mentions custom endpoints.
+Setup's connect text mentions custom endpoints on desktop and in local mode.
 
 ## Tasks
 

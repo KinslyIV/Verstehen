@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { onMount, type Snippet } from 'svelte';
+	import { SvelteMap } from 'svelte/reactivity';
 	import SettingsSwitch from './settings-switch.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
@@ -20,6 +21,7 @@
 	let editing = $state<CustomEndpoint | null | undefined>();
 	let form = $state<EndpointInput>({ name: '', base_url: '', remove_key: false, model_ids: '' });
 	let filter = $state<Record<string, string>>({});
+	const contextDrafts = new SvelteMap<string, string>();
 	let busy = $state(false);
 	let error = $state('');
 	let loaded = false;
@@ -83,12 +85,19 @@
 		editing = undefined;
 	}
 
+	function dropDrafts(endpoint: CustomEndpoint) {
+		for (const model of endpoint.models)
+			contextDrafts.delete(JSON.stringify([endpoint.id, model.id]));
+	}
+
 	function submit(event: SubmitEvent) {
 		event.preventDefault();
 		void change(async () => {
 			const endpoint = await saveCustomEndpoint(form, editing?.id);
-			if (editing) replace(endpoint);
-			else endpoints = [...endpoints, endpoint];
+			if (editing) {
+				if (endpoint.base_url !== editing.base_url) dropDrafts(editing);
+				replace(endpoint);
+			} else endpoints = [...endpoints, endpoint];
 			closeForm();
 		});
 	}
@@ -97,15 +106,14 @@
 		void change(async () => {
 			await removeCustomEndpoint(id);
 			endpoints = endpoints.filter((item) => item.id !== id);
-			if (editing?.id === id) closeForm();
 		});
 	}
 
-	function correct(id: string, input: OverrideInput, field?: HTMLInputElement) {
+	function correct(id: string, input: OverrideInput, draftKey?: string) {
 		void change(async () => {
 			const result = await updateCustomModel(id, input);
 			replace(result);
-			if (field) field.value = String(input.context_limit ?? '');
+			if (draftKey !== undefined) contextDrafts.delete(draftKey);
 		});
 	}
 
@@ -122,7 +130,7 @@
 		correct(
 			endpoint.id,
 			{ model: model.id, context_limit: context, thinking: model.thinking_override },
-			field
+			JSON.stringify([endpoint.id, model.id])
 		);
 	}
 </script>
@@ -130,7 +138,12 @@
 <section class="space-y-4 border-t pt-6" aria-label="Custom endpoints">
 	<div class="flex items-center justify-between gap-2">
 		<h3 class="font-medium">Custom endpoints</h3>
-		<Button variant="outline" size="sm" disabled={busy} onclick={() => open(null)}>
+		<Button
+			variant="outline"
+			size="sm"
+			disabled={busy || editing !== undefined}
+			onclick={() => open(null)}
+		>
 			Add endpoint
 		</Button>
 	</div>
@@ -192,6 +205,10 @@
 	{/if}
 	{#if error}<p role="alert" class="text-sm text-destructive">{error}</p>{/if}
 	{#each endpoints as endpoint (endpoint.id)}
+		{@const query = filter[endpoint.id] ?? ''}
+		{@const matching = endpoint.models.filter((model) =>
+			model.id.toLowerCase().includes(query.toLowerCase())
+		)}
 		<article class="space-y-3 rounded-lg border p-4" aria-label={endpoint.name}>
 			<div class="flex items-start justify-between gap-2">
 				<div class="min-w-0">
@@ -202,24 +219,33 @@
 					</p>
 				</div>
 				<div class="flex gap-1">
-					<Button variant="ghost" size="sm" disabled={busy} onclick={() => open(endpoint)}>
+					<Button
+						variant="ghost"
+						size="sm"
+						disabled={busy || editing !== undefined}
+						onclick={() => open(endpoint)}
+					>
 						Edit
 					</Button>
-					<Button variant="ghost" size="sm" disabled={busy} onclick={() => remove(endpoint.id)}>
+					<Button
+						variant="ghost"
+						size="sm"
+						disabled={busy || editing !== undefined}
+						onclick={() => remove(endpoint.id)}
+					>
 						Remove
 					</Button>
 				</div>
 			</div>
-			{#if endpoint.models.length > 10}
+			{#if endpoint.models.length > 10 || query}
 				<Input
 					aria-label="Filter models"
 					placeholder="Filter models"
 					bind:value={filter[endpoint.id]}
 				/>
 			{/if}
-			{#each endpoint.models.filter((model) => model.id
-					.toLowerCase()
-					.includes((filter[endpoint.id] ?? '').toLowerCase())) as model (model.id)}
+			{#each matching.slice(0, 50) as model (model.id)}
+				{@const draftKey = JSON.stringify([endpoint.id, model.id])}
 				<div class="space-y-2 border-t pt-3">
 					<p class="text-sm font-medium wrap-anywhere">{model.id}</p>
 					<p class="text-xs text-muted-foreground">
@@ -233,28 +259,27 @@
 							server uses.
 						</p>
 					{/if}
-					{#key model.context_override}
-						<form
-							class="flex flex-wrap items-end gap-2"
-							onsubmit={(event) => correctContext(event, endpoint, model)}
-						>
-							<label class="block space-y-1 text-xs">
-								<span>Context correction</span>
-								<Input
-									type="number"
-									min="1"
-									step="1"
-									max={Number.MAX_SAFE_INTEGER}
-									name="context"
-									value={model.context_override ?? ''}
-									disabled={busy}
-								/>
-							</label>
-							<Button type="submit" variant="outline" size="sm" disabled={busy}>
-								Save context
-							</Button>
-						</form>
-					{/key}
+
+					<form
+						class="flex flex-wrap items-end gap-2"
+						onsubmit={(event) => correctContext(event, endpoint, model)}
+					>
+						<label class="block space-y-1 text-xs">
+							<span>Context correction</span>
+							<Input
+								type="number"
+								min="1"
+								step="1"
+								max={Number.MAX_SAFE_INTEGER}
+								name="context"
+								value={contextDrafts.get(draftKey) ?? model.context_override ?? ''}
+								oninput={(event) => contextDrafts.set(draftKey, event.currentTarget.value)}
+								disabled={busy}
+							/>
+						</label>
+						<Button type="submit" variant="outline" size="sm" disabled={busy}>Save context</Button>
+					</form>
+
 					<div class="flex items-center justify-between gap-2 text-sm">
 						<span>Supports thinking</span>
 						<SettingsSwitch
@@ -271,6 +296,11 @@
 					</div>
 				</div>
 			{/each}
+			{#if matching.length > 50}
+				<p class="text-sm text-muted-foreground">
+					{matching.length - 50} more models. Use the filter to find them.
+				</p>
+			{/if}
 		</article>
 	{/each}
 	{@render children?.()}

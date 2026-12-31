@@ -196,7 +196,11 @@ def compaction_cut_index(
     entries: Sequence[Entry],
     model: ModelIdentity | None = None,
     keep_recent_tokens: int = KEEP_RECENT_TOKENS,
+    *,
+    context_limit: int | None = None,
 ) -> int:
+    if context_limit is not None:
+        keep_recent_tokens = min(keep_recent_tokens, context_budget(context_limit) // 2)
     start = max(0, kept_index(entries, active_compaction(entries)))
     visible = [
         (index, entry)

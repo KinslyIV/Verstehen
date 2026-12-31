@@ -2,12 +2,15 @@
 	import { onMount } from 'svelte';
 	import SettingsAccounts from './settings-accounts.svelte';
 	import { saveSettings, type ModelSlots } from '#lib/api/client.js';
+	import { clientMode } from '#lib/api/connection.js';
 	import { models } from '#lib/models/catalog.svelte.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import ModelMenu from './model-menu.svelte';
 	import { modelTabs, setupStage, slotsComplete, type ModelTab } from '#lib/models/picks.js';
 	let { onclose, ondone }: { onclose: () => void; ondone: () => void } = $props();
+	const accountOptions =
+		clientMode() === 'remote' ? 'a ChatGPT account' : 'a ChatGPT account or custom endpoint';
 	let catalog = $derived(models.catalog);
 	let draft = $state<ModelSlots>();
 	let selectedTab = $state<ModelTab>();
@@ -87,8 +90,8 @@
 			<div class="space-y-4 rounded-lg border p-5">
 				<h3 class="font-medium">Connect a provider</h3>
 				<p class="text-sm text-muted-foreground">
-					Add a ChatGPT account or custom endpoint, or set up Claude Code or Codex in Settings. This
-					dialog advances when an account is ready.
+					Add {accountOptions}, or set up Claude Code or Codex in Settings. This dialog advances
+					when an account is ready.
 				</p>
 				<Button onclick={() => (connecting = true)} variant="outline">Open Settings</Button>
 			</div>

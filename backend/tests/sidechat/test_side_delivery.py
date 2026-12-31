@@ -213,8 +213,11 @@ def test_side_marker_projects_as_user_text_and_empty_ones_are_skipped():
 
 def test_side_context_fits_the_limit_minus_reserve_or_the_compaction_threshold():
     entries: list[Entry] = [UserEntry(text="x" * 4_000)]
-    assert side_context_fits(entries, "", 20_000, None)
-    assert not side_context_fits(entries, "", 1_000, None)
+    large = [UserEntry(text="x" * 80_000)]
+    assert side_context_fits(large, "", 36_384, None)
+    assert not side_context_fits(large, "", 36_383, None)
+    assert side_context_fits(entries, "", 1_999, None)
+    assert not side_context_fits(entries, "", 1_998, None)
     assert side_context_fits(entries, "", None, 1_001)
     assert not side_context_fits(entries, "", None, 999)
 

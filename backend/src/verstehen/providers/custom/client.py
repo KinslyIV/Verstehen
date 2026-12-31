@@ -1,11 +1,11 @@
 """The Chat Completions model for a custom endpoint. Heavy: imported only when one is built."""
 
-from collections.abc import AsyncIterator, Iterator
-from contextlib import asynccontextmanager, contextmanager
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from typing import Any
 
 import httpx2
-from openai import APIError, APIStatusError, AsyncOpenAI
+from openai import APIError, APIStatusError, AsyncOpenAI, Omit
 from pydantic_ai import RunContext
 from pydantic_ai.exceptions import (
     ModelAPIError,
@@ -28,6 +28,15 @@ from verstehen.providers.credentials import StoredEndpoint
 from verstehen.providers.images import trim_images_to_budget
 
 PLACEHOLDER_KEY = "not-needed"
+ENDPOINT_ERRORS = (APIError, ModelAPIError, UnexpectedModelBehavior, httpx2.HTTPError)
+
+
+class EndpointOpenAI(AsyncOpenAI):
+    """Supply protocol headers without inheriting OpenAI's environment headers."""
+
+    @property
+    def default_headers(self) -> dict[str, str | Omit]:
+        return {"Accept": "application/json", "Content-Type": "application/json"}
 
 
 def conservative_profile(thinking: bool) -> OpenAIModelProfile:
@@ -50,18 +59,19 @@ def build_model(
     thinking: bool,
     http_client: httpx2.AsyncClient,
 ) -> Model:
-    """The provider is named after the account, so saved thinking stays with this endpoint."""
+    """The provider identity scopes saved thinking to the configured destination."""
     profile = conservative_profile(thinking)
-    client = AsyncOpenAI(
+    key = endpoint.api_key or PLACEHOLDER_KEY
+    client = EndpointOpenAI(
         base_url=endpoint.base_url,
-        api_key=endpoint.api_key or PLACEHOLDER_KEY,
+        api_key=key,
         http_client=http_client,
-        organization="",
-        project="",
+        default_headers={"Authorization": f"Bearer {key}"},
     )
-    client.organization = client.project = None
     provider = OpenAICompatibleProvider(
-        endpoint.id, openai_client=client, profile=lambda name: profile
+        endpoint.reasoning_identity,
+        openai_client=client,
+        profile=lambda name: profile,
     )
     return EndpointModel(OpenAIChatModel(model_name, provider=provider), endpoint.name)
 
@@ -102,32 +112,21 @@ class EndpointModel(WrapperModel):
         super().__init__(model)
         self.endpoint_name = endpoint_name
 
-    @contextmanager
-    def map_failure(self) -> Iterator[None]:
-        try:
-            yield
-        except (
-            APIError,
-            ModelAPIError,
-            UnexpectedModelBehavior,
-            httpx2.HTTPError,
-        ) as error:
-            raise AccountUnavailable(
-                failure_reason(self.endpoint_name, error), "unavailable"
-            ) from None
-
     async def request(
         self,
         messages: list[ModelMessage],
         model_settings: ModelSettings | None,
         model_request_parameters: ModelRequestParameters,
     ) -> ModelResponse:
-        with self.map_failure():
+        try:
             return await super().request(
                 trim_images_to_budget(messages),
                 model_settings,
                 model_request_parameters,
             )
+        except ENDPOINT_ERRORS as error:
+            reason = failure_reason(self.endpoint_name, error)
+        raise AccountUnavailable(reason, "unavailable") from None
 
     @asynccontextmanager
     async def request_stream(
@@ -137,7 +136,7 @@ class EndpointModel(WrapperModel):
         model_request_parameters: ModelRequestParameters,
         run_context: RunContext[Any] | None = None,
     ) -> AsyncIterator[StreamedResponse]:
-        with self.map_failure():
+        try:
             async with super().request_stream(
                 trim_images_to_budget(messages),
                 model_settings,
@@ -145,3 +144,8 @@ class EndpointModel(WrapperModel):
                 run_context,
             ) as stream:
                 yield stream
+        except ENDPOINT_ERRORS as error:
+            reason = failure_reason(self.endpoint_name, error)
+        else:
+            return
+        raise AccountUnavailable(reason, "unavailable") from None
