@@ -51,6 +51,7 @@
 	import { SIDEBAR_COOKIE_NAME } from '#lib/components/ui/sidebar/constants.js';
 	import SidebarBehavior from '#lib/components/sidebar-behavior.svelte';
 	import ReconnectingLine from '#lib/components/reconnecting-line.svelte';
+	import TopBar from '#lib/components/top-bar.svelte';
 	import PluginActions, { type ActionSurface } from '#lib/plugins/plugin-actions.svelte';
 	import { plugins } from '#lib/plugins/plugins.svelte.js';
 	import type { AttachDestination, AttachImagesResult } from '#lib/plugins/types.js';
@@ -58,6 +59,7 @@
 	import { layout } from '#lib/layout/tiers.svelte.js';
 	import LazyView from '#lib/layout/lazy-view.svelte';
 	import { cn } from '#lib/utils.js';
+	import { topBar } from '#lib/layout/top-bar.svelte.js';
 
 	const loadFilesPanel = () => import('#lib/files/files-panel.svelte');
 	const loadNotesPanel = () => import('#lib/files/notes-panel.svelte');
@@ -587,7 +589,10 @@
 			: `Open right panel · ${panelTabs.find((tab) => tab.value === shownTab)?.label}`}
 		aria-expanded={panelOpen}
 		data-panel-toggle
-		class="relative text-muted-foreground hover:text-foreground aria-expanded:bg-transparent"
+		class={cn(
+			'relative text-muted-foreground hover:text-foreground aria-expanded:bg-transparent',
+			topBar.compact && 'size-7'
+		)}
 		onclick={() => void toggleFromHeader()}
 	>
 		<PanelRight class="size-4" />
@@ -618,6 +623,7 @@
 			id={controller.id}
 			title={controller.record?.title ?? ''}
 			onrenamed={renameHandler(controller)}
+			floatError
 		/>
 	{/key}
 {/snippet}
@@ -742,12 +748,7 @@
 				minSize={tablet ? 35 : 20}
 			>
 				<div class="flex h-full min-w-0 flex-col">
-					<header
-						class={cn(
-							'@container flex h-[calc(3rem+var(--safe-top))] shrink-0 items-center gap-1 border-b pt-(--safe-top)',
-							phone ? 'px-2' : 'px-3'
-						)}
-					>
+					<TopBar class={phone ? 'px-2' : 'px-3'} pin notices={topNotices}>
 						{#if drawer || !sidebarOpen}
 							<Sidebar.Trigger
 								title="Toggle sidebar (Ctrl+B)"
@@ -863,7 +864,10 @@
 											size="sm"
 											aria-label={`Open ${label}`}
 											title={value === 'side-chat' ? 'Side chat (Ctrl+J)' : label}
-											class="relative gap-1.5 px-2 text-[13px] text-muted-foreground"
+											class={cn(
+												'relative gap-1.5 px-2 text-[13px] text-muted-foreground',
+												topBar.compact && 'h-7'
+											)}
 											data-open-tab={value}
 											onclick={() => void toggleFromHeader(value)}
 										>
@@ -879,9 +883,8 @@
 								{@render panelToggle()}
 							{/if}
 						{/if}
-					</header>
-					{@render topNotices()}
-					<div class="relative min-h-0 flex-1">
+					</TopBar>
+					<div class="relative isolate min-h-0 flex-1">
 						<div
 							class={cn('h-full', shownPhoneTab && 'invisible isolate', shownMainTab && 'hidden')}
 							inert={shownPhoneTab || shownMainTab ? true : undefined}
@@ -930,9 +933,7 @@
 							onValueChange={(value) => (activeTab = value)}
 							class="flex h-full flex-col"
 						>
-							<div
-								class="flex h-[calc(3rem+var(--safe-top))] shrink-0 items-center gap-1 border-b px-1.5 pt-(--safe-top)"
-							>
+							<TopBar class="px-1.5">
 								<Tabs.List
 									aria-label="Right panel"
 									class="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto"
@@ -975,15 +976,16 @@
 										aria-label={`Move ${shownPanelMeta.label} to main pane`}
 										title={`Move ${shownPanelMeta.label} to main pane`}
 										data-testid="move-to-main"
+										class={topBar.compact ? 'size-7' : undefined}
 										onclick={() => moveToMain(shownPanelMeta.value)}
 									>
 										<ArrowLeftToLine class="size-4" />
 									</Button>
 								{/if}
 								{@render panelToggle()}
-							</div>
+							</TopBar>
 							{#each panelTabs as { value } (value)}
-								<Tabs.Content {value} class="flex min-h-0 flex-1 flex-col">
+								<Tabs.Content {value} class="isolate flex min-h-0 flex-1 flex-col">
 									{@render tabBody(value)}
 								</Tabs.Content>
 							{/each}

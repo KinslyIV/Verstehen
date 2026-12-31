@@ -12,6 +12,10 @@ from pydantic_ai.messages import ModelMessage, ModelResponse
 from pydantic_ai.models.function import AgentInfo, DeltaThinkingPart, FunctionModel
 
 from verstehen.api.sessions import notification_frames, turn_frames
+from verstehen.graph.code_transcripts import (
+    read_code_session_messages,
+    read_searchable_code_messages,
+)
 from verstehen.graph.context import MAX_GRAPH_CONTEXT_PICKS
 from verstehen.graph.extraction_service import ExtractionService
 from verstehen.graph.model import nodes_and_chains
@@ -41,9 +45,11 @@ from verstehen.store.entries import (
     ToolResultEntry,
     UserEntry,
 )
+from verstehen.store.external_conversations import ExternalConversationsStore
 from verstehen.store.graph import GraphStore
 from verstehen.store.jobs import JobsStore
 from verstehen.store.migrate import migrate
+from verstehen.store.session_evidence import SessionEvidenceStore
 from verstehen.store.sessions import SessionsStore
 from verstehen.store.settings import Settings, SettingsStore
 from verstehen.store.sync import SyncChange, SyncStore
@@ -54,6 +60,7 @@ from verstehen.teaching.chat import (
     ChatSearchKeysStatus,
     chat_tools,
 )
+from verstehen.teaching.chat.session_search import SessionSearch
 from verstehen.teaching.chat.tools import no_mcp_access
 from verstehen.teaching.phases import has_probe_done
 
@@ -162,6 +169,21 @@ async def turn_service_context(
                 else no_mcp_access,
                 max_proposition_picks=MAX_GRAPH_CONTEXT_PICKS,
                 terminal_available=terminal_available,
+                read_code_messages=partial(
+                    read_code_session_messages,
+                    conversations_store=CodeAgentConversationsStore(database),
+                    external_store=ExternalConversationsStore(database),
+                ),
+                session_search=SessionSearch(
+                    SessionEvidenceStore(database),
+                    sessions_store.list,
+                    entries_store.list,
+                    partial(
+                        read_searchable_code_messages,
+                        conversations_store=CodeAgentConversationsStore(database),
+                        external_store=ExternalConversationsStore(database),
+                    ),
+                ),
             ),
         )
         session = await turn_service.sessions_store.create("Test")
@@ -228,6 +250,7 @@ def test_input_is_saved_before_model_runs_and_reply_before_claim_release(
                 "ls",
                 "find",
                 "grep",
+                "list_attached_files",
                 "research",
                 "pdf",
                 "list_sessions",

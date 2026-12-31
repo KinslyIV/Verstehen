@@ -4,6 +4,7 @@ from contextlib import nullcontext
 
 from pydantic import BaseModel
 
+from verstehen.graph.code_transcripts import load_code_session_history
 from verstehen.graph.conversation_sources import ConversationSource, conversation_source
 from verstehen.graph.costs import GraphCostSummary, graph_cost_summary
 from verstehen.graph.deletion import (
@@ -109,15 +110,18 @@ class GraphService:
         message_ids = {point.message_id for point in points if point.message_id}
         if not message_ids:
             return ConversationSource(excerpts=[], missing_count=0)
-        embedded = await self.extraction_service.conversations_store.history(session_id)
-        (
-            retained,
-            paused,
-        ) = await self.extraction_service.external_conversations_store.history_with_pauses(
-            session_id, embedded_fallback=True
+        history = await load_code_session_history(
+            session_id,
+            self.extraction_service.conversations_store,
+            self.extraction_service.external_conversations_store,
+            embedded_fallback=True,
         )
         return await asyncio.to_thread(
-            conversation_source, message_ids, embedded, retained, paused
+            conversation_source,
+            message_ids,
+            history.conversations,
+            history.retained,
+            history.paused,
         )
 
     async def session_folder_id(self, session_id: str) -> str | None:

@@ -1,15 +1,24 @@
-import { tick } from 'svelte';
-import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { mount, tick, unmount } from 'svelte';
+import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
-import { page, userEvent, server } from 'vitest/browser';
+import { cdp, page, userEvent, server, type Locator } from 'vitest/browser';
 import Root from './(lesson)/+page.svelte';
+import PluginActions from '#lib/plugins/plugin-actions.svelte';
 import Lesson from './lesson-test-harness.svelte';
 import SessionThreadPage from './session-thread-test-page.svelte';
+import TopBarEdgePage from './top-bar-edge-page.svelte';
+import TopBarFramePage from './top-bar-frame-page.svelte';
+import TopBarOverlayPage from './top-bar-overlay-page.svelte';
+import TopBarScrolledFramePage from './top-bar-scrolled-frame-page.svelte';
+import TopBarSelectionPage from './top-bar-selection-page.svelte';
+import TopBarSelectionThreadPage from './top-bar-selection-thread-page.svelte';
 import './layout.css';
 import { scheduleCleanup } from '#lib/layout/idle-cleanup.js';
 import type { Notification } from '#lib/api/client.js';
 import { returnPath } from '#lib/layout/return-path.svelte.js';
 import { settingsOverlay } from '#lib/layout/settings-overlay.svelte.js';
+import { EDGE_PX, topBar } from '#lib/layout/top-bar.svelte.js';
+import { plugins } from '#lib/plugins/plugins.svelte.js';
 import { questionBatch } from '#lib/questions/question-fixtures.js';
 import appHtml from '../app.html?raw';
 
@@ -165,6 +174,7 @@ beforeEach(() => {
 		.mockReset()
 		.mockImplementation(async (id: string, title: string) => ({ id, title }));
 	settingsOverlay.close();
+	topBar.set(false);
 	sessionStorage.clear();
 	returnPath.reset();
 	sessionRequests.mockClear();
@@ -716,4 +726,538 @@ test('tablet_drawer_keeps_toggle_sidebar_available_regardless_of_desktop_cookie'
 			.toBeNull();
 		await screen.unmount();
 	}
+});
+
+/** The area under the top bar: the bar's column ends with it. */
+const contentArea = () =>
+	document.querySelector('[data-testid="top-bar"]')!.parentElement!.parentElement!.parentElement!
+		.parentElement!.lastElementChild!;
+const barBox = () => page.getByTestId('top-bar').first().element().getBoundingClientRect();
+
+/** Moves the pointer to a point of the window, with or without a button held. */
+function pointerAt(y: number, buttons = 0) {
+	window.dispatchEvent(
+		new PointerEvent('pointermove', { clientX: 600, clientY: y, buttons, bubbles: true })
+	);
+}
+
+test('the_top_bar_is_36px_on_desktop_and_48px_on_a_phone', async () => {
+	await render(Lesson, { page: SessionThreadPage });
+	await expect.poll(() => barBox().height).toBe(36);
+	await page.viewport(360, 780);
+	await expect.poll(() => barBox().height).toBe(48);
+});
+
+test('a_hidden_top_bar_gives_the_content_its_height_and_revealing_it_resizes_nothing', async () => {
+	topBar.set(true);
+	await render(Lesson, { page: SessionThreadPage });
+	const header = page.getByTestId('top-bar').first();
+	const column = contentArea().parentElement!;
+	await expect.poll(() => barBox().bottom).toBeLessThanOrEqual(0);
+	expect(contentArea().getBoundingClientRect().top).toBe(0);
+	const before = contentArea().getBoundingClientRect().toJSON();
+
+	pointerAt(1);
+	await expect.element(header).not.toHaveAttribute('data-hidden');
+	await expect.poll(() => barBox().top).toBe(0);
+	expect(contentArea().getBoundingClientRect().toJSON()).toEqual(before);
+	expect(column.getBoundingClientRect().height).toBe(before.height);
+
+	pointerAt(400);
+	await expect.element(header).toHaveAttribute('data-hidden');
+	expect(contentArea().getBoundingClientRect().toJSON()).toEqual(before);
+});
+
+test('hidden_top_bar_controls_stay_reachable_by_keyboard', async () => {
+	topBar.set(true);
+	await render(Lesson, { page: SessionThreadPage });
+	const header = page.getByTestId('top-bar').first();
+	await expect.element(header).toHaveAttribute('data-hidden');
+	await userEvent.tab();
+	for (let step = 0; step < 12 && !header.element().contains(document.activeElement); step++)
+		await userEvent.tab();
+	expect(header.element().contains(document.activeElement)).toBe(true);
+	await expect.element(header).not.toHaveAttribute('data-hidden');
+	expect(contentArea().getBoundingClientRect().top).toBe(0);
+});
+
+test('pressing_the_pin_from_the_keyboard_keeps_the_bar_while_focus_is_in_it', async () => {
+	await render(Lesson, { page: SessionThreadPage });
+	const header = page.getByTestId('top-bar').first();
+	const pin = page.getByRole('button', { name: 'Pin top bar' });
+	await userEvent.keyboard('{Shift}');
+	(pin.element() as HTMLElement).focus();
+	await userEvent.keyboard('{Enter}');
+	expect(topBar.autoHide).toBe(true);
+	await expect.element(header).not.toHaveAttribute('data-hidden');
+	await new Promise((resolve) => setTimeout(resolve, 600));
+	await expect.element(header).not.toHaveAttribute('data-hidden');
+	(document.activeElement as HTMLElement).blur();
+	await expect.element(header).toHaveAttribute('data-hidden');
+});
+
+test('the_pin_button_and_the_settings_switch_change_the_same_choice', async () => {
+	const { default: Settings } = await import('#lib/components/settings.svelte');
+	await render(Lesson, { page: SessionThreadPage });
+	const pin = page.getByRole('button', { name: 'Pin top bar' });
+	await expect.element(pin).toHaveAttribute('aria-pressed', 'true');
+	await pin.click();
+	expect(topBar.autoHide).toBe(true);
+	expect(localStorage.getItem('verstehen-top-bar-auto-hide')).toBe('on');
+	await expect.element(page.getByTestId('top-bar').first()).toHaveAttribute('data-hidden');
+
+	const screen = await render(Settings);
+	const hide = screen.getByRole('switch', { name: 'Hide the top bar' });
+	await expect.element(hide).toBeChecked();
+	await hide.click();
+	expect(topBar.autoHide).toBe(false);
+	expect(localStorage.getItem('verstehen-top-bar-auto-hide')).toBeNull();
+});
+
+test('top_bar_auto_hide_is_offered_only_on_the_desktop_tier', async () => {
+	const { default: Settings } = await import('#lib/components/settings.svelte');
+	await page.viewport(900, 800);
+	const screen = await render(Settings);
+	await expect.element(screen.getByRole('switch', { name: 'Adapt question layout' })).toBeVisible();
+	await expect
+		.element(screen.getByRole('switch', { name: 'Hide the top bar' }))
+		.not.toBeInTheDocument();
+});
+
+test('a_revealed_bar_floats_below_a_notice_and_nothing_moves', async () => {
+	topBar.set(true);
+	plugins.actionFailure = { plugin: 'Hello', action: 'Greet', message: 'broke' };
+	try {
+		await render(Lesson, { page: SessionThreadPage });
+		const notice = page.getByTestId('plugin-action-failure');
+		const header = page.getByTestId('top-bar').first();
+		await expect.element(notice).toBeVisible();
+		const noticeBox = () => notice.element().getBoundingClientRect().toJSON();
+		const before = { notice: noticeBox(), content: contentArea().getBoundingClientRect().toJSON() };
+		expect(before.notice.top).toBe(0);
+
+		pointerAt(1);
+		await expect.element(header).not.toHaveAttribute('data-hidden');
+		await expect.poll(() => barBox().top).toBe(before.notice.bottom);
+		expect(noticeBox()).toEqual(before.notice);
+		expect(contentArea().getBoundingClientRect().toJSON()).toEqual(before.content);
+		expect(document.elementFromPoint(600, 5)).toBe(notice.element());
+		expect(document.elementFromPoint(600, barBox().top + 5)?.closest('header')).toBe(
+			header.element()
+		);
+
+		pointerAt(600);
+		await expect.element(header).toHaveAttribute('data-hidden');
+		expect(noticeBox()).toEqual(before.notice);
+
+		// While it slides, the bar is clipped to the space below the notice.
+		pointerAt(1);
+		const covered: Element[] = [];
+		const stop = performance.now() + 450;
+		while (performance.now() < stop) {
+			covered.push(document.elementFromPoint(600, before.notice.bottom - 4)!);
+			await new Promise((resolve) => requestAnimationFrame(resolve));
+		}
+		expect(covered.length).toBeGreaterThan(10);
+		expect(covered.every((element) => notice.element().contains(element))).toBe(true);
+	} finally {
+		plugins.actionFailure = null;
+	}
+});
+
+test('the_revealed_bar_stays_above_a_full_width_overlay_and_below_dialogs', async () => {
+	topBar.set(true);
+	await render(Lesson, { page: TopBarOverlayPage });
+	const header = page.getByTestId('top-bar').first();
+	expect(document.elementFromPoint(600, 200)).toBe(page.getByTestId('overlay-40').element());
+	pointerAt(1);
+	await expect.element(header).not.toHaveAttribute('data-hidden');
+	await expect.poll(() => barBox().top).toBe(0);
+	expect(document.elementFromPoint(600, 10)?.closest('header')).toBe(header.element());
+	const dialog = document.body.appendChild(document.createElement('div'));
+	dialog.style.cssText = 'position:fixed;inset:0;z-index:50';
+	expect(document.elementFromPoint(600, 10)).toBe(dialog);
+	dialog.remove();
+});
+
+test('the_top_edge_never_swallows_pointer_events_meant_for_the_content', async () => {
+	topBar.set(true);
+	await render(Lesson, { page: TopBarEdgePage });
+	const header = page.getByTestId('top-bar').first();
+	const button = page.getByTestId('edge-button').element();
+	expect(document.querySelector('[data-testid="top-bar-edge"]')).toBeNull();
+	expect(document.elementFromPoint(600, 0)).toBe(button);
+	expect(document.elementFromPoint(600, 1)).toBe(button);
+
+	pointerAt(1, 1);
+	await new Promise((resolve) => setTimeout(resolve, 500));
+	await expect.element(header).toHaveAttribute('data-hidden');
+	pointerAt(1);
+	await expect.element(header).not.toHaveAttribute('data-hidden');
+	await expect
+		.poll(() => document.elementFromPoint(600, 1)?.closest('header'))
+		.toBe(header.element());
+});
+
+const selectOnTopEdge = async (left: number) => {
+	const text = page.getByTestId('selectable').element() as HTMLElement;
+	text.style.left = `${left}px`;
+	const range = document.createRange();
+	range.selectNodeContents(text.firstChild!);
+	window.getSelection()!.removeAllRanges();
+	window.getSelection()!.addRange(range);
+	document.dispatchEvent(new Event('selectionchange'));
+	const toolbar = page.getByTestId('selection-toolbar');
+	await expect.element(toolbar).toBeVisible();
+	return toolbar.element() as HTMLElement;
+};
+
+test.each([
+	['lesson', false],
+	['panel', true]
+])('the_selection_toolbar_stays_above_a_revealed_bar_in_the_%s', async (_, inPanel) => {
+	const screen = await render(Lesson, {
+		page: inPanel ? SessionThreadPage : TopBarSelectionPage
+	});
+	if (inPanel) {
+		await screen.getByRole('button', { name: 'Toggle right panel' }).click();
+		const host = document.body.appendChild(document.createElement('div'));
+		const selection = mount(TopBarSelectionPage, { target: host });
+		onTestFinished(() => {
+			void unmount(selection);
+			host.remove();
+		});
+	}
+	topBar.set(true);
+	const bars = page.getByTestId('top-bar');
+	const owner = inPanel ? bars.nth(1) : bars.first();
+	const column = owner
+		.element()
+		.parentElement!.parentElement!.parentElement!.getBoundingClientRect().left;
+	const toolbar = await selectOnTopEdge(inPanel ? column + 16 : 16);
+	expect(toolbar.parentElement).toBe(document.body);
+
+	pointerAt(1);
+	await expect.element(owner).not.toHaveAttribute('data-hidden');
+	const box = toolbar.getBoundingClientRect();
+	expect(box.top).toBeLessThan(36);
+	expect(document.elementFromPoint(box.left + 8, box.top + 2)?.closest('[role=toolbar]')).toBe(
+		toolbar
+	);
+
+	document.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+	await expect.element(page.getByTestId('selection-toolbar')).not.toBeInTheDocument();
+	window.getSelection()!.removeAllRanges();
+});
+
+test('the_top_edge_of_a_frame_reveals_the_bar_with_a_strip_of_the_hosts_own', async () => {
+	topBar.set(true);
+	await render(Lesson, { page: TopBarFramePage });
+	const header = page.getByTestId('top-bar').first();
+	const strip = page.getByTestId('top-bar-frame-edge');
+	await expect.element(strip).not.toBeInTheDocument();
+
+	await userEvent.hover(page.getByTestId('frame'));
+	await expect.element(strip).toBeInTheDocument();
+	const box = strip.element().getBoundingClientRect();
+	expect(box.height).toBe(EDGE_PX);
+	expect(box.width).toBe(page.getByTestId('frame').element().getBoundingClientRect().width);
+	await expect.element(header).toHaveAttribute('data-hidden');
+
+	await userEvent.hover(strip);
+	await expect.element(header).not.toHaveAttribute('data-hidden');
+	await userEvent.hover(document.body);
+	await expect.element(header).toHaveAttribute('data-hidden');
+	await expect.element(strip).not.toBeInTheDocument();
+});
+
+test('a_frame_scrolled_up_to_the_edge_under_a_still_pointer_gets_the_strip', async () => {
+	topBar.set(true);
+	await render(Lesson, { page: TopBarScrolledFramePage });
+	const header = page.getByTestId('top-bar').first();
+	const strip = page.getByTestId('top-bar-frame-edge');
+	const frame = page.getByTestId('frame');
+	(frame.element().previousElementSibling as HTMLElement).style.height = '100px';
+	frame.element().style.height = '300px';
+	expect(frame.element().getBoundingClientRect().top).toBeGreaterThan(EDGE_PX);
+
+	await userEvent.hover(frame);
+	await expect.element(strip).not.toBeInTheDocument();
+	const at = frame.element().getBoundingClientRect();
+	// The test page sits inside the runner's frame, and the browser wants top-level coordinates.
+	const runner = window.frameElement!.getBoundingClientRect();
+	const scale = runner.width / window.innerWidth;
+	const point = {
+		x: runner.left + (at.left + at.width / 2) * scale,
+		y: runner.top + (at.top + 50) * scale
+	};
+	const wheel = (deltaY: number) =>
+		cdp().send('Input.dispatchMouseEvent', { type: 'mouseWheel', ...point, deltaX: 0, deltaY });
+	await wheel(frame.element().getBoundingClientRect().top * scale);
+	await expect.element(strip).toBeInTheDocument();
+	expect(strip.element().getBoundingClientRect().top).toBe(0);
+
+	await userEvent.hover(strip);
+	await expect.element(header).not.toHaveAttribute('data-hidden');
+
+	// Scrolled away again, the strip goes with the frame's edge.
+	await userEvent.hover(document.body);
+	await expect.element(header).toHaveAttribute('data-hidden');
+	await userEvent.hover(frame);
+	await wheel(-200);
+	await expect.element(strip).not.toBeInTheDocument();
+});
+
+test('a_frame_resized_to_the_edge_under_a_still_pointer_gets_the_strip', async () => {
+	topBar.set(true);
+	await render(Lesson, { page: TopBarScrolledFramePage });
+	const strip = page.getByTestId('top-bar-frame-edge');
+	const frame = page.getByTestId('frame');
+	await userEvent.hover(frame);
+	await expect.element(strip).not.toBeInTheDocument();
+	const pane = page.getByTestId('frame-scroller').element() as HTMLElement;
+	pane.style.bottom = `${pane.clientHeight - 300}px`;
+	await expect.element(strip).toBeInTheDocument();
+});
+
+const pressSideChatShortcut = () => userEvent.keyboard('{Control>}j{/Control}');
+
+test('the_selection_toolbar_goes_when_side_chat_takes_over_a_phone_screen', async () => {
+	await page.viewport(360, 780);
+	await render(Lesson, { page: TopBarSelectionThreadPage });
+	await selectOnTopEdge(16);
+	await pressSideChatShortcut();
+	await expect.element(page.getByTestId('phone-tab-screen')).toBeVisible();
+	await expect.element(page.getByTestId('selection-toolbar')).not.toBeInTheDocument();
+
+	// A selection made in the pane that is now inert offers nothing.
+	const text = page.getByTestId('selectable').element();
+	const range = document.createRange();
+	range.selectNodeContents(text.firstChild!);
+	window.getSelection()!.removeAllRanges();
+	window.getSelection()!.addRange(range);
+	document.dispatchEvent(new Event('selectionchange'));
+	await new Promise((resolve) => setTimeout(resolve, 100));
+	await expect.element(page.getByTestId('selection-toolbar')).not.toBeInTheDocument();
+	window.getSelection()!.removeAllRanges();
+});
+
+test('the_selection_toolbar_goes_when_a_tool_moves_into_the_main_pane', async () => {
+	const screen = await render(Lesson, { page: TopBarSelectionThreadPage });
+	await screen.getByRole('button', { name: 'Toggle right panel' }).click();
+	await selectOnTopEdge(16);
+	const move = page.getByRole('button', { name: /^Move .* to main pane$/ });
+	await expect.element(move).toBeVisible();
+	(move.element() as HTMLElement).click();
+	await expect.element(page.getByTestId('main-tab-screen')).toBeVisible();
+	await expect.element(page.getByTestId('selection-toolbar')).not.toBeInTheDocument();
+	window.getSelection()!.removeAllRanges();
+});
+
+async function failRename(header: Locator) {
+	renameRequests.mockRejectedValueOnce(new Error('That title is already taken.'));
+	pointerAt(1);
+	await expect.element(header).not.toHaveAttribute('data-hidden');
+	await header.getByRole('button', { name: 'Algebra', exact: true }).click();
+	await header.getByRole('textbox').fill('Calculus');
+	await userEvent.keyboard('{Enter}');
+	await expect.element(page.getByRole('alert')).toHaveTextContent('That title is already taken.');
+}
+
+test('a_failed_rename_shows_its_whole_reason_under_even_a_very_narrow_bar', async () => {
+	await render(Lesson, { sessionId: 'one' });
+	topBar.set(true);
+	await tick();
+	const header = page.getByTestId('top-bar').first();
+	(header.element() as HTMLElement).style.width = '180px';
+	const before = contentArea().getBoundingClientRect().toJSON();
+	await failRename(header);
+
+	const input = header.getByRole('textbox').element();
+	const alert = page.getByRole('alert').element();
+	const box = alert.getBoundingClientRect();
+	expect(box.top).toBeGreaterThanOrEqual(input.getBoundingClientRect().bottom);
+	expect(box.width).toBeGreaterThan(100);
+	expect(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2)).toBe(alert);
+	expect(contentArea().getBoundingClientRect().toJSON()).toEqual(before);
+	expect(document.activeElement).not.toBe(alert);
+
+	// The open field holds the bar until the title is fixed.
+	await userEvent.hover(document.body);
+	await new Promise((resolve) => setTimeout(resolve, 600));
+	await expect.element(header).not.toHaveAttribute('data-hidden');
+});
+
+test.each([
+	['a saved title', 'Calculus II'],
+	['the unchanged title', 'Algebra'],
+	['an empty title', '']
+])('a_failed_rename_ended_by_%s_clears_its_reason_and_lets_the_bar_hide', async (_, title) => {
+	await render(Lesson, { sessionId: 'one' });
+	topBar.set(true);
+	const header = page.getByTestId('top-bar').first();
+	await failRename(header);
+	await header.getByRole('textbox').fill(title);
+	await userEvent.keyboard('{Enter}');
+	await expect.element(header.getByRole('textbox')).not.toBeInTheDocument();
+	await expect.element(page.getByRole('alert')).not.toBeInTheDocument();
+	await userEvent.hover(document.body);
+	await expect.element(header).toHaveAttribute('data-hidden');
+});
+
+test('turning_auto_hide_off_stops_measuring_the_hovered_frame', async () => {
+	topBar.set(true);
+	await render(Lesson, { page: TopBarScrolledFramePage });
+	const frame = page.getByTestId('frame');
+	await userEvent.hover(frame);
+	const measured = vi.spyOn(frame.element(), 'getBoundingClientRect');
+	document.dispatchEvent(new Event('scroll'));
+	expect(measured).toHaveBeenCalled();
+	topBar.set(false);
+	await tick();
+	measured.mockClear();
+	document.dispatchEvent(new Event('scroll'));
+	expect(measured).not.toHaveBeenCalled();
+});
+
+test.each(['one', 'code-local'])(
+	'nothing_in_a_hiding_bar_is_taller_than_the_bar_in_%s',
+	async (sessionId) => {
+		const screen = await render(Lesson, { sessionId });
+		await screen.getByRole('button', { name: 'Toggle right panel' }).click();
+		topBar.set(true);
+		pointerAt(1);
+		const bars = page.getByTestId('top-bar');
+		await expect.poll(() => bars.elements().length).toBe(2);
+		await expect.element(bars.first()).not.toHaveAttribute('data-hidden');
+		const tall: string[] = [];
+		for (const bar of bars.elements()) {
+			const frame = bar.getBoundingClientRect();
+			for (const element of bar.querySelectorAll('*')) {
+				const box = element.getBoundingClientRect();
+				if (box.height > 0 && (box.top < frame.top - 0.5 || box.bottom > frame.bottom + 0.5))
+					tall.push(
+						`${element.tagName} ${element.getAttribute('data-testid') ?? ''} ${box.height}`
+					);
+			}
+		}
+		expect(tall).toEqual([]);
+	}
+);
+
+const fakePlugin = {
+	info: { id: 'fake' },
+	revision: 0,
+	actions: [
+		{ id: 'text', name: 'Fake text action', run: () => {} },
+		{ id: 'icon', name: 'Fake icon action', icon: '<svg viewBox="0 0 8 8"></svg>', run: () => {} }
+	],
+	placements: ['text', 'icon'].map((actionId) => ({
+		id: `place-${actionId}`,
+		actionId,
+		location: 'top-bar',
+		sessions: ['teaching', 'practice', 'chat']
+	}))
+};
+
+test('plugin_actions_in_a_compact_bar_leave_room_for_their_focus_ring', async () => {
+	plugins.runtimes.set('fake', fakePlugin as never);
+	onTestFinished(() => void plugins.runtimes.delete('fake'));
+	await render(PluginActions, {
+		surface: { kind: 'session', sessionId: 'one', sessionKind: 'chat' }
+	});
+	const heights = ['place-text', 'place-icon'].map(
+		(id) => page.getByTestId(`plugin-action-fake:${id}`).element().getBoundingClientRect().height
+	);
+	// A 36 px bar holds a button and its 3 px focus ring up to 30 px.
+	expect(heights.every((height) => height <= 30)).toBe(true);
+});
+
+test.each([
+	['one', true],
+	['one', false],
+	['code-local', true],
+	['code-local', false]
+])(
+	'focus_rings_in_a_hiding_bar_are_not_clipped_in_%s_with_panel_open_%s',
+	async (sessionId, open) => {
+		const screen = await render(Lesson, { sessionId });
+		if (open) await screen.getByRole('button', { name: 'Toggle right panel' }).click();
+		topBar.set(true);
+		const bars = page.getByTestId('top-bar');
+		await expect.poll(() => bars.elements().length).toBe(open ? 2 : 1);
+		const clipped: string[] = [];
+		const checked: string[] = [];
+		await userEvent.keyboard('{Shift}');
+		for (const bar of bars.elements()) {
+			const frame = bar.getBoundingClientRect();
+			for (const control of bar.querySelectorAll<HTMLElement>('button, a, input, [tabindex]')) {
+				control.focus();
+				const box = control.getBoundingClientRect();
+				if (box.height === 0 || !control.matches(':focus-visible')) continue;
+				const ring = Math.max(
+					0,
+					...[...getComputedStyle(control).boxShadow.matchAll(/0px 0px 0px (\d+)px/g)].map(
+						(match) => Number(match[1])
+					)
+				);
+				const name = `${control.tagName} ${control.getAttribute('aria-label') ?? control.textContent?.trim()}`;
+				checked.push(name);
+				if (box.top - ring < frame.top - 0.5 || box.bottom + ring > frame.bottom + 0.5)
+					clipped.push(`${name} ${box.height} ring ${ring}`);
+			}
+		}
+		expect(checked.length).toBeGreaterThan(2);
+		expect(clipped).toEqual([]);
+	}
+);
+
+test('closing_the_right_panel_while_its_bar_is_hovered_lets_the_bars_hide', async () => {
+	const screen = await render(Lesson, { page: SessionThreadPage });
+	const toggle = screen.getByRole('button', { name: 'Toggle right panel' });
+	await toggle.click();
+	topBar.set(true);
+	const bars = page.getByTestId('top-bar');
+	await expect.poll(() => bars.elements().length).toBe(2);
+	pointerAt(1);
+	await expect.element(bars.first()).not.toHaveAttribute('data-hidden');
+	await userEvent.hover(bars.nth(1));
+	(toggle.element() as HTMLElement).click();
+	await expect.poll(() => bars.elements().length).toBe(1);
+	await userEvent.hover(document.body);
+	await expect.element(bars.first()).toHaveAttribute('data-hidden');
+});
+
+test('the_pointer_handler_reads_no_layout_for_a_held_button_or_a_pointer_off_the_edge', async () => {
+	topBar.set(true);
+	await render(Lesson, { page: SessionThreadPage });
+	const header = page.getByTestId('top-bar').first();
+	const root = header.element().parentElement!.parentElement!.parentElement!;
+	const reads = vi.spyOn(root, 'getBoundingClientRect');
+	pointerAt(400);
+	pointerAt(1, 1);
+	expect(reads).not.toHaveBeenCalled();
+	pointerAt(1);
+	expect(reads).toHaveBeenCalled();
+
+	// A pending reveal is cancelled when a button goes down on the edge.
+	await expect.element(header).not.toHaveAttribute('data-hidden');
+	pointerAt(400);
+	await expect.element(header).toHaveAttribute('data-hidden');
+	pointerAt(1);
+	pointerAt(1, 1);
+	await new Promise((resolve) => setTimeout(resolve, 400));
+	await expect.element(header).toHaveAttribute('data-hidden');
+});
+
+test('the_phone_tab_screen_stays_above_the_lesson', async () => {
+	await page.viewport(360, 780);
+	const screen = await render(Lesson, { page: SessionThreadPage });
+	await screen.getByRole('button', { name: 'Plan', exact: true }).click();
+	const tab = screen.getByTestId('phone-tab-screen');
+	await expect.element(tab).toBeVisible();
+	const box = tab.element().getBoundingClientRect();
+	expect(
+		document.elementFromPoint(box.left + box.width / 2, box.top + 100)?.closest('section')
+	).toBe(tab.element());
 });

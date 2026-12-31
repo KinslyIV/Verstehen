@@ -29,6 +29,23 @@ mounted on `document` in `app/src/routes/+layout.svelte`, so `Ctrl+C` on any ren
 surface copies reconstructed Markdown — plain code inside one `<pre>`, cell Markdown inside one
 table cell).
 
+## Live voice
+
+In desktop Side chat, Live starts a voice conversation for the current teaching segment.
+The learner grants microphone access, can mute the microphone, and hangs up to save the
+transcript. Muting keeps the call connected and may keep consuming the Codex allowance.
+The helper reads a snapshot of recent lesson text, limited to about 12,000 UTF-16 units.
+It uses the same redaction as typed side chat, including open questions and practice problems.
+
+The browser owns the WebRTC peer and plays incoming audio. The backend receives signaling
+and captions. On hangup, disconnect or provider failure it saves completed, nonblank speech
+in order, in one transaction, without audio or partial captions. A crash before saving can
+lose the call. A deleted or rewound anchor cannot receive new messages. New threads use the
+learner's sharing switch, on by default. Existing threads keep their setting. A private call cannot start in a shared thread. If the thread
+becomes shared during a private call, Verstehen refuses to save the private transcript and warns
+the learner. Shared exchanges
+reach the teacher once on the next eligible turn. Voice never submits a card or starts a lesson turn.
+
 ## How it works
 
 - **Thread reads.** Follow-ups by ID, stream attachment and answer completion fetch the

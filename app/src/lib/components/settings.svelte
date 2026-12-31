@@ -12,6 +12,7 @@
 	import { adaptiveQuestionLayout } from '#lib/layout/adaptive-question-layout.svelte.js';
 	import { returnPath } from '#lib/layout/return-path.svelte.js';
 	import { layout } from '#lib/layout/tiers.svelte.js';
+	import { topBar } from '#lib/layout/top-bar.svelte.js';
 	import {
 		MAX_REM,
 		MIN_REM,
@@ -171,6 +172,25 @@
 					class="shrink-0"
 				/>
 			</div>
+			{#if topBar.compact}
+				<div
+					class="mt-8 flex max-w-md items-center justify-between gap-4"
+					data-testid="top-bar-auto-hide-row"
+				>
+					<div>
+						<h3 id="top-bar-auto-hide" class="text-sm font-medium">Hide the top bar</h3>
+						<p class="text-sm text-muted-foreground">
+							It slides over the page when your pointer reaches the top edge.
+						</p>
+					</div>
+					<SettingsSwitch
+						aria-labelledby="top-bar-auto-hide"
+						checked={topBar.autoHide}
+						onCheckedChange={(on) => topBar.set(on)}
+						class="shrink-0"
+					/>
+				</div>
+			{/if}
 		{/if}
 	{:else if active === 'Models'}
 		<SettingsModels />

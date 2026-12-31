@@ -572,18 +572,6 @@ test('the_area_bar_stays_inside_the_scroller_and_hides_while_text_is_selected', 
 	words.remove();
 });
 
-test('without_ask_or_side_chat_the_toggle_needs_a_drawing_pad_and_offers_only_that', async () => {
-	const screen = await mount({ zoom: 1 });
-	await expect.element(screen.getByTestId('pdf-page-input')).toBeVisible();
-	await expect.element(screen.getByTestId('pdf-area-toggle')).not.toBeInTheDocument();
-	openPad();
-	await screen.getByTestId('pdf-area-toggle').click();
-	await drag({ x: 50, y: 40 }, { x: 200, y: 100 });
-	await expect.element(page.getByRole('button', { name: 'Send to Drawing Pad' })).toBeVisible();
-	await expect.element(page.getByTestId('pdf-area-ask')).not.toBeInTheDocument();
-	await expect.element(page.getByTestId('pdf-area-side-chat')).not.toBeInTheDocument();
-});
-
 /** The page proxy class, to step into the next render the viewer starts. */
 async function pageProxyPrototype() {
 	const probe = await openPdfDocument(buildPdf());
@@ -591,6 +579,150 @@ async function pageProxyPrototype() {
 	await probe.loadingTask.destroy();
 	return prototype as { render: (...args: unknown[]) => { promise: Promise<void> } };
 }
+
+test('without_ask_or_side_chat_the_toggle_offers_copy_and_the_pad_only_when_it_is_open', async () => {
+	const screen = await mount({ zoom: 1 });
+	await expect.element(screen.getByTestId('pdf-page-input')).toBeVisible();
+	await screen.getByTestId('pdf-area-toggle').click();
+	await drag({ x: 50, y: 40 }, { x: 200, y: 100 });
+	await expect.element(page.getByTestId('pdf-area-copy')).toBeVisible();
+	await expect.element(page.getByTestId('send-to-pad')).not.toBeInTheDocument();
+	await expect.element(page.getByTestId('pdf-area-ask')).not.toBeInTheDocument();
+	await expect.element(page.getByTestId('pdf-area-side-chat')).not.toBeInTheDocument();
+	openPad();
+	await expect.element(page.getByRole('button', { name: 'Send to Drawing Pad' })).toBeVisible();
+});
+
+test('without_an_image_clipboard_copy_is_hidden_and_the_toggle_needs_a_drawing_pad', async () => {
+	vi.stubGlobal('ClipboardItem', undefined);
+	const screen = await mount({ zoom: 1 });
+	await expect.element(screen.getByTestId('pdf-page-input')).toBeVisible();
+	await expect.element(screen.getByTestId('pdf-area-toggle')).not.toBeInTheDocument();
+	openPad();
+	await screen.getByTestId('pdf-area-toggle').click();
+	await drag({ x: 50, y: 40 }, { x: 200, y: 100 });
+	await expect.element(page.getByRole('button', { name: 'Send to Drawing Pad' })).toBeVisible();
+	await expect.element(page.getByTestId('pdf-area-copy')).not.toBeInTheDocument();
+});
+
+/** Replaces the clipboard write; each picture it is given is read when the crop has rendered. */
+function captureClipboard(outcome: 'accept' | 'refuse' | 'fail' = 'accept') {
+	const written: Blob[] = [];
+	const write = vi.spyOn(navigator.clipboard, 'write').mockImplementation(async (items) => {
+		if (outcome === 'refuse') throw new DOMException('Denied', 'NotAllowedError');
+		if (outcome === 'fail') throw new Error('Disk full');
+		written.push(await items[0].getType('image/png'));
+	});
+	return { written, write };
+}
+
+test('copy_puts_the_crop_on_the_clipboard_as_a_png_and_keeps_the_rectangle', async () => {
+	const { written } = captureClipboard();
+	const onaskarea = vi.fn();
+	const screen = await mountSelecting({ onaskarea });
+	await drag({ x: 31, y: 40 }, { x: 275, y: 158 });
+	const copy = page.getByTestId('pdf-area-copy');
+	await expect.element(copy).toHaveTextContent('Copy');
+	await copy.click();
+	await expect.element(copy).toHaveTextContent('Copied');
+	expect(written).toHaveLength(1);
+	expect(written[0].type).toBe('image/png');
+	const picture = await createImageBitmap(written[0]);
+	// At most 300 dpi: 244 shown pixels become 244 * 300 / 72.
+	expect(picture.width).toBeCloseTo(244 * (300 / 72), -1);
+	expect(picture.height).toBeCloseTo(118 * (300 / 72), -1);
+	expect(rectangle()).not.toBeNull();
+	await expect
+		.element(screen.getByTestId('pdf-area-toggle'))
+		.toHaveAttribute('aria-pressed', 'true');
+	expect(onaskarea).not.toHaveBeenCalled();
+});
+
+test('copy_starts_the_clipboard_write_within_the_click_before_the_crop_is_rendered', async () => {
+	const prototype = await pageProxyPrototype();
+	const render = prototype.render;
+	const { written, write } = captureClipboard();
+	await mountSelecting();
+	await drag({ x: 40, y: 70 }, { x: 250, y: 110 });
+	let release = () => {};
+	const held = new Promise<void>((resolve) => (release = resolve));
+	const rendering = vi.fn();
+	vi.spyOn(prototype, 'render').mockImplementationOnce(function (this: unknown, ...args) {
+		rendering();
+		const task = render.apply(this, args);
+		return { promise: task.promise.then(() => held) };
+	});
+	await page.getByTestId('pdf-area-copy').click();
+	await expect.poll(() => rendering.mock.calls.length).toBe(1);
+	expect(write).toHaveBeenCalledTimes(1);
+	expect(written).toHaveLength(0);
+	release();
+	await expect.element(page.getByTestId('pdf-area-copy')).toHaveTextContent('Copied');
+	expect(written).toHaveLength(1);
+});
+
+test('a_clipboard_write_the_browser_does_not_allow_says_so_and_keeps_the_rectangle', async () => {
+	captureClipboard('refuse');
+	await mountSelecting();
+	await drag({ x: 40, y: 70 }, { x: 250, y: 110 });
+	await page.getByTestId('pdf-area-copy').click();
+	await expect
+		.element(page.getByRole('alert'))
+		.toHaveTextContent('Your browser or system did not allow copying the picture.');
+	await expect.element(page.getByTestId('pdf-area-copy')).toHaveTextContent('Copy');
+	expect(rectangle()).not.toBeNull();
+});
+
+test('another_clipboard_failure_keeps_the_generic_message', async () => {
+	captureClipboard('fail');
+	await mountSelecting();
+	await drag({ x: 40, y: 70 }, { x: 250, y: 110 });
+	await page.getByTestId('pdf-area-copy').click();
+	await expect
+		.element(page.getByRole('alert'))
+		.toHaveTextContent('The picture could not be copied. Try again.');
+	expect(rectangle()).not.toBeNull();
+});
+
+test('a_crop_failing_after_the_clipboard_refused_the_write_is_not_an_unhandled_rejection', async () => {
+	const prototype = await pageProxyPrototype();
+	captureClipboard('refuse');
+	const unhandled = vi.fn();
+	const listen = (event: PromiseRejectionEvent) => unhandled(event.reason);
+	window.addEventListener('unhandledrejection', listen);
+	try {
+		await mountSelecting();
+		await drag({ x: 40, y: 70 }, { x: 250, y: 110 });
+		vi.spyOn(prototype, 'render').mockImplementationOnce(() => ({
+			promise: new Promise<void>((_, reject) =>
+				setTimeout(() => reject(new Error('no canvas')), 150)
+			)
+		}));
+		await page.getByTestId('pdf-area-copy').click();
+		await expect
+			.element(page.getByRole('alert'))
+			.toHaveTextContent('Your browser or system did not allow copying the picture.');
+		await new Promise((resolve) => setTimeout(resolve, 500));
+		expect(unhandled).not.toHaveBeenCalled();
+	} finally {
+		window.removeEventListener('unhandledrejection', listen);
+	}
+});
+
+test('a_crop_that_cannot_be_rendered_for_copy_says_so_and_copies_nothing', async () => {
+	const prototype = await pageProxyPrototype();
+	const { written } = captureClipboard();
+	await mountSelecting();
+	await drag({ x: 40, y: 70 }, { x: 250, y: 110 });
+	vi.spyOn(prototype, 'render').mockImplementationOnce(() => {
+		throw new Error('no canvas');
+	});
+	await page.getByTestId('pdf-area-copy').click();
+	await expect
+		.element(page.getByRole('alert'))
+		.toHaveTextContent('That area could not be captured. Try again.');
+	expect(written).toHaveLength(0);
+});
 
 test('a_crop_survives_its_page_being_unloaded_and_rendered_again_meanwhile', async () => {
 	const prototype = await pageProxyPrototype();

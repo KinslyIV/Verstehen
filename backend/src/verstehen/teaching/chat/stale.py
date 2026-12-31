@@ -3,6 +3,7 @@ from dataclasses import dataclass
 
 from pydantic import JsonValue
 
+from verstehen.store.settings import TerminalSettings
 from verstehen.teaching.chat.hidden_args import hide_args
 from verstehen.teaching.chat.proposals import (
     Executable,
@@ -90,11 +91,12 @@ def find_stale(item: ProposalItem, live: LiveState) -> StaleItem | None:
 def stale_terminal(
     item: ProposalItem, change: TerminalAppearanceChange, live: LiveState
 ) -> StaleItem | None:
-    """Only the fields this change sets count."""
+    """Only the fields this change sets count; fields newer than the snapshot get their defaults."""
     snapshot = item.snapshot
     assert isinstance(snapshot, TerminalSnapshot)
     touched = terminal_look(live.settings.terminal, change.given())
-    if touched == snapshot.look:
+    recorded = TerminalSettings.model_validate(snapshot.look)
+    if touched == terminal_look(recorded, change.given()):
         return None
     return StaleItem(touched)
 

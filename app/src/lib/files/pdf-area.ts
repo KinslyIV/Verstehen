@@ -62,3 +62,12 @@ export async function renderPageArea(page: PDFPageProxy, area: AreaRect): Promis
 		canvas.height = 0;
 	}
 }
+
+/** Whether this browser can put a picture on the clipboard (not a plain HTTP page). */
+export const canCopyPicture = () =>
+	typeof ClipboardItem !== 'undefined' && typeof navigator.clipboard?.write === 'function';
+
+/** Starts the clipboard write at once, within the click, and fills it with the picture when ready. */
+export async function copyPicture(picture: Promise<Blob>): Promise<void> {
+	return navigator.clipboard.write([new ClipboardItem({ 'image/png': picture })]);
+}

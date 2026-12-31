@@ -1,4 +1,3 @@
-import json
 from collections.abc import Awaitable, Callable
 from typing import Annotated
 
@@ -16,17 +15,14 @@ from verstehen.store.syllabi import (
     syllabus_structure_fingerprint,
     validate_blocks_dag,
 )
-from verstehen.teaching.chat.knowledge_tools import folder_paths
+from verstehen.teaching.chat.knowledge_tools import (
+    folder_paths,
+    folder_syllabus_tool,
+)
 from verstehen.teaching.tool_schema import TeachingToolSchema
 
-READ_FOLDER_SYLLABUS_TOOL = "read_folder_syllabus"
 PROPOSE_SYLLABUS_TOOL = "propose_syllabus"
 
-READ_FOLDER_SYLLABUS_DESCRIPTION = (
-    "Read a sidebar folder's syllabus (blocks, objectives, prerequisites, status, "
-    "linked sessions/concepts, and coverage). Omit folder_id to list all folders "
-    "and whether each has a syllabus."
-)
 PROPOSE_SYLLABUS_DESCRIPTION = (
     "Propose creating or updating a folder's syllabus. Validates the prerequisite DAG "
     "and shows the learner a preview card with Apply / Dismiss. Writes nothing now; "
@@ -132,49 +128,6 @@ def syllabus_chat_tools(
 ) -> tuple[Tool[None], ...]:
     """Build Chat's syllabus inspection and proposal tools; neither writes."""
 
-    async def read_folder_syllabus(
-        folder_id: Annotated[
-            str | None,
-            Field(
-                description="Sidebar folder ID to inspect. Omit to list all folders and which ones have a syllabus."
-            ),
-        ] = None,
-    ) -> str:
-        ledger = await read_ledger()
-        paths = folder_paths(ledger.organization)
-        if folder_id is None or not folder_id.strip():
-            with_syllabus = set(await list_syllabus_folder_ids())
-            return json.dumps(
-                {
-                    "folders": [
-                        {
-                            "id": folder.id,
-                            "name": folder.name,
-                            "path": paths.get(folder.id, folder.name),
-                            "has_syllabus": folder.id in with_syllabus,
-                        }
-                        for folder in ledger.organization.folders
-                    ]
-                },
-                ensure_ascii=False,
-                indent=2,
-            )
-        clean_id = folder_id.strip()
-        if clean_id not in paths:
-            raise ToolFailed(
-                f"Unknown folder_id: {clean_id!r}. Call read_folder_syllabus without folder_id to list valid folders."
-            )
-        syllabus = await read_syllabus(clean_id)
-        return json.dumps(
-            {
-                "folder_id": clean_id,
-                "folder_name": paths[clean_id],
-                "syllabus": syllabus.model_dump(mode="json") if syllabus else None,
-            },
-            ensure_ascii=False,
-            indent=2,
-        )
-
     async def propose_syllabus(
         folder_id: Annotated[
             str,
@@ -245,11 +198,10 @@ def syllabus_chat_tools(
         return ToolReturn(ack, metadata=proposal.model_dump(mode="json"))
 
     return (
-        Tool(
-            read_folder_syllabus,
-            name=READ_FOLDER_SYLLABUS_TOOL,
-            description=READ_FOLDER_SYLLABUS_DESCRIPTION,
-            schema_generator=TeachingToolSchema,
+        folder_syllabus_tool(
+            read_ledger=read_ledger,
+            read_syllabus=read_syllabus,
+            list_syllabus_folder_ids=list_syllabus_folder_ids,
         ),
         Tool(
             propose_syllabus,

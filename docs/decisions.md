@@ -14,6 +14,120 @@ constraint. A new decision replaces the one it contradicts. History lives in git
 Orchestrator decisions made during implementation wait here, each with what was decided, the
 alternative, and the consequence, until the user reviews them at the end of the milestone.
 
+**Terminal images.**
+
+- Keep `allowTransparency` off on Code terminals (standard `z >= 0` SIXEL, IIP, and Kitty images
+  render in both DOM and GPU modes; alpha Kitty `z < 0` behind-text placements require DOM mode).
+  Alternative: enable `allowTransparency: true`. Consequence: enabling it disables WebGL's opaque
+  canvas fast path and subpixel glyph rasterization for all text.
+- Leave upstream `@xterm/addon-image`'s Kitty source payload cache unpatched (it keeps source
+  `Blob`s up to 32 MiB each separately from the 128 MB rendered bitmap cap for both undisplayed and
+  placed images: its 256-entry threshold evicts only undisplayed entries down to 128, while placed
+  payloads stay until their rendered bitmap is evicted, deleted, reset on reconnect via `\x18\x1bc`
+  + `ImageAddon.reset()`, or disposed on close/eviction). Alternative: monkey-patch private addon
+  internals or shrink `kittySizeLimit` below 4K uncompressed frames. Consequence: heavy Kitty
+  uploads within one live connection are not strictly bounded by the 128 MB rendered cap when
+  entries have placements.
+- Leave upstream `@xterm/addon-image`'s async SIXEL WASM initialization (`DecoderAsync` inside
+  private `SixelHandler`) unpatched because the addon exposes no public readiness API. Alternative:
+  monkey-patch private `_handlers`/`_dec` fields. Consequence: a cold-start SIXEL replay before
+  WASM finishes initializing on a cached-settings pane can drop the first SIXEL image.
+
+**Agent session context and tools ([plan](plans/agent-session-tools.md)).**
+
+- **Redact `local_only` Code tool results in `_log_upsert` and `EntriesStore`.** When Chat calls
+  `read_session` on a Code session or `grep_sessions` returns any Code hit, the result carries
+  `metadata={"local_only": True}` and leaves the laptop as a placeholder in incremental sync,
+  initial snapshots, and synced conflict forks while local `entries` keep the full text.
+  Alternative: redact inside `_snapshot_rows`, which would overwrite local conflict forks with the
+  placeholder. Consequence: Chat's own prose replies or compaction summaries that quote Code text
+  still sync.
+- **Keep embedded Code prose in `code_agent_messages` (`0037_code_agent_messages.sql`).** Separate
+  from `external_code_messages` so embedded turns stay independent of external activation state
+  while sharing the same pause check inside the insert transaction and cascading on delete.
+  Alternative: merge into `external_code_messages`. Consequence: existing embedded conversations
+  backfill on their next finished turn; deleting a transcript before then still loses its text.
+- **Forward `X-Verstehen-Cwd` as raw bytes on `mcp` requests only.** Supports non-ASCII paths and
+  lets `get_current_session()` and `list_attached_files()` work without arguments in external CLI
+  agents. Alternative: require an explicit `cwd` parameter on every call.
+- **Broad `grep_sessions` blanks paused conversations and counts unreadable Code conversations in
+  `coverage.skipped`.** Healthy conversations in the same session still return hits, and `item_index`
+  stays aligned with `read_session` offsets. Alternative: pass `embedded_fallback=False`, which
+  would omit unpaused embedded conversations or misalign offsets.
+- **Update `shared/30-learner-files.md` and `practice/00-base.md` to mention `list_attached_files`.**
+  Keeps Teaching, Practice, and Chat aware of attached session/folder files after prompt injection
+  was removed (updates `approved-prompt-hashes.json` and `teacher-composition.sha256`).
+
+**Live voice** ([plan](plans/live-voice.md)).
+
+- Use a separate Codex voice thread for the current segment. Direct access to the teaching
+  thread would let spoken requests change lesson state. The helper can explain but cannot grade.
+- Keep the existing sharing switch, including a private choice, to avoid exposing earlier
+  private messages by enabling sharing automatically. Save only completed captions at hangup.
+  Incremental saving would survive a crash but could deliver half a conversation.
+- Support one call per desktop backend and end it after ten minutes without captions.
+  Keeping idle calls open could spend the learner's Codex allowance.
+
+**Terminal look.**
+
+- Stored lines stop at 50,000: the page needs about 12 bytes per character cell, so 50,000 full
+  lines at 200 columns take about 120 MB per terminal. Alternative: a higher cap or none.
+  Consequence: longer output needs a file or a pager.
+- The background is a color the learner picks, not "match the app": in the light app theme a dark
+  scheme's text would be unreadable on white. Alternative: follow the app theme. Consequence: it
+  does not change with the app theme.
+- Chat cannot propose the stored lines, like GPU rendering. Alternative: add it to the proposal.
+  Consequence: the learner changes it in Settings.
+
+**Top bar and PDF Copy ([plan](plans/top-bar-and-pdf-copy.md)).**
+
+- The slim bar and auto-hide apply only to the desktop tier with a fine pointer, so touch laptops
+  keep the 48 px bar (its buttons are touch-sized) and cannot enable hiding (it needs hover).
+  Alternative: slim and hide on every desktop-tier window. Consequence: a touch-first desktop
+  window never gets the setting.
+- The pin button is hidden when the main bar is narrower than 24 rem (a wide right panel over a
+  Code session), where it overlapped the Code controls. The Settings switch always works.
+  Alternative: always show it. Consequence: a very narrow main area cannot be unpinned from the bar.
+- A revealed main bar floats below the notices (Reconnecting, plugin failure), never over them
+  (its slide is clipped to its own height, below the notices), and nothing in the layout moves on
+  reveal or hide. The right panel has no notices, so its bar
+  shows at the very top. Alternative: cover the notice, or push it down, which resizes the content.
+- The top edge is found from pointer coordinates (within 3 px of the window's top, over a bar's
+  width) instead of an element, so no click or drag meant for a terminal, a PDF or the panel
+  separator is swallowed. It never reveals while a button is held. A frame under the pointer
+  (an inline demo, a plugin view) gets the moves instead of the page, so the frame last entered is
+  remembered wherever it starts, and while its top is at the window's top a 3 px host-owned strip
+  over it reveals the bar (it covers the frame's top 3 px meanwhile). The strip is recomputed when a
+  pane scrolls or the frame or its parent resizes, so a frame scrolled up under a still pointer
+  gets it too. No script is injected into frames. An inline demo needs this: its `<dialog>` is
+  static in the transcript and only modal when zoomed.
+- The content area and each right-panel tab are their own stacking contexts below the bar, so a
+  full-width overlay such as the graph's Chains view (`z-40`) cannot cover it. Dialogs and menus
+  that portal to the page stay above; the plugin context menu is mounted under `document.body`, and
+  the text-selection toolbar now is too (bits-ui `Portal`), so neither is trapped under the bar.
+  Alternative: no stacking context and a bar above `z-40` but below `z-50`.
+- The text-selection toolbar hides when its selection's pane becomes hidden or inert (Side chat
+  taking a phone screen with Ctrl+J, a tool moved into the main pane), and a selection made in
+  such a pane offers nothing.
+- A failed session rename in the bar floats its reason under the field in a portaled popover, so
+  neither the 36 px clip box nor a narrow bar can cut it off; the sidebar still shows it inline.
+  Ending the edit clears it. Bar buttons are 28 px (`size-7`, plugin
+  actions and the session tools too) so their 3 px focus rings fit the 36 px bar.
+- Keyboard focus holds the bar open only for focus a keyboard or a text field gave; the focus a
+  mouse click leaves on a button does not. An open menu, a field being edited and an alert in the
+  bar also hold it. Alternative: any focus holds. Consequence: after clicking the pin the bar hides
+  at once instead of staying until focus moves.
+- Turning auto-hide on hides the bars at once, even with the pointer on them, unless keyboard
+  focus is in a bar (pressing the pin with Enter or Space), which then stays until focus leaves.
+  Focus that a mouse click or a script gives a control in a bar neither reveals nor holds it.
+- Copy hands the clipboard a promise of the PNG inside the click (`ClipboardItem` with a promise),
+  so no early write is needed. If the area changes while it renders, the write is refused and
+  nothing is copied. Alternative: render first, then write. Consequence: browsers that need the
+  gesture to be fresh would refuse a slow crop.
+- Copy shows **Copied** for 2 s on the button; the rectangle stays. A crop that cannot render shows
+  the Ask message, a write the browser refuses (`NotAllowedError`) says the browser or system did
+  not allow copying, and any other failure shows "The picture could not be copied. Try again."
+
 **Local agents ([plan](plans/external-agents.md)).** Native integrations use a narrower MCP
 tool list so an inactive native chat cannot submit itself through the generic import tool.
 For generic clients a reused conversation id with a different project or conflicting message
@@ -40,7 +154,7 @@ silent, each with the alternative:
   every 10 seconds, which keeps an idle backend alive without a held connection; the demo's own
   frame has `connect-src https:` only and cannot reach it. A held request needed shutdown handling and
   a connection per open page, and one never-ending response kept the tab's spinner running.
-- The served copy has a `revision` column (in migration 0037, not yet merged) that the page compares on
+- The served copy has a `revision` column (in migration 0038, not yet merged) that the page compares on
   every poll. Comparing `updated_at` or the state missed a copy that passed and was followed by a failing
   draft between two polls, and reloaded when the same content passed its check.
 - The desktop page's CSP carries a `media-src` equal to the demo policy's (plus `'self'`), because a
@@ -83,8 +197,8 @@ device wins over a mapping. The same path on both devices then means each device
   keeps the rectangle and shows why. Alternative: add the citation anyway.
 - **Side chat always goes to the current step's thread,** like text selection, even while an older
   thread is open.
-- **Code sessions and syllabus pages show Select area only while Drawing Pad is available,** with
-  only that action.
+- **Code sessions and syllabus pages show Select area wherever the browser can copy a picture,**
+  with only **Copy** (plus **Send to Drawing Pad** while it runs).
 - **A rectangle with a side under 8 px on screen counts as a click** and clears.
 - **Esc in the PDF search box still closes search;** elsewhere in the viewer it clears the
   rectangle, then leaves the mode, then closes search.
@@ -636,12 +750,12 @@ stale grade.
   graph, and is saved only as `noteEdit` usage.
 - **The desktop server refuses to start** without a valid token (LH starts and refuses every
   request), and the backend rotates its log (5 MiB, three backups).
-- **Mid-session file attachment changes are append-only:** attached folders and files present at
-  the first turn of a role (or after a compaction) live in the system prompt's
-  `## Attached session files` block; adding or removing files mid-session keeps the system prompt
-  unchanged and appends `[Attached session files updated]` before the next turn's message so the
-  prompt cache prefix stays warm, refreshing the system prompt on role switch or compaction. LH
-  has no attached session-files list in turn instructions.
+- **Attached files are discovered via `list_attached_files`, never injected into system prompts:**
+  Teaching, Practice, Chat, embedded Code panes, and external agents call `list_attached_files` to
+  read direct and inherited sidebar-folder paths live (Chat and Code/external MCP also accept an
+  optional `session_id`). Removing `## Attached session files` and `[Attached session files updated]`
+  deltas keeps system prompts static and prompt caches warm when files change. LH has no attached
+  session-files tree or MCP tool.
 - **Session stats show per-turn cache hit rate** alongside steps and plan cost in the Turns
   popover whenever the session has positive cache reads or a turn wrote cache; LH reports only a
   session-wide rate.
@@ -694,8 +808,11 @@ stale grade.
 
 ### Saved session evidence
 
-- **`query_sessions` and `grep_sessions` read only Teaching and Practice sessions.** Chat and Code
-  sessions are left out without counting as skipped. LH has no other session kinds.
+- **`query_sessions` and Teaching/Practice `grep_sessions` read only Teaching and Practice
+  sessions.** Chat and Code sessions are left out without counting as skipped, matching LH. Chat and
+  Code/external MCP additionally expose a broad `grep_sessions` (no `query_sessions`) across `teach`,
+  `practice`, `chat`, and stored `code` prose while skipping paused external conversations and
+  counting unreadable Code transcripts in `coverage.skipped`.
 - **`grep_sessions` patterns use Python `regex` syntax**, not JavaScript's; the pattern field's
   description says so. Each search has the 5-second deadline as its regex timeout.
 - **Queries and searches run in a worker thread**, stopped by a progress handler at the 5-second
@@ -744,6 +861,10 @@ stale grade.
 - **"Pages read" counts the pages actually returned.**
 
 ### Side chat
+
+- **Live voice on desktop.** LearnHarness at the pinned revision has typed side chat.
+  Verstehen also saves completed speech as text in the current side chat. The teacher
+  receives shared messages on its next eligible turn. No audio is saved.
 
 - **Answer depth follows the question.** LearnHarness defaults to one or two sentences. Use a short
   definition for notation and allow comparisons, diagrams and worked examples when necessary.
@@ -842,9 +963,11 @@ stale grade.
   Uses the **Main (`strong`)** slot by default, exposes its own prompt segments in **Settings →
   Prompts**, skips graph extraction, coverage, and plugin `turn-settled`
   observers, supports opt-in plugin agent hooks (`agents=["chat"]`) and `top-bar` actions
-  (`sessions: ['chat']`), and provides 9 read-only inspection tools (prompts, MCP servers without environment values, non-secret
+  (`sessions: ['chat']`), and provides 11 read-only inspection tools (prompts, MCP servers without environment values, non-secret
   settings/account/search-key status, sessions and folders, canonical graph nodes and chains,
-  paginated base64-scrubbed transcripts, and bundled `guide.md`), learner-file tools,
+  paginated base64-scrubbed transcripts including Code prose, broad `grep_sessions` across all
+  session kinds, `read_folder_syllabus`, and bundled `guide.md`), learner-file tools (including
+  `list_attached_files`),
   `research`/`pdf` jobs, and a 1-click `prepare_session` Launch Card that creates and starts a
   clean Teaching or Practice session only when clicked. It never writes a setting:
   `propose_settings_change` shows an allowlisted set of changes that only the learner's **Apply**
@@ -872,8 +995,9 @@ stale grade.
 
 - **Fourth session kind (`kind = "code"`, **Code**):** Verstehen-only (no LearnHarness
   counterpart). A project folder with embedded terminals running a shell or a coding agent; Claude
-  Code, Codex, and pi panes are Code agents (the appended `code/` prompt, a read-only knowledge-base MCP
-  server, end-of-turn hooks, resumed conversations; [terminal](architecture/terminal.md)).
+  Code, Codex, and pi panes are Code agents (the appended `code/` prompt, 8 read-only MCP tools
+  shared with external native integrations, end-of-turn hooks that retain prose locally in
+  `code_agent_messages`, resumed conversations; [terminal](architecture/terminal.md)).
 - **Demos from Code agents ([plan](plans/code-demos.md)):** Verstehen-only. Code agents show HTML
   demos with `show_demo` in a **Demos** tab. They stay on the device and are never synced, extracted
   or put in transcripts ([terminal](architecture/terminal.md#demos-from-code-agents)).
@@ -900,10 +1024,11 @@ stale grade.
   rendered as read-only citation cards (they do not open the file); Code sessions keep `Files`
   viewer-only (explicit attachments plus inherited sidebar-folder roots, no Side chat, Ask/quote
   buttons, or Code agent prompt/MCP wiring, and hidden on remote clients and `code_session_not_local`
-  stubs). A PDF area can still go to the Drawing Pad there.
+  stubs). A PDF area can be copied or sent to the Drawing Pad there.
 - **PDF area selection.** **Select area** in the PDF toolbar draws a rectangle whose picture, cut
-  from the PDF itself, goes to **Ask** (with a page citation), **Side chat**, or **Send to Drawing
-  Pad**. LearnHarness has no in-app PDF viewer. Its snipping of tutor messages (Cite) is not built.
+  from the PDF itself, goes to **Ask** (with a page citation), **Side chat**, **Copy** (the
+  clipboard, as a PNG), or **Send to Drawing Pad**. LearnHarness has no in-app PDF viewer. Its
+  snipping of tutor messages (Cite) is not built.
 - **Manual Refresh files:** re-read roots, refresh the expanded tree, and reload the active viewer
   with saved reading positions; image/PDF URLs bypass browser caches. Automatic root refreshes stay
   lightweight. Disk changes appear on demand, without a filesystem watcher.
@@ -1011,6 +1136,10 @@ stale grade.
 
 ### Frontend
 
+- **The desktop top bar is 36 px and can hide.** LearnHarness has a 48 px bar that always shows.
+  Auto-hide is off by default and device-local (`localStorage`, set by the pin button or the
+  Appearance switch); while on, both bars (main area and right panel) slide over the content when
+  the pointer reaches the top edge and never resize it.
 - **Archive** removes a session from the regular sidebar list and hides its local pin.
   LearnHarness has no equivalent sidebar archive. Stored on the `sessions` row (`archived`,
   migration `0032_session_archived.sql`) so archive and restore sync across devices via the

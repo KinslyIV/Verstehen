@@ -1,6 +1,18 @@
 <script lang="ts">
 	import { tick } from 'svelte';
-	import { ArrowRight, ArrowUp, LoaderCircle, Paperclip, Square, X } from '@lucide/svelte';
+	import {
+		ArrowRight,
+		ArrowUp,
+		AudioLines,
+		LoaderCircle,
+		Mic,
+		MicOff,
+		Paperclip,
+		PhoneOff,
+		Square,
+		X
+	} from '@lucide/svelte';
+	import { clientMode } from '#lib/api/connection.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as InputGroup from '#lib/components/ui/input-group/index.js';
 	import { Switch } from '#lib/components/ui/switch/index.js';
@@ -17,6 +29,23 @@
 
 	let { feed, acceptsImages = true }: { feed: SideChatFeed; acceptsImages?: boolean } = $props();
 	const images = $derived(feed.images);
+	const voice = $derived(feed.voice);
+	const liveAvailable = clientMode() !== 'remote';
+	const liveStartHint = $derived(
+		feed.offCurrent
+			? 'Go to the current step to talk live'
+			: feed.answering
+				? 'Wait for the side answer to finish'
+				: 'Talk with the helper by voice'
+	);
+	const liveStatus = $derived(
+		{
+			connecting: 'Connecting…',
+			live: voice.muted ? 'Muted' : 'Listening',
+			ending: 'Saving…',
+			idle: ''
+		}[voice.status]
+	);
 	const deliveryHint = $derived(
 		feed.shareWithTutor
 			? 'Your tutor will receive this exchange on its next eligible request.'
@@ -26,7 +55,8 @@
 	let input = $state<MarkdownInput | null>(null);
 	let imageInput = $state<HTMLInputElement | null>(null);
 	const canSend = $derived(
-		(feed.draft.trim() !== '' || images.items.length > 0) &&
+		voice.status === 'idle' &&
+			(feed.draft.trim() !== '' || images.items.length > 0) &&
 			!images.blocked &&
 			(acceptsImages || images.items.length === 0)
 	);
@@ -36,6 +66,22 @@
 		if (canSend) await feed.send();
 	}
 	let scroller = $state<HTMLDivElement | null>(null);
+	let captions = $state<HTMLDivElement | null>(null);
+
+	$effect(() => {
+		void voice.captions;
+		if (captions) captions.scrollTop = captions.scrollHeight;
+	});
+
+	$effect(() => {
+		const current = voice;
+		return () => void current.hangUp();
+	});
+
+	$effect(() => {
+		if (voice.status !== 'idle' && (feed.offCurrent || voice.segmentId !== feed.segmentId))
+			void voice.hangUp();
+	});
 
 	$effect(() => {
 		void feed.focusToken;
@@ -69,6 +115,18 @@
 >
 	<div class="flex shrink-0 items-center gap-1.5 text-[13px] text-muted-foreground">
 		<span class="min-w-0 flex-1 truncate font-medium text-foreground">Side question</span>
+		{#if liveAvailable && feed.segmentId && voice.status === 'idle'}<Button
+				type="button"
+				size="xs"
+				variant="ghost"
+				data-testid="side-live-start"
+				title={liveStartHint}
+				disabled={!feed.canStartLive}
+				onclick={() => void feed.startLive()}
+			>
+				<Mic aria-hidden="true" />
+				Live
+			</Button>{/if}
 		{#if feed.segmentId}<label
 				class="flex cursor-pointer items-center gap-1.5"
 				title={deliveryHint}
@@ -77,6 +135,7 @@
 				<Switch
 					size="default"
 					data-testid="side-share-toggle"
+					disabled={voice.status !== 'idle'}
 					bind:checked={() => feed.shareWithTutor, (value) => feed.setShareWithTutor(value)}
 				/>
 			</label>{/if}
@@ -99,6 +158,70 @@
 		<p class="text-xs leading-5 text-muted-foreground" data-testid="side-share-hint">
 			{deliveryHint}
 		</p>
+		{#if liveAvailable && voice.status === 'idle'}
+			<p class="text-xs leading-5 text-muted-foreground" data-testid="side-live-hint">
+				Live counts toward your Codex limit, even when muted. The transcript is saved to this side
+				chat.
+			</p>
+		{/if}
+		{#if voice.error}<p role="alert" class="text-xs text-destructive" data-testid="side-live-error">
+				{voice.error}
+			</p>{/if}
+		{#if voice.status !== 'idle'}
+			<div
+				data-testid="side-live"
+				class="flex shrink-0 flex-col gap-2 rounded-xl border border-border bg-card p-3"
+			>
+				<div class="flex items-center gap-2 text-sm">
+					<AudioLines class="size-4 text-primary" aria-hidden="true" />
+					<span data-testid="side-live-status" class="min-w-0 flex-1 truncate">{liveStatus}</span>
+					<Button
+						type="button"
+						size="icon-xs"
+						variant="ghost"
+						aria-label={voice.muted ? 'Unmute microphone' : 'Mute microphone'}
+						aria-pressed={voice.muted}
+						title={voice.muted ? 'Unmute microphone' : 'Mute microphone'}
+						disabled={voice.status === 'ending'}
+						onclick={() => voice.toggleMute()}
+					>
+						{#if voice.muted}<MicOff aria-hidden="true" />{:else}<Mic aria-hidden="true" />{/if}
+					</Button>
+					<Button
+						type="button"
+						size="icon-xs"
+						variant="ghost"
+						class="text-destructive hover:text-destructive"
+						aria-label="Hang up"
+						title="Hang up"
+						disabled={voice.status === 'ending'}
+						onclick={() => void voice.hangUp()}
+					>
+						<PhoneOff aria-hidden="true" />
+					</Button>
+				</div>
+				{#if voice.captions.length}
+					<div
+						bind:this={captions}
+						role="log"
+						aria-label="Live captions"
+						data-testid="side-live-captions"
+						class="flex max-h-40 flex-col gap-1 overflow-y-auto text-[13px] leading-5"
+					>
+						{#each voice.captions as caption (caption.id)}
+							<p
+								data-testid="side-live-caption"
+								data-role={caption.role}
+								class={caption.final ? '' : 'text-muted-foreground'}
+							>
+								<span class="font-medium">{caption.role === 'user' ? 'You' : 'Helper'}:</span>
+								{caption.text}
+							</p>
+						{/each}
+					</div>
+				{/if}
+			</div>
+		{/if}
 		<div bind:this={scroller} class="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto">
 			{#each feed.messages as message (message.id)}
 				{#if message.role === 'user'}

@@ -69,12 +69,19 @@ def window(client: Backend) -> Window:
 
 
 def call_tool(
-    client: Backend, name: str, arguments: dict[str, Any], *, external: bool = False
+    client: Backend,
+    name: str,
+    arguments: dict[str, Any],
+    *,
+    external: bool = False,
+    folder: Path | None = None,
 ) -> dict[str, Any]:
+    """`folder` is the working folder an external agent's bridge reports."""
+    working = {} if folder is None else {"X-Verstehen-Cwd": str(folder)}
     response = client.post(
         "/api/code/external/mcp" if external else "/api/code/mcp",
         content=rpc("tools/call", {"name": name, "arguments": arguments}),
-        headers={**MCP_HEADERS, **(COOKIE if external else pane_headers())},
+        headers={**MCP_HEADERS, **(COOKIE if external else pane_headers()), **working},
     )
     assert response.status_code == 200
     return response.json()["result"] if external else rpc_result(response)
@@ -516,6 +523,20 @@ def test_an_external_agent_reuses_the_code_session_a_project_already_has(
         {"title": "Slope", "html": GOOD, "cwd": str(project)},
         external=True,
     )
+    assert [d["title"] for d in demos_of(client, created["id"])] == ["Slope"]
+
+
+def test_an_external_demo_without_a_cwd_goes_to_the_folder_its_agent_runs_in(
+    client: Backend, tmp_path: Path, window: Window
+):
+    project = tmp_path / "existing"
+    project.mkdir()
+    created = client.post(
+        "/api/code/sessions", json={"folder": str(project)}, headers=COOKIE
+    ).json()
+    demo = {"title": "Slope", "html": GOOD}
+    result = call_tool(client, "show_demo", demo, external=True, folder=project)
+    assert not result["isError"], answer(result)
     assert [d["title"] for d in demos_of(client, created["id"])] == ["Slope"]
 
 

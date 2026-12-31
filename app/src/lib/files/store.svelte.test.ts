@@ -730,11 +730,9 @@ function disposedBy(controller: { dispose(): void }): WeakRef<object> {
 test('a_disposed_files_controller_does_not_keep_the_page_that_closed_it', async () => {
 	const controller = new SessionFilesController('s1');
 	const page = disposedBy(controller);
-	await expect
-		.poll(async () => {
-			await cdp().send('HeapProfiler.collectGarbage');
-			return page.deref() === undefined;
-		})
-		.toBe(true);
+	// A forced full GC can take seconds on a busy machine, so a poll's time limit must not bound it.
+	for (let collections = 0; collections < 5 && page.deref() !== undefined; collections++)
+		await cdp().send('HeapProfiler.collectGarbage');
+	expect(page.deref()).toBeUndefined();
 	expect(controller.sessionId).toBe('s1');
 });

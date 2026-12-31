@@ -132,6 +132,7 @@ export default defineConfig({
 						'@xterm/addon-fit',
 						'@xterm/addon-web-links',
 						'@xterm/addon-webgl',
+						'@xterm/addon-image',
 						'bits-ui',
 						'paneforge',
 						'tailwind-variants',

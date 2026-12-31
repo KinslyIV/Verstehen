@@ -15,6 +15,11 @@ Backend, `backend/src/verstehen/api/`: routers grouped by area (`auth.py`, `sync
 (`authenticate_server_request`, `request_refusal`), and `deps.py` (services from `app.state`, wired
 in `app.py`).
 
+- `live.py` serves one desktop `/api/sessions/{session_id}/live` WebSocket at a time,
+  with the trusted window cookie and exact origin check. The offer includes SDP, the current
+  segment ID and the sharing choice. Server messages carry the answer, caption deltas, final
+  transcripts and errors. A stop message or disconnect ends the call. The server acknowledges
+  a normal hangup with `closed` after saving the transcript.
 - `proposals.py` serves both graph and settings Apply and Dismiss routes. Session, file, job and side chat
   routes use `require_accepted` to send refusals to the app's HTTP error handler. Graph errors
   have a separate handler that keeps their response format.

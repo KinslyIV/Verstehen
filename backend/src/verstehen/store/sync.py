@@ -25,6 +25,7 @@ from verstehen.store.entries import (
     ENTRY,
     Entry,
     insert_entry,
+    sync_entry_payload,
 )
 from verstehen.store.file_mappings import (
     FileMapping,
@@ -1525,6 +1526,8 @@ async def _log_upsert(
     connection: Connection, entity: str, payload: dict[str, Any], device_id: str
 ) -> str:
     entity_id = _payload_entity_id(entity, payload)
+    if entity == "entry":
+        payload = {**payload, "payload": sync_entry_payload(payload["payload"])}
     await append_sync_log(
         connection,
         entity=entity,

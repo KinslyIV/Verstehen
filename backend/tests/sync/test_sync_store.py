@@ -7,7 +7,13 @@ import pytest
 from verstehen.sidechat.delivery import side_conversation_entries
 from verstehen.store.artifact_views import ArtifactViewsStore
 from verstehen.store.database import Database, open_database
-from verstehen.store.entries import EntriesStore, MarkerEntry, UserEntry
+from verstehen.store.entries import (
+    LOCAL_ONLY_SYNC_PLACEHOLDER,
+    EntriesStore,
+    MarkerEntry,
+    ToolResultEntry,
+    UserEntry,
+)
 from verstehen.store.jobs import JobDelivery, JobPatch, JobsStore
 from verstehen.store.migrate import migrate
 from verstehen.store.sessions import SessionsStore
@@ -378,6 +384,45 @@ def test_a_remote_delete_leaves_only_the_forked_copy_on_every_peer(tmp_path: Pat
             assert title == "Renamed offline (Laptop copy)"
             assert texts(entries) == ["Base", "Offline"]
             assert await laptop.sync.count_pending_push() == 0
+
+    asyncio.run(run())
+
+
+def test_a_fork_keeps_local_only_text_here_and_sends_only_the_placeholder(
+    tmp_path: Path,
+):
+    async def run() -> None:
+        async with two_peers(tmp_path) as (laptop, server):
+            session = await laptop.sessions.create("Chat", kind="chat")
+            await laptop.entries.append(session.id, [UserEntry(text="Base")])
+            await sync_cycle(laptop, server)
+
+            await server.entries.append(session.id, [UserEntry(text="Elsewhere")])
+            result = ToolResultEntry(
+                tool_call_id="c1",
+                tool_name="read_session",
+                text="private code prose",
+                details={"local_only": True},
+            )
+            await laptop.entries.append(session.id, [result])
+            await sync_cycle(laptop, server)
+            await sync_cycle(laptop, server)
+
+            async def results(peer: Peer) -> list[tuple[str, object]]:
+                return [
+                    (entry.text, entry.details)
+                    for saved in await peer.sessions.list()
+                    for entry in await peer.entries.list(saved.id)
+                    if isinstance(entry, ToolResultEntry)
+                ]
+
+            assert len(await laptop.sessions.list()) == 2
+            assert await results(laptop) == [
+                ("private code prose", {"local_only": True})
+            ]
+            assert await results(server) == [
+                (LOCAL_ONLY_SYNC_PLACEHOLDER, {"local_only": True})
+            ]
 
     asyncio.run(run())
 

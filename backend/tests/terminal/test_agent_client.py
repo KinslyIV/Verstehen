@@ -68,8 +68,27 @@ def test_integration_commands_are_local_only(monkeypatch: pytest.MonkeyPatch):
         parse_arguments(["--server", "mcp"])
 
 
+NATIVE_TOOLS = {
+    "show_demo",
+    "list_sessions_and_folders",
+    "list_graph_nodes",
+    "read_graph_node",
+    "read_session",
+    "grep_sessions",
+    "read_folder_syllabus",
+    "get_current_session",
+    "list_attached_files",
+}
+GENERIC_TOOLS = NATIVE_TOOLS | {"get_teaching_instructions", "submit_conversation"}
+
+
 @pytest.mark.slow
-def test_stdio_starts_private_backend_and_serves_mcp_from_a_project(tmp_path: Path):
+@pytest.mark.parametrize(
+    ("flags", "expected"), [([], GENERIC_TOOLS), (["--native"], NATIVE_TOOLS)]
+)
+def test_stdio_starts_private_backend_and_serves_mcp_from_a_project(
+    tmp_path: Path, flags: list[str], expected: set[str]
+):
     project = tmp_path / "project"
     project.mkdir()
     data = tmp_path / "data"
@@ -98,9 +117,21 @@ def test_stdio_starts_private_backend_and_serves_mcp_from_a_project(tmp_path: Pa
             "method": "tools/call",
             "params": {"name": "list_graph_nodes", "arguments": {}},
         },
+        {
+            "id": 4,
+            "method": "tools/call",
+            "params": {"name": "get_current_session", "arguments": {}},
+        },
     ]
     completed = subprocess.run(
-        [sys.executable, "-P", "-c", "from verstehen.cli import main; main()", "mcp"],
+        [
+            sys.executable,
+            "-P",
+            "-c",
+            "from verstehen.cli import main; main()",
+            "mcp",
+            *flags,
+        ],
         input="".join(
             json.dumps({"jsonrpc": "2.0", **request}) + "\n" for request in requests
         ),
@@ -112,12 +143,35 @@ def test_stdio_starts_private_backend_and_serves_mcp_from_a_project(tmp_path: Pa
         check=True,
     )
     replies = [json.loads(line) for line in completed.stdout.splitlines()]
-    assert [reply["id"] for reply in replies] == [1, 2, 3], replies
+    assert [reply["id"] for reply in replies] == [1, 2, 3, 4], replies
     assert "capabilities" in replies[0]["result"], replies
-    tools = replies[1]["result"]["tools"]
-    assert len(tools) == 7
-    assert "show_demo" in [tool["name"] for tool in tools]
+    assert {tool["name"] for tool in replies[1]["result"]["tools"]} == expected
     assert not replies[2]["result"]["isError"]
+    current = json.loads(replies[3]["result"]["content"][0]["text"])
+    assert current["linked"] is False
+    assert current["project_path"] == str(project)
+
+
+def test_only_mcp_requests_tell_the_backend_the_working_folder(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+):
+    from verstehen.local import client
+
+    connection = client.BackendConnection("http://127.0.0.1:8001", "token", 1)
+    monkeypatch.setattr(client, "connect_backend", lambda: connection)
+    sent: dict[str, bytes | None] = {}
+
+    def post(url: str, **kwargs):
+        sent[url.rsplit("/", 1)[1]] = kwargs["headers"].get(b"X-Verstehen-Cwd")
+        return agent_client.httpx2.Response(200, json={})
+
+    monkeypatch.setattr(agent_client.httpx2, "post", post)
+    project = tmp_path / "Übung"
+    project.mkdir()
+    monkeypatch.chdir(project)
+    agent_client.post_local("mcp", {})
+    agent_client.post_local("hook", {})
+    assert sent == {"mcp": os.fsencode(os.getcwd()), "hook": None}
 
 
 @pytest.mark.parametrize("status", [401, 403])
@@ -136,7 +190,7 @@ def test_local_request_rediscovers_backend_after_token_rotation(
     calls = []
 
     def post(url, **kwargs):
-        calls.append((url, kwargs["headers"]["Authorization"]))
+        calls.append((url, kwargs["headers"][b"Authorization"].decode()))
         assert not kwargs["trust_env"]
         return agent_client.httpx2.Response(
             status if len(calls) == 1 else 200, json={"active": True}

@@ -1,4 +1,5 @@
 import asyncio
+import json
 import os
 from pathlib import Path
 
@@ -256,15 +257,13 @@ def test_attaching_mid_session_applies_to_the_next_access(tmp_path: Path, home: 
     asyncio.run(scenario())
 
 
-def test_turn_instructions_list_attached_paths_and_keep_mid_session_changes_append_only(
+def test_attaching_and_detaching_never_changes_the_prompt_or_adds_messages(
     tmp_path: Path, home: Path
 ):
     folder = home / "course"
     folder.mkdir()
     paper = home / "paper.pdf"
     paper.write_bytes(b"%PDF")
-    notes = home / "notes.md"
-    notes.write_text("# Notes")
     seen: list[tuple[str, list[str]]] = []
 
     async def stream(messages: list, info: AgentInfo):
@@ -280,75 +279,153 @@ def test_turn_instructions_list_attached_paths_and_keep_mid_session_changes_appe
     async def scenario():
         async with turn_service_context(
             tmp_path, FunctionModel(stream_function=stream)
-        ) as (
-            service,
-            session_id,
-        ):
-            service.session_files_store = SessionFilesStore(
-                service.sessions_store.database
-            )
+        ) as (service, session_id):
+            files = SessionFilesStore(service.sessions_store.database)
+            service.session_files_store = files
             await completed(await start(service, session_id))
+            before = await service.turn_instructions(session_id, "prober")
             await attach(
-                service.session_files_store,
+                files,
                 session_id,
                 AttachedPath(path=str(folder), kind="folder"),
                 AttachedPath(path=str(paper), kind="file"),
             )
+            assert await service.turn_instructions(session_id, "prober") == before
             await completed(await start(service, session_id))
-            await completed(await start(service, session_id))
-            await attach(service.session_files_store, session_id)
-            await completed(await start(service, session_id))
-
-        async with turn_service_context(
-            tmp_path / "initial", FunctionModel(stream_function=stream)
-        ) as (
-            service,
-            session_id,
-        ):
-            service.session_files_store = SessionFilesStore(
-                service.sessions_store.database
-            )
-            await attach(
-                service.session_files_store,
-                session_id,
-                AttachedPath(path=str(folder), kind="folder"),
-                AttachedPath(path=str(notes), kind="file"),
-            )
+            await attach(files, session_id)
+            assert await service.turn_instructions(session_id, "prober") == before
             await completed(await start(service, session_id))
 
-    (tmp_path / "initial").mkdir()
     asyncio.run(scenario())
-    turn1_inst, turn1_prompts = seen[0]
-    turn2_inst, turn2_prompts = seen[1]
-    turn3_inst, turn3_prompts = seen[2]
-    turn4_inst, turn4_prompts = seen[3]
-    initial_inst, initial_prompts = seen[4]
+    assert len(seen) == 3
+    assert len({instructions for instructions, _ in seen}) == 1
+    assert str(folder) not in seen[1][0]
+    for count, (_, prompts) in enumerate(seen, start=1):
+        assert prompts == [seen[0][1][0]] * count
 
-    assert "Attached session files" not in turn1_inst
-    assert turn2_inst == turn1_inst
-    assert turn3_inst == turn1_inst
-    assert turn4_inst == turn1_inst
-    assert len(turn2_prompts) == 3
-    assert turn2_prompts[0] == turn1_prompts[0]
-    assert turn2_prompts[1].startswith("[Attached session files updated]")
-    assert f"- Folder: {folder}" in turn2_prompts[1]
-    assert f"- File: {paper}" in turn2_prompts[1]
-    assert "tab" not in turn2_prompts[1].lower()
-    assert "page" not in turn2_prompts[1].lower()
-    assert turn3_prompts[:3] == turn2_prompts
-    assert len(turn3_prompts) == 4
-    assert turn4_prompts[:4] == turn3_prompts
-    assert turn4_prompts[4].startswith("[Attached session files updated]")
-    assert "Removed (no longer attached to this session):" in turn4_prompts[4]
-    assert f"- Folder: {folder}" in turn4_prompts[4]
-    assert f"- File: {paper}" in turn4_prompts[4]
 
-    assert initial_inst.startswith(turn1_inst)
-    block = initial_inst[len(turn1_inst) :]
-    assert block.startswith("\n\n---\n\n## Attached session files\n")
-    assert f"- Folder: {folder}" in block and f"- File: {notes}" in block
-    assert "tab" not in block.lower() and "page" not in block.lower()
-    assert len(initial_prompts) == 1
+async def listed(tools: dict, **arguments) -> dict:
+    return json.loads(await tools["list_attached_files"].function(**arguments))
+
+
+def attached_tools(service, data_dir: Path, session_id: str, **options) -> dict:
+    return {
+        tool.name: tool
+        for tool in file_tools(
+            service.settings_store,
+            data_dir,
+            accepts_images=False,
+            session_files_store=SessionFilesStore(service.sessions_store.database),
+            session_id=session_id,
+            **options,
+        )
+    }
+
+
+def test_list_attached_files_reports_live_direct_and_folder_roots(
+    tmp_path: Path, home: Path
+):
+    async def scenario():
+        async with turn_service_context(tmp_path) as (service, session_id):
+            database = service.sessions_store.database
+            files = SessionFilesStore(database)
+            folders = FolderFilesStore(database)
+            graph = GraphStore(database)
+            tools = attached_tools(service, tmp_path, session_id)
+            assert await listed(tools) == {"session_id": session_id, "files": []}
+
+            await place_in_folder(graph, session_id, "row")
+            course = AttachedPath(path=str(home / "course"), kind="folder")
+            syllabus = AttachedPath(path=str(home / "syllabus.md"), kind="file")
+            paper = AttachedPath(path=str(home / "paper.pdf"), kind="file")
+            assert await folders.save("shelf", [course])
+            assert await folders.save("row", [syllabus])
+            await attach(files, session_id, paper)
+            direct = {"path": paper.path, "kind": "file", "source": "session"}
+            assert (await listed(tools))["files"] == [
+                direct,
+                {
+                    "path": syllabus.path,
+                    "kind": "file",
+                    "source": "folder",
+                    "folder_id": "row",
+                    "folder_name": "Row",
+                },
+                {
+                    "path": course.path,
+                    "kind": "folder",
+                    "source": "folder",
+                    "folder_id": "shelf",
+                    "folder_name": "Shelf",
+                },
+            ]
+
+            await place_in_folder(graph, session_id, None)
+            assert (await listed(tools))["files"] == [direct]
+            await attach(files, session_id)
+            assert (await listed(tools))["files"] == []
+
+    asyncio.run(scenario())
+
+
+def test_only_chat_can_list_another_sessions_attached_files(tmp_path: Path, home: Path):
+    paper = str(home / "paper.pdf")
+    note = str(home / "note.txt")
+
+    async def scenario():
+        async with turn_service_context(tmp_path) as (service, session_id):
+            other = (await service.sessions_store.create("Other")).id
+            files = SessionFilesStore(service.sessions_store.database)
+            await attach(files, session_id, AttachedPath(path=note, kind="file"))
+            await attach(files, other, AttachedPath(path=paper, kind="file"))
+
+            own = attached_tools(service, tmp_path, session_id)
+            schema = own["list_attached_files"].function_schema.json_schema
+            assert schema["properties"] == {}
+
+            chat = attached_tools(
+                service,
+                tmp_path,
+                session_id,
+                allow_other_sessions=True,
+                read_session_by_id=service.sessions_store.get,
+            )
+            schema = chat["list_attached_files"].function_schema.json_schema
+            assert list(schema["properties"]) == ["session_id"]
+            assert not schema.get("required")
+            for blank in ({}, {"session_id": None}, {"session_id": "  "}):
+                result = await listed(chat, **blank)
+                assert result["session_id"] == session_id
+                assert [item["path"] for item in result["files"]] == [note]
+            result = await listed(chat, session_id=other)
+            assert result["session_id"] == other
+            assert [item["path"] for item in result["files"]] == [paper]
+            with pytest.raises(ToolFailed, match="Unknown session_id: 'missing'"):
+                await listed(chat, session_id="missing")
+
+    asyncio.run(scenario())
+
+
+def test_turns_offer_the_session_id_argument_to_chat_only(tmp_path: Path, home: Path):
+    offered: list[list[str]] = []
+
+    async def stream(messages: list, info: AgentInfo):
+        tool = next(
+            tool for tool in info.function_tools if tool.name == "list_attached_files"
+        )
+        offered.append(list(tool.parameters_json_schema["properties"]))
+        yield "ok"
+
+    async def scenario():
+        async with turn_service_context(
+            tmp_path, FunctionModel(stream_function=stream)
+        ) as (service, session_id):
+            chat = (await service.sessions_store.create("Chat", kind="chat")).id
+            await completed(await start(service, session_id))
+            await completed(await start(service, chat))
+
+    asyncio.run(scenario())
+    assert offered == [[], ["session_id"]]
 
 
 def test_retargeted_attachments_are_unavailable_and_unreadable(
@@ -458,9 +535,7 @@ async def place_in_folder(graph: GraphStore, session_id: str, folder_id: str | N
         )
 
 
-def test_folder_files_reach_tools_and_instructions_and_follow_a_move(
-    tmp_path: Path, home: Path
-):
+def test_folder_files_reach_tools_and_follow_a_move(tmp_path: Path, home: Path):
     course = home / "course"
     course.mkdir()
     (course / "note.txt").write_text("from the folder")
@@ -469,7 +544,6 @@ def test_folder_files_reach_tools_and_instructions_and_follow_a_move(
         async with turn_service_context(tmp_path) as (service, session_id):
             database = service.sessions_store.database
             files = SessionFilesStore(database)
-            service.session_files_store = files
             graph = GraphStore(database)
             settings = await service.settings_store.read()
             settings.file_access = FileAccessSettings(restricted=True)
@@ -490,14 +564,7 @@ def test_folder_files_reach_tools_and_instructions_and_follow_a_move(
                 return True
 
             assert await readable()
-            assert await service.attached_files_block(session_id) == (
-                "\n\n---\n\n## Attached session files\n"
-                "These local paths are attached to this session. Inspect them read-only "
-                "with ls, read, find, grep, pdf and visual.\n"
-                f"- Folder: {course}"
-            )
             await place_in_folder(graph, session_id, None)
             assert not await readable()
-            assert await service.attached_files_block(session_id) == ""
 
     asyncio.run(scenario())

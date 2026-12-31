@@ -11,7 +11,10 @@ from starlette.types import Receive, Scope, Send
 
 from verstehen.api.access import extract_bearer_token
 from verstehen.session.antigravity_mcp import McpTools, current_tools
-from verstehen.teaching.chat.demo_tool import calling_pane_session
+from verstehen.teaching.chat.knowledge_tools import (
+    McpRequestContext,
+    current_mcp_context,
+)
 
 
 class LazyMcpApp:
@@ -62,12 +65,14 @@ class StatelessMcpEndpoint:
         state = scope["app"].state
         token = extract_bearer_token(Request(scope))
         tools: McpTools | None = None
-        pane = None
+        context = McpRequestContext()
         if self.server == "code_mcp":
             agent = "Code agent pane"
-            pane = (
-                None if token is None else state.terminal_service.pane_for_token(token)
-            )
+            pane = None
+            if token is not None:
+                pane = state.terminal_service.pane_for_token(token)
+            if pane is not None:
+                context = McpRequestContext(session_id=pane.session_id)
             authorized = pane is not None
         else:
             agent = "Antigravity turn"
@@ -87,11 +92,10 @@ class StatelessMcpEndpoint:
                 headers={"Allow": "POST"},
             )
         else:
-            caller = calling_pane_session.set(None if pane is None else pane.session_id)
-            try:
-                with nullcontext() if tools is None else current_tools.set(tools):
-                    await getattr(state, self.server)(scope, receive, send)
-            finally:
-                calling_pane_session.reset(caller)
+            with (
+                current_mcp_context.set(context),
+                nullcontext() if tools is None else current_tools.set(tools),
+            ):
+                await getattr(state, self.server)(scope, receive, send)
             return
         await response(scope, receive, send)

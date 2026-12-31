@@ -43,6 +43,14 @@ const inkOn = (tablet: Page) =>
 			return ink;
 		});
 
+/** The clipboard's one image: its types and size. */
+const copiedPicture = (page: Page) =>
+	page.evaluate(async () => {
+		const [item] = await navigator.clipboard.read();
+		const bitmap = await createImageBitmap(await item.getType('image/png'));
+		return { types: item.types, width: bitmap.width, height: bitmap.height };
+	});
+
 /** The bar never leaves the part of the reader that is on screen. */
 async function expectBarInside(page: Page) {
 	const bar = (await page.getByTestId('pdf-area-actions').boundingBox())!;
@@ -137,6 +145,19 @@ test('pdf-area-selection', async ({
 	await expect.poll(() => inkOn(tablet)).toBeGreaterThan(500);
 	await shot('tablet.png', tablet);
 	await tablet.close();
+
+	// Copy: the crop goes to the clipboard as a PNG, and the rectangle stays.
+	await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+	const copy = page.getByTestId('pdf-area-copy');
+	await copy.click();
+	await expect(copy).toHaveText('Copied');
+	const copied = await copiedPicture(page);
+	expect(copied.types).toEqual(['image/png']);
+	expect(copied.width).toBeGreaterThan(300);
+	expect(copied.height).toBeGreaterThan(50);
+	await expect(page.getByTestId('pdf-area')).toBeVisible();
+	await expectBarInside(page);
+	await shot('copied.png');
 
 	// A narrow panel keeps the whole bar on screen.
 	const handle = page.getByRole('separator', { name: 'Resize right panel' });

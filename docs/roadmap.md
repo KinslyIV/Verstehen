@@ -155,22 +155,56 @@ are known gaps until a milestone ports them or a decision records the difference
 
 ## Known gaps
 
+- **Side chat checks under load (2026-12-31).** During Live voice verification,
+  `side-chat-share` reached the 30-second flow limit before checking delivery markers.
+  `touching_a_mermaid_diagram_quotes_its_fenced_source` timed out waiting for lazy
+  diagram rendering. The diagram appeared in the failure screenshot. The new Live
+  tests and flow passed in those runs.
+
+- **Desktop startup under load (2026-12-31).** During Live voice verification on Pixal,
+  four parallel pytest workers and a concurrent frontend build exceeded the handshake
+  deadlines in `test_sidecar_handshake_log_and_sigterm_shutdown` and
+  `test_cli_main_startup_and_health_defer_heavy_imports`. The desktop SIGTERM-during-start
+  test also found its backend still running at the deadline. All three passed in isolation.
+  The cause under load remains open. No timeouts or assertions were relaxed.
+
 Open problems found along the way. Each is fixed or decided before the milestone that touches it
 merges.
 
 - **One closed note editor stays in memory (2026-12-30).** Milkdown keeps the last editor it
   made, about 700 DOM nodes. It does not add up: a second and third pass keep the same number.
 
-- **Flaky settings-proposal test (2026-12-30).**
-  `test_apply_writes_only_ticked_items_and_dismisses_the_rest` timed out in its 3 s wait for a lesson
-  turn in one `make check AREA='terminal jobs session store teaching shell'` run on Pixal. The next
-  identical run passed all 1960 tests and the file passed alone three times. The test uses the
-  `proposal_context` fixture from `test_chat_proposals.py`. The likely cause is that the first MCP
-  toolset in a process imports fastmcp and `pydantic_ai.mcp` for about 1.5 s inside the turn; the fix
-  is in that fixture, commit `b81914d7` on `t3/top-bar-auto-hide-and-pdf-copy`, and is not duplicated
-  here. Remove this entry once that branch is merged and the test has passed under load.
+- **Two tests that failed only under load (2026-12-30), both fixed in the test.** In
+  `make check AREA='shell session'` on Pixal at load about 5, `test_a_proposal_is_decided_only_once`
+  hit the 3 s turn deadline: the first MCP toolset of a process imports `fastmcp` and
+  `pydantic_ai.mcp` for about 1.5 s inside the turn (0.08 s once imported), and 12 busy loops made
+  it fail 2 of 3 times. `proposal_context` now imports them before the turn. Other tests that start
+  an MCP toolset in a turn (not seen failing) pay the same cost. And
+  `a_disposed_files_controller_does_not_keep_the_page_that_closed_it` reported "function didn't
+  resolve in time": its first forced garbage collection took over the 2 s poll limit, not a
+  leak (60 of 60 collections cleared the page at once; a bare `abort()` still fails it). It now
+  collects up to five times outside a time limit, with the same assertion; the identical test
+  in `notes.svelte.test.ts` failed the same way once in a later run and got the same change.
+  I could not make that GC slow on demand, so the cause rests on the poll's error path (the
+  same pattern in `markdown-input.svelte.test.ts` is unchanged: it may need time, not only GCs).
+- **Three flows over the 30 s limit under load (2026-12-30).** Running eight flows in one
+  `make verify` on Pixal at load 6 to 8, `graph-canvas`, `settings` and `shell-layout` hit the 30 s
+  test timeout; the other nine passed. Run again alone, all passed (`settings` in 24 s against 15 s
+  an hour earlier, `shell-layout` in 20 s against 11 s). Alternating `dev` and
+  the top-bar branch at load 4 to 6 showed no difference: `settings` 21.5 and 16.4 s on `dev`
+  against 16.6 and 16.2 s, `shell-layout` 12.3 and 12.8 s against 12.7 and 13.2 s. So the load is
+  the likely cause. `graph-canvas` was not compared.
+- **Pixal slows down when hot (2026-12-30).** After hours of test runs by several agents the CPU
+  reached 95 °C and the kernel throttled it (`x86_pkg_temp`, `intel_powerclamp`). In one full run,
+  `test_ask_creates_one_thread_per_segment_and_followup_joins_it` passed its 3 s wait (normally
+  0.05 s; no failure in 95 repeats, some under disk load, so the heat is likely but not proven), and
+  `chat-settings-proposal` gave **Apply** 5 s while it starts an MCP server and tests it, which took
+  6 to 8 s hot. That flow now waits for the answer, and is two tests, because one took 29 to 33 s
+  of its 30 s even at 77 °C. Check the temperature before reading a timeout
+  as a bug.
 - **Load flakes found in a scoped `SLOW=1` check (2026-12-30).** One `make check AREA='terminal jobs
-  session store teaching shell' SLOW=1` run on Pixal (929 s) failed four tests; all passed alone.
+  session store teaching shell' SLOW=1` run on Pixal (929 s) failed four tests; all passed alone. Two used
+  `proposal_context` (fixed, see the two tests above); the others:
   - `test_an_idle_conversation_is_closed` (fixed): the test read `service.conversations[session_id]`
     after the turn ended, but the 0.2 s idle timer starts inside the turn, so under load the
     conversation was already closed (`KeyError`; reproduced by shortening the timer to 0.02 s). The test
@@ -180,9 +214,6 @@ merges.
     answers, so one attempt used the whole budget (1 failure in 4 and in 6 runs under six busy loops;
     8 of 8 after the fix). The OpenGL lines in its output are Qt's normal offscreen messages
     (`--disable-gpu`, no GL context), not the cause; a real desktop window has a GL context.
-  - `test_dismissing_a_terminal_appearance_proposal_changes_nothing` and
-    `test_terminal_appearance_refuses_values_the_settings_would_reject` use `proposal_context`, see the
-    entry above; not run again here.
 - **`job-demo` took 22-27 s of its 30 s timeout at load 8 (2026-12-31); fixed.** Both of its tests failed
   once in `make verify`, and again in two of four repeats while another suite pushed the load to 10
   (no failed assertion). The base commit and the Code demos branch took the same time, so no

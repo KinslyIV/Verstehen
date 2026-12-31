@@ -1,14 +1,20 @@
 """Additional tools available to local stdio clients outside embedded terminals."""
 
+import os
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated
 
 from pydantic import Field
 from starlette.applications import Starlette
+from starlette.requests import Request
 from starlette.types import Receive, Scope, Send
 
 from verstehen.session.external_conversations import SubmittedMessage
+from verstehen.teaching.chat.knowledge_tools import (
+    McpRequestContext,
+    current_mcp_context,
+)
 
 if TYPE_CHECKING:
     from mcp.server.mcpserver import MCPServer
@@ -18,7 +24,11 @@ EXTERNAL_MCP_PATH = "/api/code/external/mcp"
 
 class ExternalMcpEndpoint:
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        await scope["app"].state.external_mcp(scope, receive, send)
+        header = Request(scope).headers.get("x-verstehen-cwd")
+        # The client sends the path's own bytes; Starlette decodes headers as latin-1.
+        cwd = os.fsdecode(header.encode("latin-1")) if header else None
+        with current_mcp_context.set(McpRequestContext(cwd=cwd)):
+            await scope["app"].state.external_mcp(scope, receive, send)
 
 
 def external_mcp_app(

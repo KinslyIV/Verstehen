@@ -1,16 +1,12 @@
 from collections.abc import Awaitable, Callable
-from contextvars import ContextVar
 from typing import Annotated
 
 from pydantic import Field
 from pydantic_ai import Tool
+from pydantic_ai.exceptions import ToolFailed
 
+from verstehen.teaching.chat.knowledge_tools import current_mcp_context
 from verstehen.teaching.tool_schema import TeachingToolSchema
-
-# The Code session of the embedded agent pane whose MCP request is being served, if any.
-calling_pane_session: ContextVar[str | None] = ContextVar(
-    "calling_pane_session", default=None
-)
 
 
 class DemoRefused(Exception):
@@ -73,19 +69,18 @@ def demo_tool(
         cwd: Annotated[
             str | None,
             Field(
-                description="Only outside a Verstehen terminal: the absolute path of the project "
-                "directory you are working in."
+                description="Absolute project directory, only outside a Verstehen terminal. "
+                "Default: the directory this agent runs in."
             ),
         ] = None,
     ) -> str:
+        caller = current_mcp_context.get()
         try:
             return await show(
-                calling_pane_session.get(), cwd, title, html, before, after
+                caller.session_id, cwd or caller.cwd, title, html, before, after
             )
         except DemoRefused as refusal:
-            from mcp.server.mcpserver.exceptions import ToolError
-
-            raise ToolError(str(refusal)) from refusal
+            raise ToolFailed(str(refusal)) from refusal
 
     return Tool(
         show_demo,

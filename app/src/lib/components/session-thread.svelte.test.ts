@@ -1256,7 +1256,7 @@ const fromTop = (id: string) => topOf(rowOf(id)) - topOf(conversation());
 async function atTop(entries: Entries) {
 	const screen = await renderScrolling(entries);
 	await expect.element(loadPrevious(screen)).toBeInTheDocument();
-	await expect.poll(waiting).toBe(0);
+	while (waiting()) await paintedFrames(1);
 	await paintedFrames(4);
 	conversation().scrollTop = 0;
 	await paintedFrames(4);
