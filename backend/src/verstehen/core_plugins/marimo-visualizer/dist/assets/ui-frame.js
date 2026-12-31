@@ -476,8 +476,8 @@ export function mountMarimoFrame(container, options) {
             updateTheme(next);
         const theme = palette.dark ? "dark" : "light";
         const routeKey = `${runtime.baseUrl}|${options.routeSlug}|${theme}`;
-        const wanted = started && near;
         const paused = isParked(routeKey);
+        const wanted = (started || paused) && near;
         const never = live && !wanted && !frame && !paused && !evicted;
         root.dataset.inactive = String(!live || never);
         loadHere.hidden = !live || wanted || paused;

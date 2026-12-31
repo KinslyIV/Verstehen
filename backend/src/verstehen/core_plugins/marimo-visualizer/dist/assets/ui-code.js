@@ -1,12 +1,12 @@
 import { CODE_PANEL, CODE_TOPICS, LINK_REFUSED_EVENT, RPC_OPS } from "./contract.js";
 import { button, element, localExecutionChoice } from "./ui-frame.js";
 import { message } from "./ui-state.js";
-const ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg>';
+export const NOTEBOOK_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg>';
 /** Adds the Marimo tab to Code sessions and announces each new notebook through the shared notices. */
 export function registerCodePanel(ctx, store) {
     ctx.onNotification(CODE_TOPICS.created, ({ sessionId, id, title }) => ctx.announceItem({ panelId: CODE_PANEL, sessionId, itemId: id, label: `New notebook: ${title}` }));
     return ctx.registerPanel({
-        id: CODE_PANEL, name: "Marimo", icon: ICON, sessions: ["code"],
+        id: CODE_PANEL, name: "Marimo", icon: NOTEBOOK_ICON, sessions: ["code"],
         mount: (container, mount) => mountCodePanel(ctx, store, container, mount),
     });
 }

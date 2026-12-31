@@ -1,6 +1,7 @@
 import { KEPT_REVISIONS, isMarimoToolDetails } from "./contract.js";
 import { button, element, followHostScheme, localExecutionChoice, mountMarimoFrame } from "./ui-frame.js";
 import { message } from "./ui-state.js";
+import { LessonItem, lessonSession } from "./ui-lesson.js";
 export function extractToolDiagnostic(tool) {
     const details = tool.result?.details;
     const stage = typeof details?.stage === "string" ? details.stage.trim().slice(0, 32) : "";
@@ -31,6 +32,7 @@ const paths = {
     previous: '<path d="m15 5-7 7 7 7"/>',
     next: '<path d="m9 5 7 7-7 7"/>',
     maximize: '<path d="M9 3H3v6m12-6h6v6M3 15v6h6m12-6v6h-6"/>',
+    toPanel: '<path d="M3 12h11m-4-4 4 4-4 4M17 4v16"/>',
     minimize: '<path d="M3 9h6V3m6 0v6h6M3 15h6v6m6 0v-6h6"/>',
 };
 function iconButton(parent, icon, label, signal, click) {
@@ -175,7 +177,7 @@ async function highlightSource(pre, text, ui, signal) {
     catch { /* The plain source stays readable. */ }
 }
 let drawerId = 0;
-function mountNotebook(body, bar, dot, store, signal, record, openSettings) {
+function mountNotebook(body, bar, dot, store, signal, record, openSettings, tool) {
     const controls = element(bar, "div", "controls");
     const feedback = element(body, "div", "error");
     feedback.setAttribute("role", "status");
@@ -231,10 +233,49 @@ function mountNotebook(body, bar, dot, store, signal, record, openSettings) {
     }
     // Unwind the top layer before the frame's abort handler removes the notebook.
     signal.addEventListener("abort", () => expand.exit(), { once: true });
-    const frame = mountMarimoFrame(body, { ...record, store, signal, openSettings, onEscape: () => expand.exit(), onStep: by => expand.step(by), onState(state) {
-            dot.dataset.state = state;
-            dot.title = `Notebook: ${state}`;
-        } });
+    const slot = element(body, "div", "slot");
+    const dock = element(body, "div", "dock");
+    element(dock, "span", "caption", "In the Marimo panel");
+    const lesson = tool.sessionId && tool.toolCallId ? lessonSession(store.ctx, tool.sessionId) : null;
+    let item = null;
+    let current = null;
+    let built = 0;
+    function build(host, place) {
+        const own = new AbortController();
+        // A notebook that arrives while the learner watches starts by itself; later ones wait for Load notebook.
+        const start = place === "panel" ? "now" : !built++ && tool.arrived ? "near" : "click";
+        const api = mountMarimoFrame(host, { ...record, store, signal: AbortSignal.any([signal, own.signal]), openSettings, place, start,
+            onEscape: () => expand.exit(), onStep: by => expand.step(by), onState(state) {
+                dot.dataset.state = state;
+                dot.title = `Notebook: ${state}`;
+            } });
+        return current = { api, stop: () => own.abort() };
+    }
+    const frame = { reload: () => current?.api.reload(), syncLayout: expanded => current?.api.syncLayout(expanded) };
+    const moveToPanel = iconButton(controls, "toPanel", "Move to panel", signal, event => item && lesson.showInPanel(item.id, event.detail === 0));
+    moveToPanel.hidden = true;
+    if (lesson) {
+        const id = tool.toolCallId;
+        const show = button(dock, "Show", signal, event => lesson.showInPanel(id, event.detail === 0));
+        const back = button(dock, "Move back", signal, event => lesson.moveBack(id, event.detail === 0));
+        show.setAttribute("aria-label", `Show ${record.title} in the Marimo panel`);
+        back.setAttribute("aria-label", `Move ${record.title} back to the conversation`);
+        item = new LessonItem(lesson, { id, title: record.title, order: body, build, card: {
+                slot,
+                setDocked(docked) {
+                    body.dataset.docked = String(docked);
+                    moveToPanel.hidden = docked || !store.ctx.app.lessonItems.canMove();
+                },
+                beforeMove: () => expand.exit(),
+                focusMove: () => moveToPanel.focus({ preventScroll: true }),
+            } });
+        lesson.add(item);
+        if (tool.arrived)
+            lesson.announce(item);
+        signal.addEventListener("abort", () => lesson.remove(item), { once: true });
+    }
+    else
+        build(slot, "card");
     const source = iconButton(controls, "code", "View Python Source", signal, async () => {
         if (!drawer.hidden || source.hidden)
             return closeSource();
@@ -373,7 +414,7 @@ export function toolRenderer(toolName, store, openSettings) {
                         active?.abort();
                         active = new AbortController();
                         revision = record.revision;
-                        mountNotebook(root, bar, dot, store, AbortSignal.any([tool.signal, active.signal]), record, openSettings);
+                        mountNotebook(root, bar, dot, store, AbortSignal.any([tool.signal, active.signal]), record, openSettings, tool);
                     }
                 });
             }

@@ -275,3 +275,16 @@
 .lh-marimo-code-frame { flex: 1; width: 100%; border: 1px solid var(--border); border-radius: .5rem; background: var(--card); }
 .lh-marimo-code .lh-marimo-error { color: var(--destructive); font-size: .8125rem; white-space: pre-wrap; overflow-wrap: anywhere; }
 .lh-marimo-code .lh-marimo-caption { color: var(--muted-foreground); font-size: .8125rem; }
+
+.lh-marimo-slot { display: flex; flex-direction: column; min-width: 0; }
+.lh-marimo-dock { display: none; align-items: center; gap: .5rem; padding: .5rem .875rem; }
+.lh-marimo-dock .lh-marimo-caption { margin-inline-end: auto; }
+.lh-marimo-card[data-docked="true"] .lh-marimo-dock { display: flex; }
+.lh-marimo-card[data-docked="true"] :is(.lh-marimo-controls, .lh-marimo-slot, .lh-marimo-drawer, .lh-marimo-error) { display: none; }
+.lh-marimo-frame[data-place="panel"] { flex: 1 1 auto; height: 100% !important; min-height: 0; }
+.lh-marimo-frame[data-place="panel"] .lh-marimo-size { display: none; }
+.lh-marimo-lesson { display: flex; flex-direction: column; min-height: 0; height: 100%; width: 100%; box-sizing: border-box; font: 400 .875rem/1.5 var(--font-sans); color: var(--foreground); }
+.lh-marimo-lesson-bar { display: flex; align-items: center; gap: .5rem; padding: .5rem; flex: none; }
+.lh-marimo-lesson-choose { flex: 1; min-width: 0; padding: .25rem .5rem; border: 1px solid var(--border); border-radius: .5rem; background: var(--card); color: var(--card-foreground); font: inherit; }
+.lh-marimo-lesson > .lh-marimo-caption { padding: .5rem; }
+.lh-marimo-lesson-stage { flex: 1 1 auto; display: flex; flex-direction: column; min-height: 0; }
