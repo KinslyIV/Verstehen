@@ -21,6 +21,7 @@ from verstehen.store.graph import GraphChain, GraphLedger, GraphNode, SourceOrga
 from verstehen.store.session_files import AttachedFileItem
 from verstehen.store.sessions import Session
 from verstehen.store.syllabi import FolderSyllabus
+from verstehen.teaching.chat.dynamic_mcp import OfferTools, offering_mcp_server
 from verstehen.teaching.chat.session_search import SessionSearch, session_search_tool
 from verstehen.teaching.chat.transcript import (
     DEFAULT_TRANSCRIPT_LIMIT,
@@ -750,11 +751,18 @@ def knowledge_mcp_server(
     | None = None,
     session_search: SessionSearch | None = None,
     code_tools: Sequence[Tool[None]] = (),
+    offer_tools: OfferTools | None = None,
 ) -> MCPServer:
-    """The Code agents' MCP server: the knowledge tools, then the tools only Code agents get."""
+    """The Code agents' MCP server: the knowledge tools, the tools only Code agents get, and
+    whatever `offer_tools` lists on each request (the plugins' tools, which come and go).
+    """
     from mcp.server.mcpserver import MCPServer
 
-    server = MCPServer("verstehen")
+    server = (
+        MCPServer("verstehen")
+        if offer_tools is None
+        else offering_mcp_server("verstehen", offer_tools)
+    )
     tools = (
         *knowledge_tools(
             read_sessions=read_sessions,

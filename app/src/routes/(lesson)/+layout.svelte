@@ -39,6 +39,8 @@
 	import type { SessionNotesController } from '#lib/files/notes.svelte.js';
 	import type { SessionFilesController } from '#lib/files/store.svelte.js';
 	import DemosPanel from '#lib/code/demos-panel.svelte';
+	import LessonDemosPanel from '#lib/jobs/lesson-demos-panel.svelte';
+	import { LESSON_DEMOS_TAB } from '#lib/jobs/lesson-demos.svelte.js';
 	import JobsPanel from '#lib/jobs/jobs-panel.svelte';
 	import SideChatPanel from '#lib/sidechat/side-chat-panel.svelte';
 	import { hasOpenOverlay } from '#lib/questions/keyboard.js';
@@ -49,14 +51,19 @@
 	import type { SessionController } from '#lib/session/controller.svelte.js';
 	import SessionPhaseMeta from '#lib/session/session-phase-meta.svelte';
 	import { SIDEBAR_COOKIE_NAME } from '#lib/components/ui/sidebar/constants.js';
+	import SidePanelNotices from '#lib/components/side-panel-notices.svelte';
 	import SidebarBehavior from '#lib/components/sidebar-behavior.svelte';
 	import ReconnectingLine from '#lib/components/reconnecting-line.svelte';
 	import TopBar from '#lib/components/top-bar.svelte';
 	import CompactSidebar from '#lib/components/compact-sidebar.svelte';
 	import PluginActions, { type ActionSurface } from '#lib/plugins/plugin-actions.svelte';
 	import { plugins } from '#lib/plugins/plugins.svelte.js';
+	import PluginIcon from '#lib/plugins/plugin-icon.svelte';
+	import PluginPanel from '#lib/plugins/plugin-panel.svelte';
+	import { pluginPanelTabs, type PluginPanelTab } from '#lib/plugins/panel-tabs.svelte.js';
 	import type { AttachDestination, AttachImagesResult } from '#lib/plugins/types.js';
 	import { settingsOverlay } from '#lib/layout/settings-overlay.svelte.js';
+	import { sidePanelNotices, type SidePanelNotice } from '#lib/layout/side-panel-notices.svelte.js';
 	import { layout } from '#lib/layout/tiers.svelte.js';
 	import LazyView from '#lib/layout/lazy-view.svelte';
 	import { cn } from '#lib/utils.js';
@@ -80,14 +87,21 @@
 		isTerminalFocused(event.target);
 	let panelOpen = $state(localStorage.getItem('verstehen-right-panel-open') === 'true');
 
-	const baseTabs = [
+	/** A side-panel tab: a core tab has an `icon`, a plugin's tab has its `panel`. */
+	interface PanelTab {
+		value: string;
+		label: string;
+		icon?: typeof ListChecks;
+		panel?: PluginPanelTab;
+	}
+	const baseTabs: PanelTab[] = [
 		{ value: 'plan', label: 'Plan', icon: ListChecks },
 		{ value: 'jobs', label: 'Jobs', icon: Cpu },
 		{ value: 'side-chat', label: 'Side chat', icon: MessageCircleQuestion }
 	];
-	const filesTab = { value: 'files', label: 'Files', icon: FolderOpen };
-	const notesTab = { value: 'notes', label: 'Notes', icon: NotebookPen };
-	const demosTab = { value: 'demos', label: 'Demos', icon: FlaskConical };
+	const filesTab: PanelTab = { value: 'files', label: 'Files', icon: FolderOpen };
+	const notesTab: PanelTab = { value: 'notes', label: 'Notes', icon: NotebookPen };
+	const demosTab: PanelTab = { value: 'demos', label: 'Demos', icon: FlaskConical };
 	let activeTab = $state('plan');
 	/** Tool currently shown in the main pane on desktop/tablet (`null` shows the page). */
 	let mainTab = $state<string | null>(null);
@@ -132,6 +146,13 @@
 		onSession || (!onGraph && !onStations && !onSyllabus && !onPluginView && !!watched)
 	);
 	const isCodeSession = $derived(watched?.isCode ?? false);
+	const sessionKind = $derived<'teaching' | 'practice' | 'chat'>(
+		watched?.record?.kind === 'practice'
+			? 'practice'
+			: watched?.record?.kind === 'chat'
+				? 'chat'
+				: 'teaching'
+	);
 	const codePanelAllowed = $derived(desktopClient && codeFilesAvailable);
 	const sessionFiles = $derived(
 		isCodeSession
@@ -149,18 +170,31 @@
 	const activeNotes = $derived(
 		onSyllabus ? (desktopClient ? (folderNotes ?? null) : null) : sessionNotes
 	);
-	const tabs = $derived(
+	const demosAvailable = $derived(isCodeSession && Boolean(sessionFiles));
+	/** A teaching session lists its demos in the Demos tab once it has one. */
+	const lessonDemosTab = $derived<PanelTab[]>(watched?.lessonDemos?.list.length ? [demosTab] : []);
+	/** Plugin tabs follow the core ones; a Code session shows them only where it shows its core tabs. */
+	const pluginTabs = $derived<PanelTab[]>(
+		onSyllabus || !watched?.record || (isCodeSession && !sessionFiles)
+			? []
+			: pluginPanelTabs(isCodeSession ? 'code' : sessionKind).map((panel) => ({
+					value: panel.value,
+					label: panel.label,
+					panel
+				}))
+	);
+	const tabs = $derived<PanelTab[]>(
 		onSyllabus
 			? activeFiles
 				? [filesTab, notesTab]
 				: []
 			: isCodeSession
 				? sessionFiles
-					? [filesTab, notesTab, demosTab]
+					? [filesTab, notesTab, ...(demosAvailable ? [demosTab] : []), ...pluginTabs]
 					: []
 				: sessionFiles
-					? [...baseTabs, filesTab, notesTab]
-					: baseTabs
+					? [...baseTabs, filesTab, notesTab, ...lessonDemosTab, ...pluginTabs]
+					: [...baseTabs, ...lessonDemosTab, ...pluginTabs]
 	);
 	const noPanel = $derived(
 		onSyllabus ? !activeFiles : !inSession || (isCodeSession && !codePanelAllowed)
@@ -186,11 +220,49 @@
 		void [panelOpen, shownTab, shownMainTab, shownPhoneTab];
 		scheduleCleanup();
 	});
-	const demosVisible = $derived(
-		shownMainTab === 'demos' ||
-			shownPhoneTab === 'demos' ||
-			(panelOpen && !phone && shownTab === 'demos')
-	);
+	const tabVisible = (tab: string) =>
+		shownMainTab === tab || shownPhoneTab === tab || (panelOpen && !phone && shownTab === tab);
+	const demosVisible = $derived(tabVisible('demos'));
+	/** An item a plugin tab should show once it is open; the tab takes it. */
+	let panelItem = $state.raw<{ tab: string; itemId: string } | null>(null);
+	/** A tab in front, in any of its places, is seen. */
+	$effect(() => {
+		const id = watched?.id;
+		if (!id) return;
+		for (const tab of tabs) {
+			if (tabVisible(tab.value)) untrack(() => sidePanelNotices.markSeen(id, tab.value));
+		}
+	});
+	/** The tabs are final once the session's record and, for Code, its details are here. */
+	const tabsKnown = $derived(Boolean(watched?.record) && (!isCodeSession || Boolean(sessionFiles)));
+	/** A tab that vanished takes the item waiting for it. */
+	$effect(() => {
+		const item = panelItem;
+		if (item && !tabs.some((tab) => tab.value === item.tab)) panelItem = null;
+	});
+	/** An item arriving in a tab of this session: a closed panel opens on it, else its tab gets a dot.
+	 * It waits while the tab may still appear.
+	 */
+	$effect(() => {
+		const id = watched?.id;
+		if (!id) return;
+		for (const arrival of sidePanelNotices.arrivals) {
+			if (arrival.sessionId !== id) continue;
+			const exists = tabs.some((tab) => tab.value === arrival.tab);
+			if (!exists && !tabsKnown) continue;
+			untrack(() => {
+				sidePanelNotices.takeArrival(arrival);
+				if (exists) settleArrival(id, arrival);
+			});
+		}
+	});
+	function settleArrival(sessionId: string, arrival: SidePanelNotice) {
+		if (tabVisible(arrival.tab)) return;
+		if (!phone && !panelOpen) {
+			panelItem = { tab: arrival.tab, itemId: arrival.itemId };
+			openTab(arrival.tab);
+		} else sidePanelNotices.markUnseen(sessionId, arrival.tab, arrival.dot ?? arrival.label);
+	}
 	/** A new demo opens a closed panel on its tab; otherwise, and for a failed demo, the tab gets a dot. Focus never moves. */
 	$effect(() => {
 		const demos = watched?.demos;
@@ -206,6 +278,46 @@
 			else demos.unseen = true;
 		});
 	});
+	/** A lesson's new demo only dots its tab, never opens the panel; a stale Demos choice does not jump to it. */
+	$effect(() => {
+		const arrival = watched?.lessonDemos?.takeArrival(untrack(() => tabVisible(LESSON_DEMOS_TAB)));
+		if (!arrival) return;
+		untrack(() => {
+			if (arrival.tabAppeared && activeTab === LESSON_DEMOS_TAB)
+				activeTab =
+					tabs.find((tab) => tab.value !== LESSON_DEMOS_TAB && tab.value !== shownMainTab)?.value ??
+					'plan';
+		});
+	});
+	/** The dot follows the unseen demos, so it goes when they are seen or a rewind removes them. */
+	$effect(() => {
+		const demos = watched?.lessonDemos;
+		if (!demos) return;
+		const visible = tabVisible(LESSON_DEMOS_TAB);
+		const unseen = demos.hasUnseen;
+		untrack(() => {
+			if (visible) demos.markSeen();
+			else if (unseen)
+				sidePanelNotices.markUnseen(demos.sessionId, LESSON_DEMOS_TAB, 'New demo', false);
+			else sidePanelNotices.markSeen(demos.sessionId, LESSON_DEMOS_TAB);
+		});
+	});
+	/** Opens the tab a message pointed at, selecting its item, once that session's tab exists. */
+	$effect(() => {
+		const request = sidePanelNotices.request;
+		if (!request || watched?.id !== request.sessionId) return;
+		if (!tabs.some((tab) => tab.value === request.tab)) return;
+		if (request.tab === 'demos' && !watched?.demos) return;
+		untrack(() => {
+			sidePanelNotices.request = null;
+			openRequestedTab(request);
+		});
+	});
+	function openRequestedTab(request: SidePanelNotice) {
+		if (request.tab === 'demos') watched?.demos?.select(request.itemId);
+		else panelItem = { tab: request.tab, itemId: request.itemId };
+		openTab(request.tab);
+	}
 	const shownPhoneLabel = $derived(tabs.find((tab) => tab.value === shownPhoneTab)?.label);
 	const pluginViewName = $derived(
 		plugins.runtimes.get(page.params.id ?? '')?.views.find((view) => view.id === page.params.view)
@@ -343,7 +455,9 @@
 			watched = controller;
 			jumpToStep = jump;
 			codeFilesAvailable = false;
+			const leaveScreen = sidePanelNotices.watch(controller.id);
 			return () => {
+				leaveScreen();
 				if (watched === controller) {
 					watched = undefined;
 					jumpToStep = undefined;
@@ -418,6 +532,7 @@
 	async function saveBeforeLeaving() {
 		const notes = activeNotes;
 		if (!notes || (await notes.prepareToLeave())) return true;
+		sidePanelNotices.request = null;
 		openTab('notes');
 		return false;
 	}
@@ -460,6 +575,8 @@
 
 	const place = (url?: URL) => (url ? url.pathname + url.search : '');
 	afterNavigate(({ from, to }) => {
+		const request = sidePanelNotices.request;
+		if (request && to?.params?.id !== request.sessionId) sidePanelNotices.request = null;
 		if (place(from?.url) !== place(to?.url)) {
 			phoneTab = null;
 			mainTab = null;
@@ -510,6 +627,7 @@
 <svelte:window onkeydown={sideChatShortcut} />
 
 {#snippet tabBody(value: string)}
+	{@const panel = tabs.find((tab) => tab.value === value)?.panel}
 	<div class={value === 'plan' ? 'flex min-h-0 flex-1 flex-col' : 'min-h-0 flex-1'}>
 		{#if value === 'plan'}
 			{#if plan}
@@ -577,19 +695,45 @@
 				</LazyView>
 			{/if}
 		{:else if value === 'demos'}
-			{#if watched?.demos}<DemosPanel demos={watched.demos} />{/if}
+			{#if watched?.demos}<DemosPanel demos={watched.demos} />
+			{:else if watched?.lessonDemos?.selected}
+				{@const lesson = watched}
+				{@const demo = lesson.lessonDemos!.selected!}
+				<LessonDemosPanel
+					demos={lesson.lessonDemos!}
+					active={tabVisible(LESSON_DEMOS_TAB)}
+					inverted={lesson.record?.artifact_views?.[demo.id] ?? false}
+					oninvert={(value) => lesson.setInverted(demo.id, value)}
+					onsenderror={(text) => lesson.sendDemoError(text)}
+				/>
+			{/if}
 		{:else if value === 'side-chat' && watched}
 			<SideChatPanel feed={watched.side} acceptsImages={watched.acceptsImages} />
+		{:else if panel && watched}
+			<PluginPanel
+				pluginId={panel.pluginId}
+				panelId={panel.panelId}
+				sessionId={watched.id}
+				itemId={panelItem?.tab === value ? panelItem.itemId : undefined}
+				ontaken={() => (panelItem = null)}
+			/>
 		{/if}
 	</div>
 {/snippet}
-{#snippet demosDot(testid: string)}
+{#snippet unseenDot(tab: string | undefined, testid: string)}
 	<span
 		class="absolute top-1 right-1 size-1.5 rounded-full bg-primary"
 		role="status"
-		aria-label="New demo"
+		aria-label={watched ? sidePanelNotices.unseenLabel(watched.id, tab) : ''}
 		data-testid={testid}
 	></span>
+{/snippet}
+{#snippet tabIcon(tab: PanelTab, className: string)}
+	{#if tab.panel}
+		<PluginIcon svg={tab.panel.svg} class={className} />
+	{:else if tab.icon}
+		<tab.icon class={className} aria-hidden="true" />
+	{/if}
 {/snippet}
 {#snippet panelToggle()}
 	<Button
@@ -608,7 +752,10 @@
 		onclick={() => void toggleFromHeader()}
 	>
 		<PanelRight class="size-4" />
-		{#if !panelOpen && watched?.demos?.unseen}{@render demosDot('panel-toggle-dot')}{/if}
+		{#if !panelOpen && watched && sidePanelNotices.hasUnseen(watched.id)}{@render unseenDot(
+				undefined,
+				'panel-toggle-dot'
+			)}{/if}
 	</Button>
 {/snippet}
 {#snippet topNotices()}
@@ -806,7 +953,8 @@
 							{#if isCodeSession && codeControls}{@render codeControls()}{/if}
 							{#if !noPanel}
 								<div role="group" aria-label="Right panel" class="flex shrink-0 gap-0.5">
-									{#each tabs as { value, label, icon: Icon } (value)}
+									{#each tabs as tab (tab.value)}
+										{@const { value, label } = tab}
 										<Button
 											variant={shownPhoneTab === value ? 'secondary' : 'ghost'}
 											size="icon"
@@ -815,9 +963,9 @@
 											aria-pressed={shownPhoneTab === value}
 											onclick={() => showPhoneTab(shownPhoneTab === value ? null : value)}
 										>
-											<Icon class="size-4" />
-											{#if value === 'demos' && watched?.demos?.unseen}
-												{@render demosDot('demos-dot')}
+											{@render tabIcon(tab, 'size-4')}
+											{#if watched && sidePanelNotices.hasUnseen(watched.id, value)}
+												{@render unseenDot(value, value === 'demos' ? 'demos-dot' : 'tab-dot')}
 											{/if}
 										</Button>
 									{/each}
@@ -839,7 +987,7 @@
 									class="flex shrink-0 items-center gap-1.5 rounded-md bg-accent px-2 py-1 text-[13px] font-medium text-foreground"
 									data-testid="main-tab-badge"
 								>
-									<shownMainMeta.icon class="size-3.5" aria-hidden="true" />
+									{@render tabIcon(shownMainMeta, 'size-3.5')}
 									{shownMainMeta.label}
 								</span>
 							{/if}
@@ -877,7 +1025,8 @@
 									aria-label="Session tools"
 									class="hidden items-center gap-0.5 @xl:flex"
 								>
-									{#each panelTabs as { value, label, icon: Icon } (value)}
+									{#each panelTabs as tab (tab.value)}
+										{@const { value, label } = tab}
 										<Button
 											variant="ghost"
 											size="sm"
@@ -890,11 +1039,14 @@
 											data-open-tab={value}
 											onclick={() => void toggleFromHeader(value)}
 										>
-											<Icon class="size-4" aria-hidden="true" /><span class="@max-3xl:sr-only">
+											{@render tabIcon(tab, 'size-4')}<span class="@max-3xl:sr-only">
 												{label}
 											</span>
-											{#if value === 'demos' && watched?.demos?.unseen}
-												{@render demosDot('header-demos-dot')}
+											{#if watched && sidePanelNotices.hasUnseen(watched.id, value)}
+												{@render unseenDot(
+													value,
+													value === 'demos' ? 'header-demos-dot' : 'header-tab-dot'
+												)}
 											{/if}
 										</Button>
 									{/each}
@@ -957,7 +1109,8 @@
 									aria-label="Right panel"
 									class="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto"
 								>
-									{#each panelTabs as { value, label, icon: Icon } (value)}
+									{#each panelTabs as tab (tab.value)}
+										{@const { value, label } = tab}
 										<Tabs.Trigger
 											data-panel-tab
 											{value}
@@ -965,13 +1118,13 @@
 											aria-label={label}
 											class="relative flex h-8 min-w-7 flex-auto items-center justify-center gap-1.5 rounded-md px-1 text-[13px] font-medium whitespace-nowrap text-muted-foreground hover:bg-muted hover:text-foreground data-[state=active]:bg-accent data-[state=active]:text-foreground @lg/panel:flex-none @lg/panel:px-2.5 coarse:h-11 coarse:min-w-10"
 										>
-											<Icon
-												class={cn(
+											{@render tabIcon(
+												tab,
+												cn(
 													'size-4 shrink-0',
 													panelTabs.length > 3 && '@[350px]/panel:hidden @lg/panel:block'
-												)}
-												aria-hidden="true"
-											/>
+												)
+											)}
 											<span
 												class={cn(
 													'sr-only',
@@ -982,8 +1135,8 @@
 											>
 												{label}
 											</span>
-											{#if value === 'demos' && watched?.demos?.unseen}
-												{@render demosDot('demos-dot')}
+											{#if watched && sidePanelNotices.hasUnseen(watched.id, value)}
+												{@render unseenDot(value, value === 'demos' ? 'demos-dot' : 'tab-dot')}
 											{/if}
 										</Tabs.Trigger>
 									{/each}
@@ -1014,6 +1167,7 @@
 			{/if}
 		</Resizable.PaneGroup>
 	</main>
+	{#if desktopClient}<SidePanelNotices />{/if}
 	{#if settingsOverlay.open}
 		<SettingsDialog />
 	{/if}

@@ -1,27 +1,49 @@
 import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 import { ABORTED } from '#lib/abort.js';
 import { getCodeDemo, listCodeDemos, type CodeDemoItem } from '#lib/api/client.js';
+import { clientMode } from '#lib/api/connection.js';
+import { sidePanelNotices } from '#lib/layout/side-panel-notices.svelte.js';
 
 export const CODE_DEMOS_CHANGED = 'verstehen:code-demos-changed';
 
-/** What the learner of one Code session has not noticed yet; it outlives the controller. */
+const DEMOS_TAB = 'demos';
+const DEMOS_DOT = 'New demo';
+
+/** The failed demos one Code session's learner has not looked at yet; it outlives the controller. */
 class DemoNotices {
-	/** A demo arrived or failed while the Demos tab was out of sight. */
-	unseen = $state(false);
 	/** Demos that failed their check since the chooser was last opened. */
 	unopened = new SvelteSet<string>();
 }
 
 const notices = new SvelteMap<string, DemoNotices>();
 
-/** Forget a deleted session's unnoticed demos. */
+/** Forget a session's unnoticed demos and their message. */
 export function forgetDemoNotices(sessionId: string): void {
 	notices.delete(sessionId);
+	sidePanelNotices.forget(sessionId, DEMOS_TAB);
 }
 
 /** Whether a session has demos its learner has not noticed. */
 export function hasDemoNotices(sessionId: string): boolean {
 	return notices.has(sessionId);
+}
+
+/** Whether a session has a demo its learner has not seen yet (the dot on its row and tab). */
+export function hasUnseenDemo(sessionId: string): boolean {
+	return sidePanelNotices.hasUnseen(sessionId, DEMOS_TAB);
+}
+
+/** A demo of `sessionId` just passed its check: unless that session is on screen, tell the learner. */
+export function demoArrived(sessionId: string, demo: { id: string; title: string }): void {
+	if (clientMode() === 'remote' || sidePanelNotices.onScreen(sessionId)) return;
+	if (!notices.has(sessionId)) notices.set(sessionId, new DemoNotices());
+	sidePanelNotices.arrivedOffScreen({
+		sessionId,
+		tab: DEMOS_TAB,
+		itemId: demo.id,
+		label: `New demo: ${demo.title}`,
+		dot: DEMOS_DOT
+	});
 }
 
 /** One Code session's demos: the list, the selected demo's checked copy, and what is new.
@@ -38,6 +60,7 @@ export class CodeDemosController {
 	/** A demo failed its check after the first read; the layout takes it and clears it. */
 	failed = $state(false);
 	private notices: DemoNotices;
+	private leaveScreen: () => void;
 	/** A failed demo other than the selected one is waiting in the chooser. */
 	chooserDot = $derived([...this.unopened].some((id) => id !== this.selectedId));
 	selected = $derived(this.demos.find((demo) => demo.id === this.selectedId) ?? null);
@@ -50,6 +73,8 @@ export class CodeDemosController {
 	constructor(readonly sessionId: string) {
 		this.notices = notices.get(sessionId) ?? new DemoNotices();
 		notices.set(sessionId, this.notices);
+		this.leaveScreen = sidePanelNotices.watch(sessionId);
+		sidePanelNotices.dismiss(sessionId, DEMOS_TAB);
 		window.addEventListener(CODE_DEMOS_CHANGED, this.onChanged);
 		void this.refresh();
 	}
@@ -60,11 +85,12 @@ export class CodeDemosController {
 	};
 
 	get unseen(): boolean {
-		return this.notices.unseen;
+		return hasUnseenDemo(this.sessionId);
 	}
 
 	set unseen(value: boolean) {
-		this.notices.unseen = value;
+		if (value) sidePanelNotices.markUnseen(this.sessionId, DEMOS_TAB, DEMOS_DOT);
+		else sidePanelNotices.markSeen(this.sessionId, DEMOS_TAB);
 	}
 
 	get unopened(): SvelteSet<string> {
@@ -164,6 +190,7 @@ export class CodeDemosController {
 	dispose(): void {
 		window.removeEventListener(CODE_DEMOS_CHANGED, this.onChanged);
 		this.lifetime.abort(ABORTED);
+		this.leaveScreen();
 		if (!this.unseen && this.unopened.size === 0) forgetDemoNotices(this.sessionId);
 	}
 }

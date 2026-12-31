@@ -7,6 +7,8 @@ from pydantic import BaseModel
 
 PaneKind = Literal["shell", "claude", "codex", "pi"]
 PANE_KINDS: tuple[PaneKind, ...] = ("shell", "claude", "codex", "pi")
+# A tool may check a demo or start a notebook server, whose first run downloads packages.
+TOOL_CALL_SECONDS = 300
 
 
 class TerminalRefused(Exception):

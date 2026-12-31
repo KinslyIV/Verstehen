@@ -30,6 +30,24 @@ agent -> marimo tool (from plugin) -> check -> saved copy -> Marimo tab
    never moves. A demo that fails its check never opens the panel: while it is closed, the control
    that opens it (and the header's Demos button) gets the dot until the learner opens Demos.
 
+## New demo notice
+
+Approved by the user on 2026-12-31. When a demo of a Code session that is **not on screen** passes
+its check (new, updated, or an unchecked demo that passes once a window opens), the app shows a small
+message, "New demo: <title>", with **Open** and a dismiss button, and the session's row in the
+sidebar gets a dot until the learner has seen its Demos tab (the same flag as the tab's dot).
+
+- **Open** goes to the session with the right panel open on Demos and that demo selected, from a
+  closed panel, another tab, or Demos in the main pane.
+- The session on screen behaves as before and shows no message. A demo that failed its check shows
+  no message and no dot. A reconnect or page load never replays old demos.
+- The message never takes keyboard focus, is announced politely, leaves after about 8 seconds
+  (paused while hovered or focused; the dot stays), never covers the composer, the question dock or
+  the terminal input, shows the latest per session (at most three), and fits compact mode and the
+  phone and tablet tiers. Remote clients get neither message nor dot.
+- The message and its state take a session, a label and a panel tab, with nothing demo-specific
+  inside, so the Marimo tab can show "New notebook" the same way.
+
 ## Behavior
 
 1. **HTML goes through the tool,** as one self-contained document, not a project file. The agent fixes
@@ -73,10 +91,62 @@ agent -> marimo tool (from plugin) -> check -> saved copy -> Marimo tab
   sends `Referrer-Policy: no-referrer`, so a CDN never sees the link, and `Cache-Control: no-store`.
 - The token stays out of the logs. Deleting the session ends the link.
 
+## Marimo notebooks, as built
+
+Step 2's second half refines the plan above where a live server differs from a saved demo.
+
+- **Tool and tab.** `marimo_show_notebook(path, title)` and a **Marimo** tab with the list, the running
+  notebook, **Reload** and **Open in browser**. Calling the tool again with the same project file, or
+  pressing **Reload**, updates that entry (one copy per file); a failed check, publish or reload keeps the
+  last good copy and shows the error; publishing the revision already served changes nothing, and a
+  newer revision ends the old page's connection so it reconnects to the new one. There is no Remove action; deleting the session deletes the copies,
+  also when it happened while the plugin was off. A session keeps at most 50 notebooks.
+- **Browser link.** `http://127.0.0.2:<port>/n/<token>/`: a 256-bit token per notebook and per server run,
+  opening only that notebook, with no cookie, no app route and no pane token, `Referrer-Policy:
+  no-referrer`, `no-store`, never in the logs. Unlike a demo's link it is **not stable**: a new
+  server run has new tokens, so the agent calls the tool again (or the tab's Reload or **Open in
+  browser** starts it). The tool result includes the link only when no window is open
+  (`ctx.window_open()`). A page already open in an outside browser keeps its revision until it is refreshed.
+- **Server life.** An open notebook, in the app or outside it (an idle websocket counts), keeps the
+  server and, through `ctx.keep_alive()`, the backend running; the server stops 15 minutes after the
+  last one closes, and at once when trust is turned off, the plugin is disabled or the backend stops.
+- **Project environment.** `uv run --no-project --python <project>/.venv/bin/python --with marimo==<pinned>`
+  from the project folder: nothing in the project's venv, lock file or `pyproject.toml` changes. A project
+  with no working `.venv` (or no `uv`) uses the plugin's own venv and the tab says so.
+- **Check.** The same stages as lessons, but layout rules are warnings, the run limit is 60 s and the
+  offline guard is off. **Trust local Python execution** is still required.
+
+## Demos tab in lessons, as built
+
+- **Data.** Nothing new is stored or fetched: the tab reads the session's entries (`lessonDemosOf` in
+  `jobs/lesson-demos.svelte.ts`). Every delivered demo marker whose page is not empty is listed, so
+  demos from before a compaction, from an import, and a demo the teacher built again (a separate
+  card, so a separate entry) list as the conversation shows them. A failed or running job has no
+  such marker and is not listed. Newest first; no remove action.
+- **Where.** Teaching sessions only, once there is one demo, after Notes. No Practice, Chat or Station
+  Practice. Remote clients get it too, because lesson demos work there. The Code Demos tab, plugin
+  tabs and their notices are unchanged.
+- **The tab.** The chooser and the frame are the Code Demos tab's (`demo-chooser.svelte`,
+  `demo-frame.svelte` in `fill` mode); the controls (invert, zoom, download) are the card's
+  (`demo-controls.svelte`). Send to teacher is `SessionController.sendDemoError`, the same call the
+  card makes. Invert is the card's saved setting for that demo, so both copies show it; nothing else
+  is shared: each has its own frame and playback state.
+- **Memory.** The frame is mounted only while the tab is in front (panel, main pane or phone screen)
+  and goes when it is not; the tab holds no HTML of its own.
+- **Arrival.** The panel never opens and no message shows. A demo that arrives while the learner
+  watches the lesson dots the Demos tab (and the panel toggle or header button while the panel is
+  closed) until the tab is in front. The sidebar row gets no dot. A lesson opened later makes no dots.
+- **Selection.** The newest demo is on show until the learner chooses; the demo on show stays while
+  the tab is in front; a demo that arrives while the learner is elsewhere is the one on show on return.
+
 ## Delivery
 
 1. HTML demos: `show_demo`, storage and migration, Demos tab, Code prompt, both MCP servers.
-2. Plugin panel API and Code agent tools, then Marimo: project servers, file-based notebooks, tab.
+2. Plugin panel API and Code agent tools (built), then Marimo: project servers, file-based notebooks, tab
+   (built; see above).
+3. Demos tab in lessons (approved 2026-12-31; built, see below): Teaching sessions list their HTML
+   demos in the Demos tab, shown once the lesson has one. The demos stay in the conversation as in
+   LearnHarness. Chat and Practice do not make demos.
 
 Both PRs need tests for their failure paths, verify flows with screenshots, feature-map entries,
 plugin-authoring docs for the new API, and a check in the installed app with a real project.

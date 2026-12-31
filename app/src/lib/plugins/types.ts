@@ -1,5 +1,7 @@
 export type Cleanup = () => void | Promise<void>;
 export type PluginSession = 'teaching' | 'practice' | 'chat';
+/** The session kinds a side-panel tab can belong to; `code` only on a local desktop Code session. */
+export type PanelSession = PluginSession | 'code';
 
 export interface ToolRenderer {
 	toolName: string;
@@ -18,6 +20,36 @@ export interface ViewRegistration {
 	id: string;
 	name: string;
 	mount(container: HTMLElement, signal: AbortSignal): void | Cleanup | Promise<void | Cleanup>;
+}
+
+export interface PanelMountContext {
+	readonly sessionId: string;
+	/** The item the learner opened the tab for, when they did. */
+	readonly itemId?: string;
+	/** Aborts when the tab is closed, moved, or its session or plugin goes away. */
+	readonly signal: AbortSignal;
+	/** Calls `listener` when the learner asks for another item while the tab stays open. */
+	onSelectItem(listener: (itemId: string) => void): () => void;
+}
+
+export interface PanelRegistration {
+	id: string;
+	name: string;
+	/** Trusted SVG markup. */
+	icon: string;
+	sessions: PanelSession[];
+	mount(
+		container: HTMLElement,
+		context: PanelMountContext
+	): void | Cleanup | Promise<void | Cleanup>;
+}
+
+/** Item `itemId` arrived in the panel's tab of session `sessionId`; `label` is the message that says so. */
+export interface PanelItem {
+	panelId: string;
+	sessionId: string;
+	itemId: string;
+	label: string;
 }
 
 export type ActionContext =
@@ -250,6 +282,8 @@ export interface PluginFrontendContext {
 	readonly ui: PluginUi;
 	registerToolRenderer(renderer: ToolRenderer): () => void;
 	registerView(view: ViewRegistration): () => void;
+	registerPanel(panel: PanelRegistration): () => void;
+	announceItem(item: PanelItem): void;
 	registerAction(action: ActionRegistration): () => void;
 	placeAction(placement: PlacementRegistration): () => void;
 	registerSettings(settings: SettingsRowsProps): WidgetHandle<SettingsRowsProps>;

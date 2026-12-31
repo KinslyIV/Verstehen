@@ -824,10 +824,7 @@
 											{entry}
 											inverted={controller.record?.artifact_views?.[entry.entry_id!] ?? false}
 											oninvert={(value) => controller.setInverted(entry.entry_id!, value)}
-											onsenderror={(text) => {
-												controller.draft = text;
-												void controller.send();
-											}}
+											onsenderror={(text) => controller.sendDemoError(text)}
 										/>
 									</Scroller.Item>
 								{:else if card}

@@ -15,7 +15,12 @@ from verstehen.jobs.workers.headless import (
     failure_sections,
     failure_summary,
 )
-from verstehen.session.events import Notification, Notifications
+from verstehen.session.code_calls import (
+    CodeCallRefused,
+    CodeCallResolver,
+    project_folder,
+)
+from verstehen.session.events import Notification, Notifications, ShownDemo
 from verstehen.store.code_demos import CodeDemo, CodeDemosStore, TooManyDemos
 from verstehen.store.code_projects import CodeProject
 from verstehen.teaching.chat.demo_tool import DemoRefused
@@ -72,14 +77,6 @@ def valid_title(title: str) -> str:
     return title
 
 
-def project_folder(cwd: str | None) -> Path:
-    if cwd is None or not Path(cwd).is_absolute() or not Path(cwd).is_dir():
-        raise DemoRefused(
-            "Pass `cwd`: the absolute path of the project directory you are working in."
-        )
-    return Path(cwd)
-
-
 def project_owner(project: CodeProject) -> str:
     return f"{project.kind}:{project.path}"
 
@@ -122,14 +119,14 @@ class CodeDemoService:
         notifications: Notifications,
         check: DemoCheck,
         link_base: Callable[[], str | None],
-        project_session: Callable[[Path], Awaitable[str]],
+        code_calls: CodeCallResolver,
         find_project: Callable[[Path], Awaitable[tuple[CodeProject, str | None]]],
     ) -> None:
         self.store = store
         self.notifications = notifications
         self.check = check
         self.link_base = link_base
-        self.project_session = project_session
+        self.code_calls = code_calls
         self.find_project = find_project
         # Keyed by (embedded session or external project, title); oldest first.
         self._tested: dict[tuple[str, str], str] = {}
@@ -162,24 +159,22 @@ class CodeDemoService:
     ) -> str:
         """An embedded pane's demo goes to its own session; an external agent's, to its project's."""
         title = valid_title(title)
-        session_id = pane_session_id
         owner = None
-        if session_id is None:
-            folder = project_folder(cwd)
-            project, _ = await self.find_project(folder)
-            owner = project_owner(project)
-            if (
-                html is None
-                and before is None
-                and after is None
-                and (owner, title) not in self._tested
-            ):
-                raise DemoRefused(NO_TESTED_DRAFT)
-            session_id = await self.project_session(folder)
-            self.notifications.publish(
-                Notification(type="chats-changed", session_id=session_id)
-            )
-        return await self.show(session_id, title, html, before, after, owner)
+        try:
+            if pane_session_id is None:
+                project, _ = await self.find_project(project_folder(cwd))
+                owner = project_owner(project)
+                if (
+                    html is None
+                    and before is None
+                    and after is None
+                    and (owner, title) not in self._tested
+                ):
+                    raise DemoRefused(NO_TESTED_DRAFT)
+            call = await self.code_calls.resolve(pane_session_id, cwd)
+        except CodeCallRefused as refusal:
+            raise DemoRefused(refusal.message) from refusal
+        return await self.show(call.session_id, title, html, before, after, owner)
 
     async def test_for_agent(
         self,
@@ -253,9 +248,7 @@ class CodeDemoService:
                     draft_error=failure_summary(checked),
                 )
             self._tested.pop(tested_key, None)
-        self.notifications.publish(
-            Notification(type="code-demos-changed", session_id=session_id)
-        )
+        self._announce(saved, passed=checked is not None and checked.ok)
         if checked is None:
             self.start_pending_checks()
             return self._unchecked_answer(saved)
@@ -335,16 +328,25 @@ class CodeDemoService:
             checked = await self._run_check(demo.draft)
             if checked is None:
                 return False
-            await self.store.settle(
+            settled = await self.store.settle(
                 demo.id,
                 html=demo.draft if checked.ok else demo.html,
                 draft=None if checked.ok else demo.draft,
                 draft_error=None if checked.ok else failure_summary(checked),
             )
-        self.notifications.publish(
-            Notification(type="code-demos-changed", session_id=session_id)
-        )
+        if settled is not None:
+            self._announce(settled, passed=checked.ok)
         return True
+
+    def _announce(self, demo: CodeDemo, *, passed: bool) -> None:
+        """Only a demo that passed names itself, so a failed one never reaches a message."""
+        self.notifications.publish(
+            Notification(
+                type="code-demos-changed",
+                session_id=demo.session_id,
+                demo=ShownDemo(id=demo.id, title=demo.title) if passed else None,
+            )
+        )
 
     def _document(
         self,

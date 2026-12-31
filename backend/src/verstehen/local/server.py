@@ -142,6 +142,9 @@ async def serve(control: Control, lock: int, previous_port: int) -> None:
     )
     app = config.app
     assert isinstance(app, FastAPI)
+    fastapi: FastAPI = app
+    fastapi.state.touch_activity = activity.touch
+    fastapi.state.window_count = lambda: windows.count
     app.add_exception_handler(WindowError, window_failure)
     app.add_middleware(ActivityMiddleware, activity=activity)
     loop = asyncio.get_running_loop()

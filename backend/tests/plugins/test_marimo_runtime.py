@@ -4,6 +4,7 @@ import importlib
 import importlib.util
 import json
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -312,6 +313,47 @@ def test_staged_packages_are_adopted_only_by_a_restart_that_starts(harness):
     asyncio.run(scenario())
 
 
+def test_adopting_staged_packages_lets_the_users_of_the_old_environment_stop_first(
+    harness,
+):
+    more = SETTINGS | {"allowedExtraPackages": ["sympy", "tqdm"]}
+
+    async def scenario():
+        async with harness.running() as instance:
+            await instance.ensure_ready(more)
+            await instance.install_packages(["sympy"], more)
+            await instance.restart(more)
+            await instance.install_packages(["tqdm"], more)
+            old = harness.pointer().active
+            seen: list[bool] = []
+
+            async def stop_users() -> None:
+                seen.append((harness.data / old).exists())
+
+            instance.before_environment_removed = stop_users
+            await instance.restart(more)
+            assert seen == [True]
+            assert not (harness.data / old).exists()
+
+    asyncio.run(scenario())
+
+
+def test_the_lesson_servers_private_routes_stay_out_of_the_log(harness, caplog):
+    caplog.set_level("INFO")
+
+    async def scenario():
+        async with harness.running() as instance:
+            status = await instance.ensure_ready(SETTINGS)
+            await instance.validate("x = 1", SETTINGS)
+            capability = status["baseUrl"].rsplit("/", 1)[1]
+            assert capability not in caplog.text
+
+    asyncio.run(scenario())
+
+    assert "HTTP Request" in caplog.text
+    assert not re.search(r"/(r|n)/[0-9a-f]{16,}", caplog.text)
+
+
 def test_withdrawn_approval_drops_the_staged_environment(harness):
     async def scenario():
         async with harness.running() as instance:
@@ -412,7 +454,7 @@ class FakeContext:
         self.data_directory = data_directory
         self.cleanups: list[Callable[[], Any]] = []
         self.register_instructions = self.register_tools = lambda *args: None
-        self.expose = self.emit = lambda *args: None
+        self.expose = self.emit = self.on = self.keep_alive = lambda *args: None
 
     async def close(self) -> None:
         for cleanup in reversed(self.cleanups):

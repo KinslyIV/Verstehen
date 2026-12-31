@@ -201,6 +201,19 @@ Code session, preferring the session that already owns the embedded conversation
 with an empty terminal layout. The project binding, conversation state and prose stay in the local
 database.
 
+### Plugin tools for Code agents
+
+Plugins add tools and instructions to both Code MCP endpoints through `register_tools(["code"], …)`
+(see [plugins](plugins.md#code-agent-tools-and-side-panel-tabs)). The calling session is resolved by
+`CodeCallResolver` exactly as `show_demo` resolves it: an embedded pane's token names it and `cwd` is
+ignored; an external agent's `cwd` argument, else the folder its `verstehen mcp` bridge sends in
+`X-Verstehen-Cwd`, goes through `project_session`. Listing creates no session. A running pane keeps the
+instructions it started with, and an MCP client may keep a tool list it already read.
+
+The built-in Marimo Visualizer uses this path for `marimo_show_notebook` (see
+[plugins](plugins.md#notebooks-in-code-sessions)); the Code agents' instructions carry its short
+description only while the plugin is enabled.
+
 ### Demos from Code agents
 
 - **`test_demo` and `show_demo`** are tools on both Code MCP servers (`/api/code/mcp` and
@@ -221,8 +234,8 @@ database.
   at most 50, the longest untested dropped first. An edit starts from the tested draft, else the saved demo's
   newest copy. `show_demo` with the title alone shows the tested draft (refused without one, asking for the
   complete `html`, as after a restart) and still runs its own check; a saved `show_demo` drops the draft.
-- **Timeouts.** The stdio bridge waits 180 s for an MCP answer (`MCP_TIMEOUT_SECONDS`): a test can take a
-  30 s load, a 30 s probe and a screenshot.
+- **Timeouts.** A test can take a 30 s load, a 30 s probe and a screenshot, within the `TOOL_CALL_SECONDS`
+  (300 s) that the stdio bridge waits.
 - **Which session.** An embedded pane's token names its Code session (`current_mcp_context`, set by
   `StatelessMcpEndpoint`); `cwd` is ignored there. An external agent's `cwd`, or else the bridge's `X-Verstehen-Cwd`, goes through
   `ExternalConversationService.project_session`, the project grouping of the external activation flow, which
@@ -284,6 +297,17 @@ database.
   are gated, so a response that finishes late never replaces a newer demo. An arrival (a checked demo that is new or changed after the first read) selects the
   demo; the lesson layout opens a closed panel on **Demos** or, when the panel is open elsewhere, dots the tab
   (cleared when Demos is in front). It never moves keyboard focus.
+- **Lessons** have their own Demos tab, read from the lesson's entries ([jobs](jobs.md)); it shares the
+  frame and chooser, and nothing else, with this one.
+- **New demo notice.** `code-demos-changed` carries `demo` (`id`, `title`, `ShownDemo` in
+  `session/events.py`) only when the demo passed its check (`CodeDemoService._announce`, also after a
+  deferred check passes); a failed or unchecked save carries none. The bridge hands a notification with
+  `demo` to `demoArrived` (`code/demos.svelte.ts`). It does nothing for a remote client or a session whose
+  `CodeDemosController` exists (on screen); otherwise it sets that session's `DemoNotices.unseen` (the
+  dot on its sidebar row, read with `hasUnseenDemo`, the same flag as the tab dot) and shows a message
+  through `sidePanelNotices` ([frontend shell](frontend-shell.md#new-things-in-other-sessions)). Opening the
+  session removes the message; deleting it removes both. Notifications are never replayed, and the
+  refetch after a reconnect carries no `demo`, so nothing old shows as new.
 
 ## Routes and access
 

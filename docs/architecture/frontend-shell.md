@@ -18,6 +18,7 @@ to No. The WebRTC peer belongs to the side-chat panel.
 | Path | What it holds |
 |---|---|
 | `src/app.html`, `src/routes/+layout.svelte` | the page shell, theme, and initial saved model catalog. In remote mode the catalog starts after pairing and is reset on return to the pairing screen. |
+| `src/lib/layout/side-panel-notices.svelte.ts`, `src/lib/components/side-panel-notices.svelte`, `side-panel-notice.svelte` | the messages for something new in another session's side-panel tab, and the open the learner asked for ([New things in other sessions](#new-things-in-other-sessions)) |
 | `src/lib/layout/hiding-edge.svelte.ts`, `compact-mode.svelte.ts`, `src/lib/components/edge-watch.svelte`, `compact-sidebar.svelte`, `top-bar.svelte` | compact mode: one `HidingEdge` per window edge (the top bars, the sidebar), the device-local choice, the edge and frame detection they share, and the lesson layout's 36 px top bar on the desktop tier ([Compact mode and the top bar](#compact-mode-and-the-top-bar)) |
 | `src/routes/(lesson)/+layout.svelte` | the lesson shell: sidebar (brand header with collapse trigger beside **Verstehen**, borderless continuous **New session** row whose main click opens the Chat form and whose arrow menu lists `sessionKindChoices` from `new-session-query.ts` (Code only on the desktop), session list, and footer holding the optional live sync badge from `sync-badge.svelte`, sidebar plugin actions, **Knowledge graph**, **Station Practice**, and **Settings**), top bar (collapse trigger when the sidebar is closed or in the drawer tier — phone or tablet — regardless of the desktop sidebar cookie, `session-header` with `RenameSession`, `phase-chip`, and `CoverageRing` on desktop/tablet; `phone-heading` single editable title on phone), for a Code session the page's own controls (`setCodeControls`) join the bar and local desktop Code sessions keep only the `Files`, `Notes` and `Demos` tabs in the right panel (no Plan, Jobs, Side chat, or Activity tabs; a new demo opens a closed panel on `Demos`, or dots that tab and never moves focus; hidden on remote clients and `code_session_not_local` stubs); the resizable full-height right panel (up to 80% wide on desktop, 65% on tablet, with its tabs and panel toggle in the top bar) with Plan, Jobs, Side chat, and desktop Files and Notes, and the desktop/tablet `SettingsDialog` modal host; below 768 px a phone top bar, the right-panel tab screen, and the "Reconnecting…" line (see Layouts and touch) |
 | `src/lib/components/session-list.svelte`, `sidebar-folder-row.svelte`, `new-folder-row.svelte`, `sidebar-guides.svelte`, `lib/graph/source-directory.svelte.ts`, `source-drop.svelte.ts` | the sidebar folder tree: sticky lightweight **Search sessions** row that expands on focus/input, **Pinned** shortcuts, **Sessions** header with New folder and filter menu (Waiting for input + session types), one-line rows with nesting guides, folder menu, collapsible **Archived** section, drag and drop, and the shared directory reader |
@@ -208,8 +209,10 @@ cards in a preview dialog and displays source selection only when restart needs 
   page stopped working" with a **Reload** link to the same URL (`stopped_page`); the server keeps
   running. A backend that dies is covered in [Desktop processes](#desktop-processes).
 - **Links and windows:** the window stays on the app's origin. `acceptNavigationRequest` and
-  `newWindowRequested` open exactly the ChatGPT sign-in URLs (`auth.openai.com`) and the Claude
-  Code setup page in the system browser (`desktop/links.py`); every other navigation is refused.
+  `newWindowRequested` open exactly the ChatGPT sign-in URLs (`auth.openai.com`), the Claude
+  Code setup page and one private plugin page shape, `http://127.0.0.2:<port>/n/<64 hex>/` (no
+  credentials, query or other path), in the system browser (`desktop/links.py`); every other
+  navigation is refused.
   The client opens links with `window.open`, which cannot report a refusal, so the shell runs a
   script that dispatches `verstehen:link-refused` with the URL; Settings → Tools listens and
   shows "Verstehen can't open <url>. Open it in your browser." Files dropped on the window do not
@@ -421,6 +424,46 @@ rename failure under the field (`floatError`).
 
 The rows under the bar (Files, PDF, PDF search and Notes toolbars) are 33 px with a mouse: 28 px
 controls (`size-7`, `h-7`), 2 px above and below, and the border. Touch keeps the 44 px targets.
+
+## New things in other sessions
+
+`sidePanelNotices` (`layout/side-panel-notices.svelte.ts`) holds the messages for something new in a
+side-panel tab of a session that is not on screen, and the open the learner asked for. A message
+is a session, a tab, an item and a label; nothing in it knows what a demo is or which sessions have
+which tab (`demoArrived` in `code/demos.svelte.ts` and a plugin's `announceItem` both call
+`arrived`). The store also holds which tabs of a session have something unseen (`hasUnseen`,
+`unseenLabel`, `markSeen`, `forget`), which the tab and row dots read, and which sessions are on
+screen (`watch`). It keeps the latest message per session (whatever its tab; the dots stay per tab) and at most three, newest first.
+`SidePanelNotices` (`components/side-panel-notices.svelte`, mounted once by the lesson layout for
+desktop clients) is one polite `role="status"` region, `fixed` at the top right 3.5 rem below the top
+of the window: under the bars (also when they float in), not over the composer, the question dock or
+the terminal input, `z-40` below dialogs and level with the floating sidebar, no wider than the window
+on a phone. Each message (`side-panel-notice.svelte`) never takes focus, leaves after 8 seconds
+counted again when it is replaced or the pointer or focus leaves it, and has **Open** and **Dismiss**.
+**Open** removes the message, sets `request` and goes to the session; the layout takes the request once
+that session is watched and its tab exists, selects the item (`watched.demos.select`) and calls `openTab`,
+so it works from a closed panel, another tab, the main pane (left as it is) and the phone's full-screen
+tab. `afterNavigate` drops a request when navigation ends on another session. The sidebar row's dot is
+`sidePanelNotices.hasRowDot(session.id)`, a small primary-coloured dot named by the label ("New demo", or
+"New in <panel>") before the busy and waiting marks.
+
+**Lesson demos.** A teaching session's **Demos** tab (after Notes, once the lesson has a built demo, also
+for remote clients) is [`LessonDemosPanel`](jobs.md); its frame mounts only while `tabVisible('demos')`.
+A demo that arrives after the lesson opened (`LessonDemos.takeArrival`) only marks the tab unseen with
+`markUnseen(…, onRow = false)`: no message, the panel stays as it is, and `hasRowDot` (what the sidebar
+row reads) ignores it, while `hasUnseen` (tab, header button and panel toggle) shows it. The dot goes
+when the tab is in front or the lesson closes. A Demos choice left over from a Code session is reset
+when the lesson's first demo arrives, so the panel never jumps to it.
+
+**Plugin tabs.** The layout appends `pluginPanelTabs(kind)` to the core tabs (not on the syllabus; `code`
+only where the Code tabs show), each rendered by `PluginPanel` and kept in the same places as core tabs
+(main pane, narrow labels, phone tab screen, remembered tab). An item announced in the session on screen
+opens a closed panel on its tab with the item handed to the panel (`panelItem`), otherwise the tab gets
+the dot. A tab can be conditional: `demosAvailable` decides whether Demos shows.
+An arrival in the session on screen stays in `sidePanelNotices.arrivals` until the layout knows the
+tabs (`tabsKnown`: the record, and for Code its details): it then opens or dots, or drops the item if
+the tab does not exist; with the tabs never known it expires after `PENDING_ARRIVAL_MS` (10 s). The
+bridge forgets a deleted session's messages, dots, arrivals and pending open on `session-deleted`.
 
 ## PDF area selection
 

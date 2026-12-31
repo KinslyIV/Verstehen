@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Literal
 
 from verstehen.store.atomic import atomic_write
+from verstehen.terminal.agents import TOOL_CALL_SECONDS
 from verstehen.terminal.code_agent import toml_string
 from verstehen.terminal.integrations.files import (
     CODEX_SERVER,
@@ -383,6 +384,7 @@ class IntegrationManager:
             f"[mcp_servers.{CODEX_SERVER}]\n"
             f"command = {toml_string(self.executable)}\n"
             'args = ["mcp", "--native"]\n'
+            f"tool_timeout_sec = {TOOL_CALL_SECONDS}\n"
             f"env = {{ VERSTEHEN_DATA_DIR = {toml_string(str(self.data_dir))} }}\n"
         )
         return b"\n" + TOML_START + declaration.encode() + TOML_END

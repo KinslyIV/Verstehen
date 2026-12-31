@@ -16,6 +16,14 @@ test('job-demo', async ({ page, request, appendEntries }) => {
 	const card = page.getByTestId('demo-card');
 	await expect(card).toBeVisible({ timeout: 30_000 });
 	await expect(page.getByText('The demo is ready', { exact: false })).toBeVisible();
+	// The new demo only dots the Demos tab: no panel, no message, no sidebar dot.
+	await expect(page.getByTestId('panel-toggle-dot')).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Toggle right panel' })).toHaveAttribute(
+		'aria-expanded',
+		'false'
+	);
+	await expect(page.getByTestId('side-panel-notice')).toHaveCount(0);
+	await expect(page.getByTestId('session-demo-dot')).toHaveCount(0);
 	const iframe = card.getByTestId('demo-iframe');
 	await expect(iframe).toHaveAttribute('sandbox', 'allow-scripts');
 	const demo = page.frameLocator('[data-testid="demo-iframe"]');
@@ -93,6 +101,46 @@ test('job-demo zoom', async ({ page, request, appendEntries }, testInfo) => {
 	await expect(page.getByTestId('demo-spacer')).toHaveCount(0);
 	await demo.locator('#x').fill('2');
 	await expect(demo.locator('#out')).toHaveText('slope = 3.00');
+});
+
+// The cards are seeded, so this test needs no agent run and no Chromium check.
+test('job-demo tab', async ({ page, request, appendEntries }, testInfo) => {
+	const id = await seedTeaching(request, appendEntries, 'Secant slopes');
+	const demoMarker = (entry_id: string, title: string) => ({
+		kind: 'marker' as const,
+		entry_id,
+		marker_type: 'subagent-steer' as const,
+		content: title,
+		display: true,
+		details: { kind: 'demo', result: { title, html: scriptedDemo() } }
+	});
+	await appendEntries(id, [
+		demoMarker('steer_one', 'Secant slope'),
+		demoMarker('steer_two', 'Tangent')
+	]);
+	await page.goto(`/session/${id}`);
+	await expect(page.getByTestId('demo-card')).toHaveCount(2);
+	await expect(page.getByTestId('panel-toggle-dot')).toHaveCount(0);
+
+	await page.getByRole('button', { name: 'Toggle right panel' }).click();
+	const panel = page.getByRole('complementary', { name: 'Session tools' });
+	await panel.getByRole('tab', { name: 'Demos', exact: true }).click();
+	const tab = panel.getByTestId('lesson-demos-panel');
+	await expect(tab.getByTestId('demo-chooser')).toContainText('Tangent');
+	const inTab = tab.frameLocator('[data-testid="demo-iframe"]');
+	const inCard = page.getByTestId('demo-card').last().frameLocator('[data-testid="demo-iframe"]');
+	await expect(inTab.locator('#out')).toHaveText('slope = 4.00');
+	await inTab.locator('#x').fill('2');
+	await expect(inTab.locator('#out')).toHaveText('slope = 3.00');
+	await expect(inCard.locator('#out')).toHaveText('slope = 4.00');
+	await page.screenshot({ path: testInfo.outputPath('demos-tab.png'), animations: 'disabled' });
+
+	await tab.getByTestId('demo-chooser').click();
+	await page.getByTestId('demo-choice').last().click();
+	await expect(tab.getByTestId('demo-chooser')).toContainText('Secant slope');
+	await panel.getByRole('tab', { name: 'Plan', exact: true }).click();
+	await expect(tab.getByTestId('demo-iframe')).toHaveCount(0);
+	await expect(page.getByTestId('demo-card')).toHaveCount(2);
 });
 
 function scriptedDemo() {

@@ -9,6 +9,7 @@ import pytest
 
 from verstehen import agent_client
 from verstehen.arguments import parse_arguments
+from verstehen.terminal.agents import TOOL_CALL_SECONDS
 
 
 def test_native_mcp_keeps_generic_import_out_of_automatic_capture(
@@ -175,7 +176,7 @@ def test_only_mcp_requests_tell_the_backend_the_working_folder(
     agent_client.post_local("mcp", {})
     agent_client.post_local("hook", {})
     assert sent == {"mcp": os.fsencode(os.getcwd()), "hook": None}
-    assert waits == {"mcp": agent_client.MCP_TIMEOUT_SECONDS, "hook": 60}
+    assert waits == {"mcp": TOOL_CALL_SECONDS, "hook": 60}
 
 
 @pytest.mark.parametrize("status", [401, 403])

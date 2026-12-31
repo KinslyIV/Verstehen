@@ -21,9 +21,12 @@ Backend, `backend/src/verstehen/` (`plugins` sits beside `jobs | sidechat | grap
 | `plugins/manifest.py` | `PluginManifest` and `validate_package`: LH's manifest rules, checked without running plugin code; the reason an invalid package gives |
 | `plugins/loader.py` | `load_backend` (import `dist/<backend>/` as `verstehen_plugins.<id>`), `add_vendor`, `forget_backend` |
 | `plugins/context.py` | `PluginContext`: what `activate(ctx)` receives (`expose`, `emit`, `on`, `cleanup`, `register_instructions`, `register_tools`, `register_toolset`) and the registrations it records |
-| `plugins/service.py` | `PluginService`: discovery, enable and disable, activation, `call`, `file`, `turn_settled`, and `toolset_for` one agent's turn |
+| `plugins/code_tools.py` | `admit_code_plugin` (the per-plugin admission for Code agents) and `offered_tool` (a plugin tool as an MCP tool with the host's `cwd` argument) |
+| `plugins/service.py` | `PluginService`: discovery, enable and disable, activation, `call`, `file`, `turn_settled`, `session_deleted`, `toolset_for` one agent's turn, and `code_tools` / `code_instructions` for Code agents |
 | `store/plugins.py` | `PluginsStore`: `<data dir>/plugins-state.json` (atomic write; a corrupt file is refused and never overwritten) |
 | `api/plugins.py` | the `/api/plugins` routes |
+| `session/code_calls.py` | `CodeCallResolver`: the calling Code session of a tool call (the pane's, else the folder's through `project_session`), shared by `show_demo` and plugin tools |
+| `teaching/chat/dynamic_mcp.py` | `offering_mcp_server`: the Code MCP server whose tool list asks the plugins on every request |
 | `session/turns.py` | `build_agent` asks `PluginService.toolset_for` and adds the result to the prober, teacher, or practitioner |
 
 Frontend, `app/src/lib/plugins/` (plus the lesson layout, graph page, and Settings):
@@ -35,10 +38,41 @@ Frontend, `app/src/lib/plugins/` (plus the lesson layout, graph page, and Settin
 | `runtime.svelte.ts` | `PluginRuntime`: one plugin's views, actions, placements, settings, listeners, cleanups, and abort signal |
 | `context.ts`, `types.ts` | `createContext`: the plugin's `ctx` (`backend` proxy, `register*`, `app`, `ui`, `cleanup`); the public types |
 | `load-module.ts` | the one dynamic `import()` of a plugin's `main.js` |
+| `panels.ts`, `panel-tabs.svelte.ts`, `plugin-panel.svelte` | a panel's tab value (`plugin:<plugin id>:<panel id>`), the tabs the plugins offer a session kind, and the mount point of a panel's tab |
 | `plugin-view.svelte`, `plugin-actions.svelte`, `plugin-settings-page.svelte`, `plugin-icon.svelte` | a view's mount point, placed actions per surface, a plugin's settings page, and the one place trusted SVG is rendered |
 | `ui/widgets.svelte.ts`, `ui/plugin-*.svelte` | `pluginUi`: `mountButton`, `mountBadge`, `mountMarkdown`, `mountSettingsRows`, `openDialog`, `openMenu`, `highlightCode` |
 | `lib/components/settings-plugins.svelte` | Settings → Plugins |
 | `routes/(lesson)/plugin/[id]/[view]/+page.svelte` | a plugin view's route; the layout draws its top bar |
+
+## Code agent tools and side-panel tabs
+
+- **Tools.** `PluginService.code_tools` offers each active plugin's `code` tools to the Code MCP server
+  (`offering_mcp_server`, built into `knowledge_mcp_server(offer_tools=...)`), which asks on every
+  `tools/list` and `tools/call`, so enabling and disabling take effect without a restart. Admission is
+  per plugin (`admit_code_plugin`): a failing factory, a name clash with `CODE_TOOL_NAMES` (the core Code
+  tools, `plugins/reserved.py`), the server's own names or another plugin's tool (in id order), a tool
+  that takes run context, declares `cwd`, needs approval or has an args validator or `prepare`, or whose MCP
+  definition cannot be built (`offered_tool` builds it at admission, so `tools/list` cannot fail later)
+  refuses the whole plugin for Code with a warning kept apart
+  from the lesson agents' warnings (`code_warnings`). Each tool gets the optional `cwd` argument and
+  runs inside `PluginContext.operate`, so disabling cancels it; a call to a plugin that is disabled or
+  gone is a `ToolError` saying so.
+- **Calling session.** `PluginContext.code_call()` reads a `ContextVar` set around the tool (its `CodeToolCall.running`
+  ends with the call, so a task the tool started cannot use it), filled by
+  `resolve_plugin_code_call` in `app.py` from `current_mcp_context` and `CodeCallResolver`, the same
+  resolution as `show_demo` (`CodeDemoService` uses it too).
+- **Instructions.** `code_instructions()` is appended to the Code prompt at launch (`code_instructions` in `app.py`),
+  so embedded panes and external agents get it like the core Code instructions.
+- **`session-deleted`.** `SessionService.release` publishes a `session-deleted` notification, which
+  `watch_settled_turns` hands to `PluginService.session_deleted` beside `turn-settled`. Sessions removed by
+  sync are not announced; `existing_sessions` (`SessionsStore.existing_ids`) answers which still exist.
+- **`keep_alive`.** `PluginContext.keep_alive()` calls `app.state.touch_activity`, the idle timer's
+  `Activity.touch` (`local/lifetime.py`).
+- **Panels.** `PluginRuntime.registerPanel` records a panel; `pluginPanelTabs(kind)` gives the lesson layout its
+  tabs, which it treats as core tabs (`PluginPanel` mounts one with `mountSurface`). `announceItem` goes to
+  `sidePanelNotices.arrived` with the tab value, so a plugin's items and core demos share one path
+  ([frontend shell](frontend-shell.md#new-things-in-other-sessions)). `retire()` removes the panels and
+  forgets their notices; unregistering one panel forgets just its tab's.
 
 ## Marimo Visualizer
 
@@ -68,6 +102,67 @@ Neither provides an OS sandbox.
   On a session switch, `session-leaving` lets the plugin keep a running frame offscreen
   for the configured retention time on browsers supporting `moveBefore`.
   `ToolCallCard` uses the ordinary expandable view after disable or a renderer failure.
+
+### Notebooks in Code sessions
+
+The same plugin offers Code agents one tool, `marimo_show_notebook(path, title)`, and the **Marimo**
+tab of `code` sessions. It uses only the public API above (`register_tools(["code"])`, `code_call`,
+`registerPanel`, `announceItem`, `keep_alive`, `window_open`, `session-deleted`, `existing_sessions`);
+core knows nothing about notebooks. Lessons and practice keep their venv, offline guard, layout errors,
+12 s limit, tools and prompts.
+
+- **Tool** (`code_notebooks.py`, `CodeNotebookService.show`). It refuses while **Trust local Python
+  execution** is off (the message says Settings → Plugins → Marimo Visualizer). The path must resolve
+  inside the session's project folder (symlinks followed), be a UTF-8 `.py` file of at most 200 KB.
+  The source is checked by the project server (syntax, marimo lint, layout rules as warnings, a real
+  run of at most 60 s); on success a copy is saved for the session (`code_store.py`: `code-notebooks.json`
+  and `code-notebooks/<id>-v<revision>.py`, one record and one copy per project file) and published
+  on the server. The order is stage the copy, publish it, then list it and delete the older copy, so a
+  failed publish changes nothing. A failed check changes nothing and the error names the stage,
+  the line and, for `ModuleNotFoundError`, the package to install in the project. A session keeps at
+  most 50 notebooks; updating one is always allowed. Copies are deleted with the session
+  (`session-deleted`, and at activation for sessions deleted while the plugin was off). One lock per
+  file serializes its checks and Reloads; one lock per session serializes saving, serving and deleting,
+  and a deleted session saves nothing after its check. A failed Reload writes its error to the
+  notebook's current record (never an older copy of it), and nothing at all if it is gone.
+- **Project servers** (`project_servers.py`, `ProjectServers`). One `server/main.py project …` process per
+  project folder, started on first use. With a working `<project>/.venv` and `uv`, the command is
+  `uv run --no-project --python <project>/.venv/bin/python --with marimo==<pinned> -- python -I …`: uv
+  layers marimo on top of the venv in a cached overlay and never syncs, locks or creates anything in
+  the project (a real test hashes a uv project and a plain `.venv` before and after). Without a venv
+  or without uv, the server runs in the plugin's own venv (`Runtime.ensure_environment`) with its
+  approved packages, and the tab and the tool result say so. The project folder is the working directory
+  and is put on the import path; the offline guard is never imported, so live notebooks may use the
+  network and start processes; children get the plugin's filtered
+  environment (no credentials, no `VERSTEHEN_*`). `server/project_app.py` serves each published copy
+  at `/n/<token>/` (one 256-bit token per notebook and server run, constant-time lookup, an unknown token
+  a bodiless 404, no cookie, `no-referrer`, `no-store`); its private API sits under `/r/<capability>/lh-api`
+  with the secret header. The validators run in the project folder without a warm standby. Publishing
+  the revision that is already served changes nothing. A newer revision (or an unpublish) retires the
+  old app: its open websockets end with close code 1012 and its marimo sessions are closed, so a page
+  reconnects to what replaces it, and a retired page no longer counts as open. The host's httpx logs
+  every request URL at INFO, so `runtime.py` puts a filter on the `httpx2` logger that replaces
+  `/r/<hex>` and `/n/<hex>` with `<hidden>`; it covers the lesson server's private routes too.
+- **Lifetime.** `ProjectServers.supervise` polls each server's `/lh-api/status` every 10 s: open notebook
+  connections (an idle websocket counts) and seconds since the last one closed. While a server is up and
+  below 15 idle minutes it calls `ctx.keep_alive()`; at 15 minutes it stops it, unless a check or an
+  open is in flight (`ProjectServers.use` counts them, and the server counts a running check as
+  activity). Turning trust off
+  (`MarimoService.update_settings`), disabling the plugin and stopping the backend stop every project
+  server by a `Q` on its stdin, then its process group; a force stop marks the runtime's descendants
+  uncertain, like a lesson server. After every stop or unexpected exit (`ProjectServers.watch`) the host
+  kills the server's process group and every validator group, which the server lists as files in
+  `project-servers/<key>/<run>/validator-groups/` because each validator has a group of its own. Adopting staged packages in the plugin's own environment stops
+  the servers that run in it before the old environment is removed (`Runtime.before_environment_removed`). The link is served only on `127.0.0.2` behind the fresh token, so it
+  grants no app route, cookie or pane token.
+- **Tab** (`assets/ui-code.js`). Lists the session's notebooks (newest first), shows the selected one in a
+  frame, **Reload** (the plugin rereads and checks the project file; on failure the last good copy
+  stays and the error shows) and **Open in browser** (it asks the plugin for the notebook's link, which
+  starts the server again if needed, and hands it to `window.open`; if the desktop shell
+  refuses it, the tab says so). When the server exits while a notebook is shown, the frame goes
+  away and the tab offers **Start again**; it never restarts by itself. There is no Remove action. A notebook an agent shows or updates announces
+  `New notebook: <title>` (`code-notebook-new` → `announceItem`). With trust off the tab shows the
+  consent card of the lesson cards and **Open Settings**.
 
 The `marimo` verify flow checks consent, reload and disabling with the fake teacher. To exercise
 a real notebook with the same scripted teacher, run

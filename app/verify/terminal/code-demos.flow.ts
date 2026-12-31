@@ -68,13 +68,15 @@ async function startCodeSession(
 
 	const answerFile = resolve(workspace, '.fake-demo-answer.json');
 	let calls = 0;
-	async function showDemo(args: Record<string, string>) {
+	/** `whileWaiting` runs once the demo command is sent, e.g. to leave the session before it arrives. */
+	async function showDemo(args: Record<string, string>, whileWaiting?: () => Promise<void>) {
 		await rm(answerFile, { force: true });
 		const file = resolve(dataDirectory, `demo-${calls++}.json`);
 		await writeFile(file, JSON.stringify(args));
 		await agent.click();
 		await page.keyboard.type(`demo ${file}`);
 		await page.keyboard.press('Enter');
+		await whileWaiting?.();
 		await expect
 			.poll(() => readFile(answerFile, 'utf8').catch(() => ''), { timeout: 20_000 })
 			.not.toBe('');
@@ -311,4 +313,66 @@ test('code-demos-link', async ({
 	await shot(linkPage, testInfo.outputPath('demos-link-gone.png'));
 	expect((await visitor.request.get(link)).status()).toBe(404);
 	await visitor.close();
+});
+
+test('code-demos-new-demo-notice', async ({
+	page,
+	request,
+	dataDirectory,
+	seedCodeDemos
+}, testInfo) => {
+	await useDemoBrowser(request);
+	const { sessionId, showDemo } = await startCodeSession({ page, dataDirectory, seedCodeDemos });
+	const notice = page.getByTestId('side-panel-notice');
+	const rowDot = page.getByTestId('session-demo-dot');
+	const toggle = toggleOf(page);
+	const leave = () => page.getByTestId('sidebar-graph').click();
+	const comeBack = async () => {
+		await page.locator(`a[href="/session/${sessionId}"]`).first().click();
+		await expect(page.locator('[data-terminal-pane]').first()).toBeVisible();
+	};
+
+	// A demo that fails its check says nothing: no message, no mark on the row.
+	const failed = await showDemo({ title: 'Area', html: BROKEN_AREA }, leave);
+	expect(failed.text).toContain('area boom');
+	await expect(page.getByTestId('side-panel-notices')).toBeAttached();
+	await expect(notice).toHaveCount(0);
+	await expect(rowDot).toHaveCount(0);
+	await comeBack();
+
+	// A demo that passes while another page is open: a message, and a mark that outlasts it.
+	const passed = await showDemo({ title: 'Slope', html: SLOPE }, leave);
+	expect(passed.error).toBe(false);
+	await expect(notice).toContainText('New demo: Slope');
+	await expect(rowDot).toBeVisible();
+	await expect(page.getByTestId('side-panel-notices')).toHaveAttribute('aria-live', 'polite');
+	await shot(page, testInfo.outputPath('demos-notice.png'));
+	await expect(notice).toHaveCount(0, { timeout: 12_000 });
+	await expect(rowDot).toBeVisible();
+
+	// Opening the session shows the same mark on the panel; seeing Demos clears both.
+	await comeBack();
+	await expect(rowDot).toBeVisible();
+	await expect(page.getByTestId('header-demos-dot')).toBeVisible();
+	await page.locator('[data-open-tab="demos"]').click();
+	await expect(demosTab(page)).toHaveAttribute('aria-selected', 'true');
+	await expect(rowDot).toHaveCount(0);
+	await toggle.click();
+	await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+
+	// Open lands on the demo the message named, with the closed panel opened on Demos.
+	const second = await showDemo({ title: 'Area', html: AREA }, leave);
+	expect(second.error).toBe(false);
+	await expect(notice).toContainText('New demo: Area');
+	await notice.getByRole('button', { name: 'Open', exact: true }).click();
+	await expect(page).toHaveURL(new RegExp(`/session/${sessionId}$`));
+	await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+	await expect(demosTab(page)).toHaveAttribute('aria-selected', 'true');
+	await expect(page.getByTestId('demo-chooser')).toContainText('Area');
+	await expect(page.frameLocator('[data-testid="demo-iframe"]').locator('#out')).toHaveText(
+		'area = 12'
+	);
+	await expect(notice).toHaveCount(0);
+	await expect(rowDot).toHaveCount(0);
+	await shot(page, testInfo.outputPath('demos-notice-opened.png'));
 });

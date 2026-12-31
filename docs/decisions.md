@@ -24,10 +24,76 @@ alternative, and the consequence, until the user reviews them at the end of the 
   statements are a syntax error in both Qt and Playwright.
 - The demo's height is measured once, at 1280x720, and the screenshot is taken 0.5 s after resizing.
   A layout sized in `vh` is photographed at the new height.
-- Only MCP requests through the stdio bridge wait 180 s; hooks keep 60 s. Embedded panes connect
-  directly, with their agent's own tool timeout, which Verstehen does not set. A test passes 60 s only
-  when a demo nearly uses up both 30 s limits.
 - The builder's final verification asks for no screenshot: its model never sees that run.
+
+**Demos tab in lessons ([plan](plans/code-demos.md#demos-tab-in-lessons-as-built)).** Approved difference
+from LearnHarness (it has no side panel tab for demos; the cards stay as in LearnHarness). Implementer's
+choices, waiting for review:
+
+- The tab sits after Notes and appears when the first demo exists, shifting nothing before it.
+  Alternative: always listed, empty. Consequence: no empty tab, but the tab row changes once.
+- A demo that arrives dots the tab, and, with the panel closed, the header's Demos button and the panel
+  toggle (the same dots plugin tabs get); the sidebar row gets none (a `onRow` flag on the unseen state).
+  Alternative: tab dot only. Consequence: a closed panel on a narrow window still shows something.
+- Each demo marker is its own entry, so a demo the teacher built again with the same title lists twice,
+  as the transcript shows two cards. Alternative: collapse by title. Consequence: duplicate titles in the
+  chooser.
+- The invert switch is the card's saved setting, shared by both copies. Alternative: independent. The
+  frames, playback state and scroll stay independent.
+- The demo on show stays while the tab is in front and when the learner chose it; a demo that arrived
+  while the learner was elsewhere is the one shown on return (it replaces an earlier choice).
+- A Demos choice left from another session is reset when a lesson's first demo arrives, so the panel
+  never switches to it unasked. This touches only lessons.
+- The tab's controls row has zoom like the card; zoom opens the tab's own dialog in place.
+- Remote clients get the tab and its dot, because lesson demos work there.
+
+**Marimo notebooks in Code sessions ([plan](plans/code-demos.md#marimo-notebooks-as-built)).**
+
+- A generic `ctx.window_open()` was added to the plugin API so the tool adds the browser link only
+  when no window is open. Alternative: always include the link. Consequence: core still knows nothing
+  about notebooks; a plugin can ask whether a window exists.
+- The project server runs `uv run --no-project --python <project>/.venv/bin/python --with
+  marimo==<pinned>`, not uv's project mode, so the project, its lock file and `pyproject.toml` are never
+  read or written. A `.venv` is looked for only in the project folder itself, not a workspace root.
+  Alternative: `uv run --project`. Consequence: a project whose venv lives elsewhere uses the plugin's
+  own venv, and the tab says so.
+- Each notebook has its own 256-bit token in the link, new for every server run; there are no stable
+  links. A page open in an outside browser keeps its revision until refreshed. Alternative: stable
+  links with auto-reload. Consequence: after a server restart the agent calls the tool again.
+- The project server is the lesson server's code with a `project` entry (`project_app.py`) and
+  `private_api.py` split out of `app.py`; it has no bridge, theme or widget patches.
+- At most 50 notebooks per session, and only the newest copy of each file is kept.
+- A server may take up to 120 s to start, so the tool can take about 180 s. `includeCode` and
+  `sessionTtlSeconds` are read when a server starts only.
+- The server's working directory is the project folder; whether a notebook's own relative paths work
+  is marimo's behavior and was not verified. uv's own configuration is not disabled (mirrors work).
+- `keep_alive` is held while a server is up and not idle for 15 minutes (so also during the grace
+  period). Force-stopping a server marks the runtime's descendants uncertain: its data stays locked
+  until the next start.
+- The tab reuses the lesson consent card and **Open Settings** for **Trust local Python execution**.
+- With no usable venv or no uv, the plugin's own venv is bootstrapped (`Runtime.ensure_environment`)
+  without starting the lesson server.
+- `app/vite.config.ts` lets Vite serve `backend/src` (`server.fs.allow`) so Vitest can import plugin
+  assets.
+- **Accepted limit: notebooks of one project share the files they generate.** Two notebooks of the
+  same project (and the user's own shell) can read and overwrite each other's files, because they run as
+  the same user in the same folder. Alternative: a private working directory per notebook, which would
+  break notebooks that read the project's own files. Consequence: none beyond what any script in the
+  project can already do; the links are loopback-only and unguessable.
+- **A notebook's server may be stopped under an open tab.** Adopting staged packages in the plugin's
+  own environment stops the servers that run in it (they would lose the environment they run from),
+  and the tab then offers **Start again**; it never restarts a server by itself. Alternative: keep the
+  old environment until the servers stop. Consequence: an open notebook of such a project closes once.
+- **A newer revision closes the old page's connection (code 1012) and its sessions** instead of keeping
+  it half working; the page reconnects to the new revision. Whether the page then reloads cleanly is
+  marimo's behavior and was not checked in a browser. The same revision published again changes nothing.
+- **"Open in browser" asks for the link each time** (and starts the server if needed) instead of
+  keeping the link from the frame, and the tab says when the desktop shell refused. A plain browser that blocks the pop-up cannot be detected.
+- **Accepted limit: a full disk.** If the plugin's disk fills between serving a reloaded notebook and
+  saving its index, the page shows the new version while the tab still lists the old one.
+- **Desktop link policy:** one more exact shape is opened in the system browser,
+  `http://127.0.0.2:<port>/n/<64 hex>/`; core does not know what serves it
+  ([plugin authoring](plugin-authoring.md#embedding-a-local-web-app)).
 
 **Compact mode ([plan](plans/compact-mode.md)).** <a id="compact-mode-plan"></a>
 
@@ -257,8 +323,36 @@ silent, each with the alternative:
   project it was not started in. No per-project authorization is added.
 - A rejected draft is stored beside the last working copy, so `before` and `after` edit the newest text.
 - The link is only returned for an unchecked demo.
-- A demo that arrives while the learner is on another page raises no signal; the tab shows it later.
 - On a phone the Demos tab only gets the dot and never opens by itself.
+
+**New demo notice ([plan](plans/code-demos.md)).** Choices made where the request was silent, each
+with the alternative:
+
+- **The notification names the demo.** `code-demos-changed` carries an optional `demo` (`id`, `title`),
+  set only when the demo passed its check, so a failed demo cannot reach a message by construction.
+  Alternative: refetch the list on every notification and guess which demo is new. Consequence: a
+  window that was closed or disconnected at the time never hears of it, which is the wanted "no replay".
+- **On screen means a live Demos controller.** A session counts as on screen while its
+  `CodeDemosController` exists. In the moment between opening a session and its record loading, an
+  arrival still shows a message, which the controller removes when it starts.
+- **One message per session.** The latest wins whatever its tab and replaces its predecessor (and
+  restarts its 8 seconds), as the plan says; the dots stay per tab. Alternative: one per session and
+  tab. At most three show, newest first.
+- **One flag for row and tab.** The row dot is `DemoNotices.unseen`, the tab's own flag. That flag is
+  also set when a demo fails while the panel is hidden, so a session the learner left in that state
+  keeps a dot on its row, though a failure that happened off screen shows nothing. Alternative: a
+  second flag for arrivals only, which would let row and tab disagree.
+- **Placement.** The message is fixed at the top right, 3.5 rem below the top of the window (below the
+  36 px and 48 px bars, also when they float in), under dialogs and level with the floating sidebar.
+  Alternative: bottom corners, which sit over the composer and the question dock, or an in-layout notice,
+  which resizes terminals. A modal dialog makes it inert while open, and its 8 seconds keep counting.
+- **The row dot is a small primary-coloured dot** (no ring) named "New demo", before the spinner or the
+  amber waiting mark, so both can show together.
+- **An unanswered Open is dropped** when navigation ends on another session than the one it named.
+- **Phone tier.** A desktop client narrowed to the phone tier shows the message too, and Open uses the
+  phone's full-screen Demos tab. Only remote clients get nothing.
+- No browser flow was run for this change (the user asked for none); `code-demos-new-demo-notice` is
+  written but unverified.
 
 **Cross-device jobs.** SSH setup authorizes mapping management on the existing laptop pairing
 instead of replacing its token. A laptop connected with a pairing code can still sync and list
@@ -770,6 +864,48 @@ stale grade.
 - **The Instructions… menu item is on every client, remote included**, because the text syncs
   (unlike **Files…**, which is laptop-only).
 
+**Plugin side-panel tabs and Code tools ([plan](plans/code-demos.md), step 2).** <a id="plugin-panels"></a>
+
+- A plugin tab's value is `plugin:<plugin id>:<panel id>`. Alternative: a number or the bare panel
+  id. Consequence: no clash with a core tab or another plugin, but the value is long.
+- A tool gets its session from `await ctx.code_call()` (only inside a Code tool, so the tool must be
+  `async`), not from an argument. Alternative: a `session` argument on every tool, or `turn.session_id`.
+  Consequence: a pane tool reads the same as an external one and the session is resolved only when
+  asked; `turn.session_id` is `None` for the `code` agent.
+- The host adds an optional `cwd` argument to every Code plugin tool (a tool declaring `cwd` is
+  refused), the same argument `show_demo` has. Alternative: plugins declare it themselves.
+  Consequence: every plugin tool schema shows it, also where it is ignored (embedded panes).
+- A name clash refuses the whole plugin for Code agents, against `CODE_TOOL_NAMES` plus the server's own
+  names; the warning is kept apart from the lesson agents' warnings. Alternative: refuse only the tool.
+  Consequence: same rule as the other agents; one clash removes all of that plugin's Code tools.
+- `register_toolset(["code"], …)` is refused with a message. Alternative: support toolsets.
+  Consequence: a plugin that wraps an MCP server cannot reach Code agents yet.
+- `session-deleted` is a new notification published when a session is released (deleted, or a Code
+  session deleted by sync). Sessions that sync deletes otherwise are not announced; a plugin asks
+  `ctx.existing_sessions(ids)` when it activates. Alternative: announce every sync deletion.
+  Consequence: a plugin must reconcile at activation, which also covers deletions while disabled.
+- `ctx.keep_alive()` is `Activity.touch` through `app.state.touch_activity`; the plugin calls it for
+  each request its own outside-browser server gets. Alternative: reuse the HTML demo link mechanism.
+  Consequence: the plugin owns its server and must call it, but core knows nothing about its pages.
+- The on-screen set is a counted registry that the layout and the demos controller both join, so an
+  arrival in a session whose layout is mounted but whose demos controller is not yet created counts
+  as on screen. Alternative: only the controller. Consequence: a rare race now shows no message.
+- A plugin tab's dot reads "New in <panel name>". Alternative: a generic "New". Consequence: none.
+- A running pane keeps the instructions it was launched with, and an MCP client may cache the tool
+  list; the stateless Code MCP server cannot send a list-changed message. Calls to a removed tool
+  fail with a clear message. Alternative: restart panes on enable and disable. Consequence: a new
+  plugin's tools may need a new agent run to be seen.
+- A Code plugin tool with `requires_approval`, an `args_validator` or a `prepare` function is refused
+  (whole plugin, with a warning), because Code agents run none of them. Alternative: run them.
+  Consequence: such a tool must be written without them for Code.
+- An arrival in the session on screen waits for its tab until the layout knows the tabs (then it opens
+  or is dropped), and at most 10 seconds when they never become known. Alternative: wait without limit.
+  Consequence: an item whose tab never appears is lost after 10 s.
+- `code_call()` ends with the tool call (`CodeToolCall.running`), so a background task a tool started
+  gets the outside-a-tool error. Consequence: such a task must keep the session id itself.
+- In-flight cancellation on disable is tested at the service level, not through an HTTP client
+  that disconnects.
+
 ## Constraints
 
 - **The Claude Code login is for personal use only.** Verstehen is never distributed with it.
@@ -916,6 +1052,10 @@ stale grade.
   without progress. The destination checks model access, consent and sources before changing the
   attempt. A replacement applies to all links still waiting. Preview reuses the result card and
   leaves delivery to the lesson. LearnHarness has no peer restart or independent result preview.
+
+- **Demos tab in lessons.** A teaching session lists its built HTML demos in the right panel's Demos
+  tab, shown once there is one; the cards stay in the conversation as in LearnHarness. LearnHarness has
+  no side panel tab for demos.
 
 - **Worker errors appear at dispatch.** Unlike a failure card shown at delivery, the expandable
   error belongs to the attempt that failed. This avoids attributing an old error to a retry.

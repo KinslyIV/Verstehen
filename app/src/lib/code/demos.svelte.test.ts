@@ -1,14 +1,22 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import { getCodeDemo, listCodeDemos, type CodeDemoItem } from '#lib/api/client.js';
+import { clientMode } from '#lib/api/connection.js';
+import { sidePanelNotices } from '#lib/layout/side-panel-notices.svelte.js';
 import DemosPanel from './demos-panel.svelte';
 import {
 	CODE_DEMOS_CHANGED,
 	CodeDemosController,
+	demoArrived,
 	forgetDemoNotices,
-	hasDemoNotices
+	hasDemoNotices,
+	hasUnseenDemo
 } from './demos.svelte.js';
 
+vi.mock('#lib/api/connection.js', async (original) => ({
+	...(await original<typeof import('#lib/api/connection.js')>()),
+	clientMode: vi.fn(() => 'sidecar')
+}));
 vi.mock('#lib/api/client.js', async (original) => ({
 	...(await original<typeof import('#lib/api/client.js')>()),
 	listCodeDemos: vi.fn(),
@@ -33,6 +41,7 @@ const announce = (detail: string) =>
 	window.dispatchEvent(new CustomEvent(CODE_DEMOS_CHANGED, { detail }));
 
 beforeEach(() => {
+	vi.mocked(clientMode).mockReturnValue('sidecar');
 	vi.mocked(getCodeDemo).mockImplementation(async (_id, demoId) => ({
 		...item(demoId, 'checked'),
 		html: `<p>${demoId}</p>`
@@ -42,6 +51,7 @@ afterEach(() => {
 	for (const controller of controllers) controller.dispose();
 	controllers = [];
 	for (const id of ['s1', 's2']) forgetDemoNotices(id);
+	sidePanelNotices.messages = [];
 	vi.resetAllMocks();
 });
 
@@ -307,4 +317,75 @@ test('a_slower_detail_for_the_same_demo_does_not_replace_the_newer_copy', async 
 	answers[0]!('<p>older</p>');
 	await new Promise((resolve) => setTimeout(resolve, 20));
 	expect(demos.html).toBe('<p>newer</p>');
+});
+
+const passed = { id: 'd1', title: 'Slope' };
+
+test('a_demo_passing_in_a_session_not_on_screen_shows_a_message_and_marks_its_row', () => {
+	demoArrived('s2', passed);
+	expect(sidePanelNotices.messages).toEqual([
+		{ sessionId: 's2', tab: 'demos', itemId: 'd1', label: 'New demo: Slope' }
+	]);
+	expect(hasUnseenDemo('s2')).toBe(true);
+	expect(hasUnseenDemo('s1')).toBe(false);
+});
+
+test('a_session_on_screen_shows_no_message_and_no_row_mark_for_its_own_arrivals', async () => {
+	vi.mocked(listCodeDemos).mockResolvedValue([item('a', 'checked')]);
+	const demos = open('s2');
+	await vi.waitFor(() => expect(demos.loaded).toBe(true));
+	demoArrived('s2', passed);
+	expect(sidePanelNotices.messages).toEqual([]);
+	expect(hasUnseenDemo('s2')).toBe(false);
+});
+
+test('a_session_that_leaves_the_screen_shows_the_next_arrival_again', async () => {
+	vi.mocked(listCodeDemos).mockResolvedValue([]);
+	const demos = open('s2');
+	demos.dispose();
+	demoArrived('s2', passed);
+	expect(sidePanelNotices.messages).toHaveLength(1);
+	expect(hasUnseenDemo('s2')).toBe(true);
+});
+
+test('opening_the_session_by_any_route_removes_its_message_and_keeps_the_row_mark_until_demos_is_seen', async () => {
+	vi.mocked(listCodeDemos).mockResolvedValue([item('d1', 'checked')]);
+	demoArrived('s2', passed);
+	const demos = open('s2');
+	expect(sidePanelNotices.messages).toEqual([]);
+	await vi.waitFor(() => expect(demos.loaded).toBe(true));
+	expect(demos.unseen).toBe(true);
+	expect(hasUnseenDemo('s2')).toBe(true);
+	demos.noticed();
+	expect(hasUnseenDemo('s2')).toBe(false);
+});
+
+test('the_row_mark_and_the_tab_dot_are_the_same_unseen_flag', async () => {
+	demoArrived('s2', passed);
+	vi.mocked(listCodeDemos).mockResolvedValue([]);
+	const demos = open('s2');
+	expect(demos.unseen).toBe(hasUnseenDemo('s2'));
+	demos.unseen = false;
+	expect(hasUnseenDemo('s2')).toBe(false);
+});
+
+test('deleting_the_session_clears_its_row_mark_and_message', () => {
+	demoArrived('s2', passed);
+	forgetDemoNotices('s2');
+	expect(hasUnseenDemo('s2')).toBe(false);
+	expect(sidePanelNotices.messages).toEqual([]);
+});
+
+test('a_remote_client_gets_neither_a_message_nor_a_row_mark', () => {
+	vi.mocked(clientMode).mockReturnValue('remote');
+	demoArrived('s2', passed);
+	expect(sidePanelNotices.messages).toEqual([]);
+	expect(hasUnseenDemo('s2')).toBe(false);
+});
+
+test('a_later_demo_of_the_same_session_replaces_the_message_and_keeps_one_mark', () => {
+	demoArrived('s2', passed);
+	demoArrived('s2', { id: 'd2', title: 'Slope v2' });
+	expect(sidePanelNotices.messages.map((message) => message.label)).toEqual(['New demo: Slope v2']);
+	expect(hasUnseenDemo('s2')).toBe(true);
 });

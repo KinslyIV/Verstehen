@@ -14,6 +14,10 @@ READ = "marimo_read_visualizer"
 WIDGET_HELP = "marimo_widget_help"
 INSTALL_PACKAGE = "marimo_install_package"
 AGENTS = ("teacher", "practice")
+SHOW_NOTEBOOK = "marimo_show_notebook"
+CODE_AGENTS = ("code",)
+MAX_CODE_NOTEBOOKS = 50
+"""A Code session keeps this many notebooks; updating one that exists is always allowed."""
 
 MAX_TITLE_LENGTH = 120
 MAX_SUMMARY_LENGTH = 400

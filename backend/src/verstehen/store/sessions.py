@@ -153,6 +153,20 @@ class SessionsStore:
             else Session.model_validate(dict(zip(Session.model_fields, row)))
         )
 
+    async def existing_ids(self, session_ids: Iterable[str]) -> set[str]:
+        """Which of `session_ids` are sessions."""
+        wanted = sorted(set(session_ids))
+        found: set[str] = set()
+        async with self.database.read() as connection:
+            for start in range(0, len(wanted), 500):
+                chunk = wanted[start : start + 500]
+                marks = ",".join("?" * len(chunk))
+                async with connection.execute(
+                    f"SELECT id FROM sessions WHERE id IN ({marks})", chunk
+                ) as cursor:
+                    found.update(row[0] for row in await cursor.fetchall())
+        return found
+
     async def list(self) -> List[Session]:
         async with self.database.read() as connection:
             async with connection.execute(

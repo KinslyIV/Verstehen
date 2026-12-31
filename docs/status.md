@@ -24,15 +24,32 @@ See [storage](architecture/store.md#learnharness-import-and-export).
 
 ## Where we are
 
+- **Demos tab in lessons** ([plan](plans/code-demos.md#demos-tab-in-lessons-as-built), step 3) is built:
+  a teaching session lists its built HTML demos in a **Demos** tab beside the conversation's cards,
+  with the card's controls and Send to teacher. A new demo only dots the tab. Unit and layout tests
+  pass; the verify flow `job-demo tab` (and its additions to `job-demo`) is written but not run,
+  because browser flows were not asked for, so no screenshots exist. Not yet checked in the installed
+  app.
+- **New demo notice** is built on top of Demos from Code agents: a demo that passes its check in a
+  Code session that is not on screen shows "New demo: <title>" with **Open** (lands on that demo,
+  also from a closed panel) and puts a dot on the session's sidebar row until its Demos tab is seen.
+  See [terminal](architecture/terminal.md#demos-from-code-agents) and
+  [frontend shell](architecture/frontend-shell.md#new-things-in-other-sessions). Its verify flow
+  `code-demos-new-demo-notice` is written but has not been run, and no screenshots exist yet.
 - **[Demos from Code agents](plans/code-demos.md), step 1 (HTML demos)** is built: Claude Code,
   Codex and pi panes, and external agents, call `show_demo` and the demo appears in the Code
   session's **Demos** tab after a check inside the same sandboxed frame it is shown in, with a
   private browser link when no window can run it (the check then runs when a window attaches).
   Agents [test a demo first](plans/demo-testing.md) with `test_demo`, which answers with the errors,
   a probe's result and a screenshot, and the lesson demo builder sees a screenshot too.
-  See [terminal](architecture/terminal.md#demos-from-code-agents). The plugin panel API and the
-  Marimo notebooks (step 2) are not started. Not yet checked with a real Claude Code, Codex or pi
-  or on the laptop's desktop window.
+  See [terminal](architecture/terminal.md#demos-from-code-agents). The first half of step 2 is built:
+  the plugin side-panel tab API and plugin tools for Code agents (see
+  [plugins](architecture/plugins.md#code-agent-tools-and-side-panel-tabs) and
+  [plugin authoring](plugin-authoring.md#code-agents)); its flow `code-panel` is written but has not
+  been run. The second half is built: Marimo notebooks in Code sessions (a `marimo_show_notebook` tool and a
+  **Marimo** tab, see [plugins](architecture/plugins.md#notebooks-in-code-sessions)); its flow
+  `marimo-code` is written but have not been run. Not yet checked with a
+  real Claude Code, Codex or pi, an installed app, or on the laptop's desktop window.
 - **[Custom endpoints](plans/custom-endpoints.md)** are available in desktop Settings → Accounts.
   Add multiple OpenAI-compatible servers, correct model metadata, and select their models in
   Main, Cheap, or Vision. Address edits keep model picks and rotate the reasoning identity. See [providers](architecture/providers.md#custom-endpoints).

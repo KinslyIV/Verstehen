@@ -447,6 +447,9 @@ class SessionService:
         self.extraction_service.forget_failure(session_id)
         runtime.mark_deleted()
         runtime.delivery.clear()
+        self.notifications.publish(
+            Notification(type="session-deleted", session_id=session_id)
+        )
 
     async def release_deleted_code_sessions(self, session_ids: set[str]) -> None:
         """Cleanup after sync deleted Code sessions here: wind down extraction, then release them."""
