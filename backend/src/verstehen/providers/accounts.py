@@ -7,7 +7,9 @@ from verstehen.providers.catalog import CatalogModel
 from verstehen.store.sessions import SessionKind
 from verstehen.store.settings import ModelPick
 
-AccountKind = Literal["fake", "claude_code", "chatgpt", "antigravity", "codex"]
+AccountKind = Literal[
+    "fake", "claude_code", "chatgpt", "antigravity", "codex", "custom"
+]
 NATIVE_SEARCH_KINDS = frozenset({"chatgpt", "codex"})
 
 

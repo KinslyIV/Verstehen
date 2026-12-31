@@ -53,6 +53,7 @@ class BackgroundSettings(BaseModel):
     claude_code: bool = True
     antigravity: bool = True
     codex: bool = True
+    custom: bool = True
 
 
 FILE_ACCESS_UNREADABLE = (

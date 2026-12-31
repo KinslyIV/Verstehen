@@ -24,6 +24,9 @@ See [storage](architecture/store.md#learnharness-import-and-export).
 
 ## Where we are
 
+- **[Custom endpoints](plans/custom-endpoints.md)** are available in desktop Settings → Accounts.
+  Add multiple OpenAI-compatible servers, correct model metadata, and select their models in
+  Main, Cheap, or Vision. Address edits keep model picks and rotate the reasoning identity. See [providers](architecture/providers.md#custom-endpoints).
 - Code terminals render inline images (SIXEL, iTerm2 IIP, and alpha Kitty direct graphics) via
   `@xterm/addon-image` with no new setting; `DESKTOP_CSP` adds `'wasm-unsafe-eval'` for its
   WebAssembly Base64 and QOI decoders ([terminal](architecture/terminal.md)).

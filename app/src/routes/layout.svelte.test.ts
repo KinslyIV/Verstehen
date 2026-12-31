@@ -112,7 +112,7 @@ vi.mock('#lib/api/client.js', async (original) => {
 		getCodexStatus: async () => ({ state: 'not_installed', installed: false, signed_in: false }),
 		getSettings: async () => ({
 			models: {},
-			background: { chatgpt: true, claude_code: true, antigravity: true, codex: true }
+			background: { chatgpt: true, claude_code: true, antigravity: true, codex: true, custom: true }
 		}),
 		getSyncStatus: async () => ({
 			enabled: false,
