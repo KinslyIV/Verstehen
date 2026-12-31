@@ -72,11 +72,13 @@ test('top-bar', async ({ page, request, setOffline, appendEntries, dataDirectory
 	await expect(bars(page)).toHaveCount(2);
 	for (const bar of await bars(page).all()) expect((await box(bar)).height).toBe(36);
 	expect((await box(content(page))).y).toBe(36);
-	await expect(page.getByTestId('top-bar-pin')).toHaveAttribute('aria-pressed', 'true');
+	await expect(page.getByTestId('top-bar-pin')).toHaveCount(0);
 	await shot('lesson-pinned.png');
 
-	// Unpinned: the bars leave the layout and the content takes the full height.
-	await page.getByTestId('top-bar-pin').click();
+	// Auto-hide on: the bars leave the layout and the content takes the full height.
+	await page.getByRole('link', { name: 'Settings', exact: true }).click();
+	await page.getByRole('switch', { name: 'Hide the top bar' }).click();
+	await page.keyboard.press('Escape');
 	await expectAllHidden(page);
 	expect((await box(content(page))).y).toBe(0);
 	expect((await box(content(page))).height).toBe(900);
@@ -197,6 +199,7 @@ test('top-bar', async ({ page, request, setOffline, appendEntries, dataDirectory
 	await hide.click();
 	await expect(hide).not.toBeChecked();
 	await page.keyboard.press('Escape');
+	await expect(page.getByTestId('top-bar-pin')).toHaveCount(0);
 	await expect(hiddenBars(page)).toHaveCount(0);
 	await expect(bars(page)).toHaveCount(2);
 	for (const bar of await bars(page).all()) expect((await box(bar)).height).toBe(36);

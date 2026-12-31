@@ -90,8 +90,8 @@ See [storage](architecture/store.md#learnharness-import-and-export).
   [decisions](decisions.md#waiting-for-your-review). Pen and touch drawing are not yet checked by
   hand.
 - **[The slimmer top bar, auto-hide and PDF Copy](plans/top-bar-and-pdf-copy.md)** are built: the
-  desktop bar is 36 px, can hide until the pointer reaches the top edge (off by default; pin button
-  or Settings → Appearance, [top bar](architecture/frontend-shell.md#top-bar)), and **Copy** in the
+  desktop bar is 36 px (the Files, PDF and Notes toolbars under it 33 px), can hide until the pointer reaches the top edge (off by default;
+  Settings → Appearance, [top bar](architecture/frontend-shell.md#top-bar)), and **Copy** in the
   PDF area bar puts the picture on the clipboard, which also makes **Select area** available in
   Code sessions and syllabus pages. Not yet checked by hand: pasting a copied area into another
   program from the installed app (QtWebEngine), and the pin's look in a very narrow Code bar.

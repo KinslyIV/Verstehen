@@ -35,7 +35,7 @@ export class TopBar {
 		this.autoHide = next;
 		this.pointers.clear();
 		this.cancel();
-		this.revealed = next && this.held();
+		this.revealed = false;
 		try {
 			if (next) localStorage.setItem(storageKey, 'on');
 			else localStorage.removeItem(storageKey);

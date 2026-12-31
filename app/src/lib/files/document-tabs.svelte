@@ -70,7 +70,7 @@
 				role="tab"
 				aria-selected={active}
 				title={tab.path}
-				class={cn('max-w-48 min-w-0 truncate px-2', inline ? 'h-7 coarse:h-10' : 'h-8 coarse:h-11')}
+				class={cn('h-7 max-w-48 min-w-0 truncate px-2', inline ? 'coarse:h-10' : 'coarse:h-11')}
 				class:line-through={tab.exists === false}
 				onclick={() => onactivate(tab.path)}
 			>
@@ -79,8 +79,8 @@
 			<button
 				type="button"
 				class={cn(
-					'grid shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-background/60 hover:text-foreground',
-					inline ? 'size-6 coarse:size-9' : 'size-7 coarse:size-10'
+					'grid size-6 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-background/60 hover:text-foreground',
+					inline ? 'coarse:size-9' : 'coarse:size-10'
 				)}
 				aria-label="Close {name}"
 				title="Close {name}"

@@ -781,37 +781,27 @@ test('hidden_top_bar_controls_stay_reachable_by_keyboard', async () => {
 	expect(contentArea().getBoundingClientRect().top).toBe(0);
 });
 
-test('pressing_the_pin_from_the_keyboard_keeps_the_bar_while_focus_is_in_it', async () => {
-	await render(Lesson, { page: SessionThreadPage });
-	const header = page.getByTestId('top-bar').first();
-	const pin = page.getByRole('button', { name: 'Pin top bar' });
-	await userEvent.keyboard('{Shift}');
-	(pin.element() as HTMLElement).focus();
-	await userEvent.keyboard('{Enter}');
-	expect(topBar.autoHide).toBe(true);
-	await expect.element(header).not.toHaveAttribute('data-hidden');
-	await new Promise((resolve) => setTimeout(resolve, 600));
-	await expect.element(header).not.toHaveAttribute('data-hidden');
-	(document.activeElement as HTMLElement).blur();
-	await expect.element(header).toHaveAttribute('data-hidden');
-});
-
-test('the_pin_button_and_the_settings_switch_change_the_same_choice', async () => {
+test('the_pin_button_shows_only_while_auto_hide_is_on_and_turns_it_off', async () => {
 	const { default: Settings } = await import('#lib/components/settings.svelte');
 	await render(Lesson, { page: SessionThreadPage });
-	const pin = page.getByRole('button', { name: 'Pin top bar' });
-	await expect.element(pin).toHaveAttribute('aria-pressed', 'true');
-	await pin.click();
-	expect(topBar.autoHide).toBe(true);
-	expect(localStorage.getItem('verstehen-top-bar-auto-hide')).toBe('on');
-	await expect.element(page.getByTestId('top-bar').first()).toHaveAttribute('data-hidden');
+	const header = page.getByTestId('top-bar').first();
+	const pin = page.getByTestId('top-bar-pin');
+	await expect.element(header).toBeVisible();
+	await expect.element(pin).not.toBeInTheDocument();
 
 	const screen = await render(Settings);
 	const hide = screen.getByRole('switch', { name: 'Hide the top bar' });
-	await expect.element(hide).toBeChecked();
 	await hide.click();
+	expect(localStorage.getItem('verstehen-top-bar-auto-hide')).toBe('on');
+	await expect.element(header).toHaveAttribute('data-hidden');
+	await expect.element(pin).toBeInTheDocument();
+
+	(pin.element() as HTMLElement).click();
 	expect(topBar.autoHide).toBe(false);
 	expect(localStorage.getItem('verstehen-top-bar-auto-hide')).toBeNull();
+	await expect.element(hide).not.toBeChecked();
+	await expect.element(header).not.toHaveAttribute('data-hidden');
+	await expect.element(pin).not.toBeInTheDocument();
 });
 
 test('top_bar_auto_hide_is_offered_only_on_the_desktop_tier', async () => {

@@ -85,7 +85,7 @@ alternative, and the consequence, until the user reviews them at the end of the 
   keep the 48 px bar (its buttons are touch-sized) and cannot enable hiding (it needs hover).
   Alternative: slim and hide on every desktop-tier window. Consequence: a touch-first desktop
   window never gets the setting.
-- The pin button is hidden when the main bar is narrower than 24 rem (a wide right panel over a
+- The pin button shows only while auto-hide is on, and turns it off; Settings turns it on. It is also hidden when the main bar is narrower than 24 rem (a wide right panel over a
   Code session), where it overlapped the Code controls. The Settings switch always works.
   Alternative: always show it. Consequence: a very narrow main area cannot be unpinned from the bar.
 - A revealed main bar floats below the notices (Reconnecting, plugin failure), never over them
@@ -115,10 +115,9 @@ alternative, and the consequence, until the user reviews them at the end of the 
   actions and the session tools too) so their 3 px focus rings fit the 36 px bar.
 - Keyboard focus holds the bar open only for focus a keyboard or a text field gave; the focus a
   mouse click leaves on a button does not. An open menu, a field being edited and an alert in the
-  bar also hold it. Alternative: any focus holds. Consequence: after clicking the pin the bar hides
-  at once instead of staying until focus moves.
-- Turning auto-hide on hides the bars at once, even with the pointer on them, unless keyboard
-  focus is in a bar (pressing the pin with Enter or Space), which then stays until focus leaves.
+  bar also hold it. Alternative: any focus holds. Consequence: after clicking a bar button the bar
+  hides once the pointer leaves instead of staying until focus moves.
+- Turning auto-hide on hides the bars at once.
   Focus that a mouse click or a script gives a control in a bar neither reveals nor holds it.
 - Copy hands the clipboard a promise of the PNG inside the click (`ClipboardItem` with a promise),
   so no early write is needed. If the area changes while it renders, the write is refused and
@@ -1103,8 +1102,8 @@ stale grade.
 ### Frontend
 
 - **The desktop top bar is 36 px and can hide.** LearnHarness has a 48 px bar that always shows.
-  Auto-hide is off by default and device-local (`localStorage`, set by the pin button or the
-  Appearance switch); while on, both bars (main area and right panel) slide over the content when
+  Auto-hide is off by default and device-local (`localStorage`, turned on by the
+  Appearance switch, off by it or the pin button); while on, both bars (main area and right panel) slide over the content when
   the pointer reaches the top edge and never resize it.
 - **Archive** removes a session from the regular sidebar list and hides its local pin.
   LearnHarness has no equivalent sidebar archive. Stored on the `sessions` row (`archived`,

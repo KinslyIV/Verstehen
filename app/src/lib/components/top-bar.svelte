@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { untrack, type Snippet } from 'svelte';
-	import { Pin, PinOff } from '@lucide/svelte';
+	import { Pin } from '@lucide/svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { EDGE_PX, topBar } from '#lib/layout/top-bar.svelte.js';
 	import { cn } from '#lib/utils.js';
@@ -132,20 +132,17 @@
 				)}
 			>
 				{@render children()}
-				{#if pin && topBar.compact}
+				{#if pin && topBar.hides}
 					<Button
 						variant="ghost"
 						size="icon-sm"
 						aria-label="Pin top bar"
-						title={topBar.autoHide
-							? 'Keep the top bar visible'
-							: 'Hide the top bar until the pointer reaches the top edge'}
-						aria-pressed={!topBar.autoHide}
+						title="Keep the top bar visible"
 						data-testid="top-bar-pin"
 						class="size-7 text-muted-foreground hover:text-foreground @max-sm:hidden"
-						onclick={() => topBar.set(!topBar.autoHide)}
+						onclick={() => topBar.set(false)}
 					>
-						{#if topBar.autoHide}<PinOff class="size-4" />{:else}<Pin class="size-4" />{/if}
+						<Pin class="size-4" />
 					</Button>
 				{/if}
 			</header>

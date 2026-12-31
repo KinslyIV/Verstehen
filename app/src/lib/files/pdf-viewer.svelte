@@ -603,7 +603,7 @@
 		{onkeydown}
 	>
 		<div
-			class="flex shrink-0 flex-wrap items-center gap-1 border-b px-1.5 py-1 text-xs text-muted-foreground"
+			class="flex shrink-0 flex-wrap items-center gap-1 border-b px-1.5 py-0.5 text-xs text-muted-foreground coarse:py-1"
 			data-testid="pdf-toolbar"
 		>
 			<div class="flex items-center gap-1">
@@ -611,6 +611,7 @@
 					<Button
 						variant={outlineOpen ? 'secondary' : 'ghost'}
 						size="icon-sm"
+						class="size-7"
 						aria-label="Outline"
 						title="Document outline"
 						aria-pressed={outlineOpen}
@@ -709,6 +710,7 @@
 			<Button
 				variant={searchOpen ? 'secondary' : 'ghost'}
 				size="icon-sm"
+				class="size-7"
 				aria-label="Search"
 				title="Find in PDF (Ctrl+F)"
 				aria-pressed={searchOpen}
@@ -721,6 +723,7 @@
 				<Button
 					variant={selecting ? 'secondary' : 'ghost'}
 					size="icon-sm"
+					class="size-7"
 					aria-label="Select area"
 					title="Select an area of the page"
 					aria-pressed={selecting}
@@ -747,11 +750,11 @@
 			{/if}
 		</div>
 		{#if searchOpen}
-			<div class="flex shrink-0 items-center gap-1 border-b px-2 py-1 text-xs">
+			<div class="flex shrink-0 items-center gap-1 border-b px-2 py-0.5 text-xs coarse:py-1">
 				<input
 					bind:this={searchInput}
 					bind:value={query}
-					class="h-8 min-w-0 flex-1 rounded-md border border-input bg-background px-2 text-[13px] coarse:h-11"
+					class="h-7 min-w-0 flex-1 rounded-md border border-input bg-background px-2 text-[13px] coarse:h-11"
 					aria-label="Search in PDF"
 					placeholder="Search in PDF"
 					data-testid="pdf-search-input"

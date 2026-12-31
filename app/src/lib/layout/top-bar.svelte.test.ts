@@ -79,25 +79,6 @@ test('a_pointer_that_keeps_moving_along_the_edge_does_not_restart_the_delay', as
 	expect(topBar.revealed).toBe(true);
 });
 
-test('pinning_from_the_keyboard_keeps_the_bar_while_focus_is_in_it_and_a_mouse_pin_hides_it', async () => {
-	const topBar = new TopBar();
-	const { button } = attachedBar(topBar);
-	await userEvent.click(button);
-	topBar.focusIn();
-	topBar.set(true);
-	expect(topBar.revealed).toBe(false);
-
-	button.blur();
-	await focusByKeyboard(button);
-	topBar.focusIn();
-	topBar.set(true);
-	expect(topBar.revealed).toBe(true);
-	button.blur();
-	topBar.settle();
-	await vi.advanceTimersByTimeAsync(HIDE_DELAY_MS);
-	expect(topBar.revealed).toBe(false);
-});
-
 test('keyboard_focus_in_the_bar_reveals_it_and_holds_it_until_focus_leaves', async () => {
 	const topBar = new TopBar();
 	const { button } = attachedBar(topBar);

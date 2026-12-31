@@ -355,9 +355,9 @@ browser-only runs are unrelated and have neither.
 ## Top bar
 
 `TopBar` (`components/top-bar.svelte`) wraps the header of both halves of the lesson layout, the
-main area (with the pin button) and the right panel. The singleton `topBar`
+main area (with the pin button while hiding) and the right panel. The singleton `topBar`
 (`layout/top-bar.svelte.ts`) holds the device-local `autoHide` choice (`verstehen-top-bar-auto-hide`
-in `localStorage`, off by default; the pin button and the Appearance switch both call `set`) and
+in `localStorage`, off by default; the Appearance switch sets it, and the pin button, shown only while it is on, turns it off) and
 whether the bars are `revealed`. `compact` (36 px) and `hides` apply only to the desktop tier with a
 fine pointer; phones, tablets and touch keep the 48 px bar.
 
@@ -379,12 +379,14 @@ menu closes. `TopBar` also renders the notices (`topNotices`) ordered above the 
 stay in the layout and visible while the bar is hidden; the slot sits below them and the bar slides
 inside an `overflow-hidden` box of its own height there, so it never paints over a notice. The content area and each right-panel tab are `isolate`d,
 so nothing inside them (the Chains overlay is `z-40`) can stack above the bar. The pin button
-hides when the main bar is under 24 rem wide, and pressing it from the keyboard keeps the bar
-until focus leaves. The text-selection toolbar renders through a `Portal` under `document.body`,
+hides when the main bar is under 24 rem wide. The text-selection toolbar renders through a `Portal` under `document.body`,
 above the bar, and hides (a `MutationObserver` while it shows) when its selection's pane turns
 hidden or inert. Everything in a bar fits its 36 px, focus rings included: bar buttons are
 `size-7`, and the session title floats a rename failure under the field
 (`floatError`).
+
+The rows under the bar (Files, PDF, PDF search and Notes toolbars) are 33 px with a mouse: 28 px
+controls (`size-7`, `h-7`), 2 px above and below, and the border. Touch keeps the 44 px targets.
 
 ## PDF area selection
 

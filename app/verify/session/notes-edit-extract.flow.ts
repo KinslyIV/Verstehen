@@ -113,6 +113,7 @@ test('notes-edit-extract', async ({ page, request, projectFolder, pickedNote }, 
 	await page.keyboard.press('Enter');
 	await page.keyboard.type('Limits describe approach.');
 	await expectSaved(page);
+	expect((await page.getByTestId('notes-toolbar').boundingBox())!.height).toBe(33);
 	await expect
 		.poll(() => readFile(pickedNote, 'utf8'))
 		.toBe('# Lecture notes\n\nLimits describe approach.\n');
