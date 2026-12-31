@@ -17,7 +17,6 @@ from verstehen.jobs.workers.headless import (
     demo_frame_document,
     sandboxed_host_page,
 )
-from verstehen.session.code_demos import demo_state
 from verstehen.store.code_demos import CodeDemo
 
 pytestmark = pytest.mark.slow
@@ -65,6 +64,7 @@ def demo(title: str, html: str) -> CodeDemo:
         draft=None,
         draft_error=None,
         link_token=TOKEN,
+        revision=1,
         created_at="2026-12-30T00:00:00+00:00",
         updated_at="2026-12-30T00:00:00+00:00",
     )
@@ -192,9 +192,10 @@ class LinkServer:
         self.deleted = False
 
     def change(self, **fields: object) -> None:
-        self.demo = self.demo.model_copy(
-            update={"updated_at": f"2026-12-30T00:00:0{self.page_loads}.5", **fields}
-        )
+        """Change the demo as the store does: the revision grows when the served copy changes."""
+        changed = self.demo.model_copy(update=fields)
+        grown = self.demo.revision + (changed.shown != self.demo.shown)
+        self.demo = changed.model_copy(update={"revision": grown})
 
     def serve(self, route: Route) -> None:
         path = route.request.url.removeprefix(ORIGIN)
@@ -204,12 +205,10 @@ class LinkServer:
             if self.status_error:
                 route.fulfill(status=500, body="")
                 return
-            state = demo_state(self.demo)
             route.fulfill(
                 json={
-                    "state": state,
                     "has_copy": self.demo.shown is not None,
-                    "updated_at": self.demo.updated_at,
+                    "revision": self.demo.revision,
                 }
             )
         else:
@@ -231,10 +230,31 @@ def watching_a_link(
             args=SANDBOXED_FRAME_ARGS,
         )
         page = browser.new_page()
+        page.add_init_script(RECORD_BLOB_URLS)
         page.route(f"{ORIGIN}/**", server.serve)
         page.goto(f"{ORIGIN}/demos/{TOKEN}")
         act(page)
         browser.close()
+
+
+RECORD_BLOB_URLS = """
+window.blobUrls = { created: [], revoked: [] };
+for (const name of ['createObjectURL', 'revokeObjectURL']) {
+  const original = URL[name];
+  const list = name === 'createObjectURL' ? 'created' : 'revoked';
+  URL[name] = function (value) {
+    const result = original.call(URL, value);
+    window.blobUrls[list].push(typeof value === 'string' ? value : result);
+    return result;
+  };
+}
+"""
+
+
+def frame_is_gone_and_its_blob_url_revoked(page: Page) -> None:
+    expect(page.locator("iframe")).to_have_count(0)
+    urls = page.evaluate("window.blobUrls")
+    assert urls["created"] and urls["created"][0] in urls["revoked"]
 
 
 def shows(page: Page, text: str) -> None:
@@ -257,6 +277,39 @@ def test_the_link_page_reloads_when_the_working_copy_changes(
         server.change(html=OUT.format("two"))
         shows(page, "two")
         assert server.page_loads == 2
+
+    watching_a_link(monkeypatch, server, act)
+
+
+def test_a_copy_that_passed_and_was_followed_by_a_failing_draft_between_two_polls_is_shown(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    server = LinkServer(demo("Copy", OUT.format("one")))
+
+    def act(page: Page) -> None:
+        shows(page, "one")
+        server.change(html=OUT.format("two"))
+        server.change(draft=OUT.format("bad"), draft_error="boom")
+        shows(page, "two")
+        assert server.page_loads == 2
+
+    watching_a_link(monkeypatch, server, act)
+
+
+def test_an_unchecked_demo_that_passes_with_the_same_content_is_not_reloaded(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    waiting = demo("Copy", OUT.format("same")).model_copy(
+        update={"html": None, "draft": OUT.format("same")}
+    )
+    server = LinkServer(waiting)
+
+    def act(page: Page) -> None:
+        shows(page, "same")
+        server.change(html=OUT.format("same"), draft=None)
+        settled(page)
+        shows(page, "same")
+        assert server.page_loads == 1
 
     watching_a_link(monkeypatch, server, act)
 
@@ -292,7 +345,7 @@ def test_a_demo_rejected_before_it_ever_passed_says_so_and_shows_the_fix_when_it
         expect(page.get_by_text("This demo failed its check.")).to_be_visible(
             timeout=5000
         )
-        expect(page.locator("iframe")).to_be_hidden()
+        frame_is_gone_and_its_blob_url_revoked(page)
         server.change(html=OUT.format("fixed"), draft=None, draft_error=None)
         shows(page, "fixed")
 
@@ -306,7 +359,7 @@ def test_a_deleted_demo_is_said_to_be_deleted(monkeypatch: pytest.MonkeyPatch):
         shows(page, "one")
         server.deleted = True
         expect(page.get_by_text("This demo was deleted.")).to_be_visible(timeout=5000)
-        expect(page.locator("iframe")).to_be_hidden()
+        frame_is_gone_and_its_blob_url_revoked(page)
 
     watching_a_link(monkeypatch, server, act)
 

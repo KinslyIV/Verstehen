@@ -4,6 +4,21 @@ import { getCodeDemo, listCodeDemos, type CodeDemoItem } from '#lib/api/client.j
 
 export const CODE_DEMOS_CHANGED = 'verstehen:code-demos-changed';
 
+/** What the learner of one Code session has not noticed yet; it outlives the controller. */
+class DemoNotices {
+	/** A demo arrived or failed while the Demos tab was out of sight. */
+	unseen = $state(false);
+	/** Demos that failed their check since the chooser was last opened. */
+	unopened = new SvelteSet<string>();
+}
+
+const notices = new SvelteMap<string, DemoNotices>();
+
+/** Forget every session's unnoticed demos (tests start from none). */
+export function clearDemoNotices(): void {
+	notices.clear();
+}
+
 /** One Code session's demos: the list, the selected demo's checked copy, and what is new.
  * The backend checks an unchecked demo as soon as an engine can; this only reads the outcome.
  */
@@ -17,10 +32,7 @@ export class CodeDemosController {
 	arrived = $state(false);
 	/** A demo failed its check after the first read; the layout takes it and clears it. */
 	failed = $state(false);
-	/** A demo arrived or failed while the Demos tab was out of sight. */
-	unseen = $state(false);
-	/** Demos that failed their check since the chooser was last opened. */
-	unopened = new SvelteSet<string>();
+	private notices: DemoNotices;
 	/** A failed demo other than the selected one is waiting in the chooser. */
 	chooserDot = $derived([...this.unopened].some((id) => id !== this.selectedId));
 	selected = $derived(this.demos.find((demo) => demo.id === this.selectedId) ?? null);
@@ -31,6 +43,8 @@ export class CodeDemosController {
 	private detailRequest?: AbortController;
 
 	constructor(readonly sessionId: string) {
+		this.notices = notices.get(sessionId) ?? new DemoNotices();
+		notices.set(sessionId, this.notices);
 		window.addEventListener(CODE_DEMOS_CHANGED, this.onChanged);
 		void this.refresh();
 	}
@@ -39,6 +53,18 @@ export class CodeDemosController {
 		const id = (event as CustomEvent<string>).detail;
 		if (!id || id === this.sessionId) void this.refresh();
 	};
+
+	get unseen(): boolean {
+		return this.notices.unseen;
+	}
+
+	set unseen(value: boolean) {
+		this.notices.unseen = value;
+	}
+
+	get unopened(): SvelteSet<string> {
+		return this.notices.unopened;
+	}
 
 	select(id: string): void {
 		this.unopened.delete(id);

@@ -40,6 +40,9 @@ silent, each with the alternative:
   every 10 seconds, which keeps an idle backend alive without a held connection; the demo's own
   frame has `connect-src https:` only and cannot reach it. A held request needed shutdown handling and
   a connection per open page, and one never-ending response kept the tab's spinner running.
+- The served copy has a `revision` column (in migration 0037, not yet merged) that the page compares on
+  every poll. Comparing `updated_at` or the state missed a copy that passed and was followed by a failing
+  draft between two polls, and reloaded when the same content passed its check.
 - The desktop page's CSP carries a `media-src` equal to the demo policy's (plus `'self'`), because a
   demo's frame inherits the page's policy; a test fails if the page policy is stricter than the demo
   policy.

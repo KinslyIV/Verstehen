@@ -2,9 +2,10 @@ import hmac
 import secrets
 from collections.abc import Sequence
 from datetime import UTC, datetime
-from typing import Any, Literal
+from typing import Any
 from uuid import uuid4
 
+from aiosqlite import Connection
 from pydantic import BaseModel
 
 from verstehen.store.database import Database
@@ -24,6 +25,7 @@ class CodeDemo(BaseModel):
     draft: str | None
     draft_error: str | None
     link_token: str
+    revision: int
     created_at: str
     updated_at: str
 
@@ -37,12 +39,18 @@ class CodeDemo(BaseModel):
     @property
     def shown(self) -> str | None:
         """The copy the learner sees: a draft waiting for its check, else the last working copy."""
-        if self.draft is not None and self.draft_error is None:
-            return self.draft
-        return self.html
+        return served_copy(self.html, self.draft, self.draft_error)
 
 
-COLUMNS = "id, session_id, title, html, draft, draft_error, link_token, created_at, updated_at"
+def served_copy(
+    html: str | None, draft: str | None, draft_error: str | None
+) -> str | None:
+    if draft is not None and draft_error is None:
+        return draft
+    return html
+
+
+COLUMNS = "id, session_id, title, html, draft, draft_error, link_token, revision, created_at, updated_at"
 
 
 def demo_from_row(row: Sequence[Any]) -> CodeDemo:
@@ -54,17 +62,35 @@ def demo_from_row(row: Sequence[Any]) -> CodeDemo:
         draft=row[4],
         draft_error=row[5],
         link_token=row[6],
-        created_at=row[7],
-        updated_at=row[8],
+        revision=row[7],
+        created_at=row[8],
+        updated_at=row[9],
     )
 
 
 class LinkStatus(BaseModel):
-    """What a demo's link page needs to know: the demo's state and last change, never its HTML."""
+    """What a demo's link page needs to know, never its HTML: whether a copy is served, and which."""
 
-    state: Literal["checked", "unchecked", "rejected"]
     has_copy: bool
-    updated_at: str
+    revision: int
+
+
+async def next_revision(
+    connection: Connection,
+    where: str,
+    key: tuple[str, ...],
+    served: str | None,
+) -> int | None:
+    """The revision after a write: it grows only when the served copy's content changes.
+    None when no demo matches.
+    """
+    async with connection.execute(
+        f"SELECT html, draft, draft_error, revision FROM code_demos WHERE {where}", key
+    ) as cursor:
+        row = await cursor.fetchone()
+    if row is None:
+        return None
+    return row[3] if served_copy(*row[:3]) == served else row[3] + 1
 
 
 class TooManyDemos(Exception):
@@ -110,20 +136,15 @@ class CodeDemosStore:
         """The state of the demo whose link this is, read without its HTML."""
         async with self.database.read() as connection:
             async with connection.execute(
-                "SELECT link_token, draft IS NOT NULL, draft_error IS NOT NULL, "
-                "html IS NOT NULL, updated_at FROM code_demos WHERE link_token = ?",
+                "SELECT link_token, revision, "
+                "(draft IS NOT NULL AND draft_error IS NULL) OR html IS NOT NULL "
+                "FROM code_demos WHERE link_token = ?",
                 (token,),
             ) as cursor:
                 row = await cursor.fetchone()
         if row is None or not hmac.compare_digest(row[0].encode(), token.encode()):
             return None
-        has_draft, rejected, has_html, updated_at = row[1:]
-        state = "checked" if not has_draft else "rejected" if rejected else "unchecked"
-        return LinkStatus(
-            state=state,
-            has_copy=bool(has_html) or state == "unchecked",
-            updated_at=updated_at,
-        )
+        return LinkStatus(has_copy=bool(row[2]), revision=row[1])
 
     async def unchecked(self) -> list[CodeDemo]:
         """Every demo still waiting for its first check, oldest first."""
@@ -173,13 +194,20 @@ class CodeDemosStore:
                 if await cursor.fetchone() is None:
                     return None
             now = datetime.now(UTC).isoformat()
-            async with connection.execute(
-                "UPDATE code_demos SET html = ?, draft = ?, draft_error = ?, updated_at = ? "
-                f"WHERE session_id = ? AND title = ? RETURNING {COLUMNS}",
-                (html, draft, draft_error, now, session_id, title),
-            ) as cursor:
-                row = await cursor.fetchone()
-            if row is not None:
+            revision = await next_revision(
+                connection,
+                "session_id = ? AND title = ?",
+                (session_id, title),
+                served_copy(html, draft, draft_error),
+            )
+            if revision is not None:
+                async with connection.execute(
+                    "UPDATE code_demos SET html = ?, draft = ?, draft_error = ?, revision = ?, "
+                    f"updated_at = ? WHERE session_id = ? AND title = ? RETURNING {COLUMNS}",
+                    (html, draft, draft_error, revision, now, session_id, title),
+                ) as cursor:
+                    row = await cursor.fetchone()
+                assert row is not None
                 return demo_from_row(row)
             async with connection.execute(
                 "SELECT COUNT(*) FROM code_demos WHERE session_id = ?", (session_id,)
@@ -196,11 +224,12 @@ class CodeDemosStore:
                 draft=draft,
                 draft_error=draft_error,
                 link_token=secrets.token_urlsafe(LINK_TOKEN_BYTES),
+                revision=1,
                 created_at=now,
                 updated_at=now,
             )
             await connection.execute(
-                f"INSERT INTO code_demos ({COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                f"INSERT INTO code_demos ({COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (*demo.model_dump().values(),),
             )
             return demo
@@ -215,10 +244,23 @@ class CodeDemosStore:
     ) -> CodeDemo | None:
         """Record a check's outcome; None when the demo is gone."""
         async with self.database.transaction() as connection:
+            revision = await next_revision(
+                connection, "id = ?", (demo_id,), served_copy(html, draft, draft_error)
+            )
+            if revision is None:
+                return None
             async with connection.execute(
-                "UPDATE code_demos SET html = ?, draft = ?, draft_error = ?, updated_at = ? "
-                f"WHERE id = ? RETURNING {COLUMNS}",
-                (html, draft, draft_error, datetime.now(UTC).isoformat(), demo_id),
+                "UPDATE code_demos SET html = ?, draft = ?, draft_error = ?, revision = ?, "
+                f"updated_at = ? WHERE id = ? RETURNING {COLUMNS}",
+                (
+                    html,
+                    draft,
+                    draft_error,
+                    revision,
+                    datetime.now(UTC).isoformat(),
+                    demo_id,
+                ),
             ) as cursor:
                 row = await cursor.fetchone()
-        return None if row is None else demo_from_row(row)
+        assert row is not None
+        return demo_from_row(row)

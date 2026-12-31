@@ -238,17 +238,21 @@ database.
   of its own; the blob frame inherits it intersected with the demo's meta CSP, so the demo itself can reach
   `https:` only and never the app's origin. It sets no cookie and grants no other route.
 - **Link status.** After load the page's script asks `GET /demos/{token}/status` every 10 s (same access
-  rules; `{state, has_copy, updated_at}` read from the store without the HTML, `no-store`). Each request ends
+  rules; `{has_copy, revision}` read from the store without the HTML, `no-store`). Each request ends
   at once and restarts the idle timer, so an open page keeps an idle backend running without a held
-  connection. A changed copy reloads the page (a rejected draft beside a working copy does not); a demo that
-  never passed says "This demo failed its check."; a 404 says "This demo was deleted."; an unanswered poll
-  changes nothing. The demo's frame can reach `https:` only, so it never sees this route. `HideDemoLinks` in
+  connection. The served copy has its own `revision` (a column of `code_demos`): it grows when a write changes the
+  served copy's content and stays when the same content passes its check or a draft is rejected beside
+  it, so the page reloads exactly when it shows a stale copy. A demo that never passed removes the frame,
+  revokes its blob URL and says "This demo failed its check."; a 404 does the same with "This demo was
+  deleted."; an unanswered poll changes nothing. The demo's frame can reach `https:` only, so it never sees this route. `HideDemoLinks` in
   `logs.py` replaces the token in `uvicorn.access` records and drops the status polls.
 - **Frontend.** The Demos tab (`CodeDemosController`, `DemosPanel`) shows the selected demo's checked copy in
   `jobs/demo-frame.svelte`, the frame the lesson demo card also uses, with a chooser, a "failed check" banner
   and a "not checked yet" banner (the backend does the checking; the tab never asks for one). A demo that
   fails its check never moves the selection or opens the panel: the tab gets the dot, or, with Demos in front,
-  the chooser button does until the chooser is opened; the failed entry reads "failed check" in red. Detail requests
+  the chooser button does until the chooser is opened; with the panel closed, the panel toggle and the header's
+  Demos button do until Demos is opened. The failed entry reads "failed check" in red. Both signals are kept per
+  session in memory, so they survive switching sessions. Detail requests
   are gated, so a response that finishes late never replaces a newer demo. An arrival (a checked demo that is new or changed after the first read) selects the
   demo; the lesson layout opens a closed panel on **Demos** or, when the panel is open elsewhere, dots the tab
   (cleared when Demos is in front). It never moves keyboard focus.
@@ -392,7 +396,7 @@ lag, delivered offset, reconcile, access refusals, WebSocket round trip, fonts),
 fixture font `app/src/lib/code/fixtures/verstehen-ligature-test.ttf` was generated for this repo
 (AGPL). Frontend lifecycle tests live in `live-xterm.svelte.test.ts`. The `code-session`,
 `code-session-files`, and `code-terminal-settings` flows cover switching sessions, the Files panel,
-and terminal accessibility settings; `code-demos` covers `show_demo` through a fake agent, the Demos tab, a failed check and its fix, `new Function`/`http:`/`localStorage` refusals, a deferred check finished later, the link page (no token inside the frame) and its "deleted" message ([feature map](../feature-map.md#code-sessions)). Backend demo tests are in `backend/tests/terminal/test_code_demos.py` and, in real Chromium, `test_code_demo_link_browser.py`; the fake agent runs `demo <file>` as a `show_demo` call.
+and terminal accessibility settings; `code-demos` covers `show_demo` through a fake agent, the Demos tab, a failed check and its fix, `new Function`/`http:`/`localStorage` refusals, a deferred check finished later, the link page (no token inside the frame), its reload on a changed copy and its "deleted" message, driven with the page's own clock ([feature map](../feature-map.md#code-sessions)); each of its four tests seeds its own session and fits the normal 30 s limit. Backend demo tests are in `backend/tests/terminal/test_code_demos.py` and, in real Chromium, `test_code_demo_link_browser.py`; the fake agent runs `demo <file>` as a `show_demo` call.
 
 ## Traps
 

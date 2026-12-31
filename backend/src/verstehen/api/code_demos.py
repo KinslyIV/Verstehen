@@ -32,18 +32,18 @@ LINK_PAGE_POLICY = (
     "connect-src 'self' https:; frame-src blob:; frame-ancestors 'none'; base-uri 'none'; "
     "form-action 'none'"
 )
-# Polls the status route. A new working copy reloads the page; a demo with no working copy
-# says it failed its check; a deleted one says so; no answer from the backend changes nothing.
+# Polls the status route. A new served copy reloads the page; a demo with no working copy or a
+# deleted one removes the frame and says so; no answer from the backend changes nothing.
 LINK_PAGE_SCRIPT = r"""(function () {
   var shown = JSON.parse(document.getElementById('demo').textContent);
   var frame = document.getElementById('frame');
   var note = document.getElementById('note');
-  frame.src = URL.createObjectURL(new Blob([shown.document], { type: 'text/html' }));
+  var address = URL.createObjectURL(new Blob([shown.document], { type: 'text/html' }));
+  frame.src = address;
   var statusUrl = location.pathname.replace(/\/$/, '') + '/status';
-  var seen = { state: shown.state, updated_at: shown.updated_at };
-  var failed = false;
   var say = function (text) {
-    frame.hidden = true;
+    frame.remove();
+    URL.revokeObjectURL(address);
     note.textContent = text;
     note.hidden = false;
   };
@@ -56,11 +56,8 @@ LINK_PAGE_SCRIPT = r"""(function () {
         if (response.status === 404) return say('This demo was deleted.');
         if (!response.ok) continue;
         var status = await response.json();
-        if (!status.has_copy) { failed = true; say('This demo failed its check.'); continue; }
-        var changed = status.updated_at !== seen.updated_at;
-        var sameCopy = status.state === 'rejected' && seen.state !== 'unchecked' && !failed;
-        if (changed && !sameCopy) return location.reload();
-        seen = { state: status.state, updated_at: status.updated_at };
+        if (!status.has_copy) say('This demo failed its check.');
+        else if (status.revision !== shown.revision) return location.reload();
       } catch (error) {}
     }
   })();
@@ -128,8 +125,7 @@ def link_page(demo: CodeDemo) -> str:
     name = escape(demo.title)
     shown = {
         "document": demo_frame_document(html),
-        "state": demo_state(demo),
-        "updated_at": demo.updated_at,
+        "revision": demo.revision,
         "poll_ms": int(STATUS_POLL_SECONDS * 1000),
     }
     data = json.dumps(shown).replace("<", "\\u003c")

@@ -183,13 +183,13 @@ merges.
   - `test_dismissing_a_terminal_appearance_proposal_changes_nothing` and
     `test_terminal_appearance_refuses_values_the_settings_would_reject` use `proposal_context`, see the
     entry above; not run again here.
-- **`job-demo` takes 22-27 s of its 30 s timeout at load 8 (2026-12-31).** Both of its tests failed
+- **`job-demo` took 22-27 s of its 30 s timeout at load 8 (2026-12-31); fixed.** Both of its tests failed
   once in `make verify`, and again in two of four repeats while another suite pushed the load to 10
-  (both tests: "Test timeout of 30000ms exceeded", no failed assertion). The base commit and this branch
-  take the same time under the same four busy loops (23-26 s and 22-27 s), and 11-21 s on a quiet
-  machine, so the Code demos change does not cause it. The flow has no fixed waits; the first test runs
-  a real Chromium check plus the whole zoom and invert path. Open: split the first test or seed its demo
-  card as the second test does, which the user may prefer to a longer timeout.
+  (no failed assertion). The base commit and the Code demos branch took the same time, so no
+  change on a branch caused it: the first test ran a real Chromium check plus the whole zoom and invert path.
+  The zoom and invert path is now its own test (`job-demo zoom and invert`) on a seeded demo card, like the
+  third test, with every assertion kept (the invert key is the seeded entry's id instead of the job's). `job-demo` keeps one short test that runs the agent and the real
+  check. On a quiet machine the two tests take 9 s and 7 s.
 - **Lesson demos are checked as top-level pages (2026-12-30).** Only Code demos are checked inside the
   sandboxed frame with the display policy. A lesson demo that uses `new Function`, an `http:` resource
   or `localStorage` passes its check and can then fail in the card (the card's frame is sandboxed and

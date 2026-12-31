@@ -6,6 +6,7 @@ CREATE TABLE code_demos (
     draft TEXT,
     draft_error TEXT,
     link_token TEXT NOT NULL UNIQUE,
+    revision INTEGER NOT NULL DEFAULT 1,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
     UNIQUE (session_id, title),

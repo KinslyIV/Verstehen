@@ -650,7 +650,7 @@ def test_the_link_page_runs_the_demo_in_a_sandbox_and_sets_nothing_in_the_browse
     assert token not in page.text
     shown = json.loads(demo_json(page.text))
     assert shown["document"] == demo_frame_document(GOOD)
-    assert shown["state"] == "unchecked" and shown["poll_ms"] == 10_000
+    assert shown["revision"] == 1 and shown["poll_ms"] == 10_000
     assert page.headers["referrer-policy"] == "no-referrer"
     assert page.headers["cache-control"] == "no-store"
     assert "default-src 'none'" in page.headers["content-security-policy"]
@@ -761,8 +761,7 @@ def test_the_status_route_answers_the_state_without_the_html_or_the_token(
 
     status = link_status(client, token)
 
-    assert status["state"] == "unchecked" and status["has_copy"] is True
-    assert set(status) == {"state", "has_copy", "updated_at"}
+    assert status == {"has_copy": True, "revision": 1}
     assert "passed" in text
     page = visit(client, f"/demos/{token}/status")
     assert token not in page.text and GOOD not in page.text
@@ -770,23 +769,36 @@ def test_the_status_route_answers_the_state_without_the_html_or_the_token(
     assert page.headers["content-type"].startswith("application/json")
 
 
-def test_the_status_follows_a_demo_through_a_working_copy_a_rejected_draft_and_a_fix(
+def test_the_revision_stays_when_the_same_content_passes_its_check_later(
     client: Backend, tmp_path: Path, window: Window
 ):
     open_pane(client, tmp_path)
     window.open = False
     token = link_of(answer(show(client, html=GOOD))).rsplit("/", 1)[1]
-    assert link_status(client, token)["state"] == "unchecked"
+    waiting = link_status(client, token)
 
     window.open = True
     run_waiting_checks(client)
-    checked = link_status(client, token)
-    assert checked["state"] == "checked" and checked["has_copy"]
 
+    assert link_status(client, token) == waiting
+
+
+def test_the_revision_grows_with_each_new_served_copy_and_not_with_a_rejected_draft(
+    client: Backend, tmp_path: Path, window: Window
+):
+    open_pane(client, tmp_path)
+    window.open = False
+    token = link_of(answer(show(client, html=GOOD))).rsplit("/", 1)[1]
+    first = link_status(client, token)
+
+    show(client, html=GOOD + "<p>more</p>")
+    second = link_status(client, token)
+    window.open = True
+    run_waiting_checks(client)
     show(client, html=BROKEN)
-    rejected = link_status(client, token)
-    assert rejected["state"] == "rejected" and rejected["has_copy"]
-    assert rejected["updated_at"] != checked["updated_at"]
+
+    assert second["revision"] == first["revision"] + 1
+    assert link_status(client, token) == second
 
 
 def test_a_demo_rejected_before_it_ever_passed_has_no_copy_to_show(

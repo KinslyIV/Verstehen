@@ -211,6 +211,24 @@ async def main():
 asyncio.run(main())
 `;
 
+const seedCodeDemosSource = `
+import asyncio
+import json
+import sys
+from pathlib import Path
+from verstehen.store.code_demos import CodeDemosStore
+from verstehen.store.database import open_database
+
+async def main():
+    spec = json.loads(Path(sys.argv[3]).read_text())
+    async with open_database(Path(sys.argv[1]) / "verstehen.db") as database:
+        store = CodeDemosStore(database)
+        for demo in spec:
+            await store.save(sys.argv[2], demo["title"], html=demo["html"], draft=None, draft_error=None, limit=50)
+
+asyncio.run(main())
+`;
+
 const seedGraphSource = `
 import asyncio
 import json
@@ -347,6 +365,8 @@ export const test = base.extend<
 		verifyCookie: void;
 		appendEntries: (sessionId: string, entries: Entry[]) => Promise<void>;
 		seedGraph: (seed: GraphSeed) => Promise<void>;
+		/** Saves demos that already passed their check in a Code session, the first the oldest. */
+		seedCodeDemos: (sessionId: string, demos: { title: string; html: string }[]) => Promise<void>;
 		expectedStatuses: number[];
 		/** The flow goes offline on purpose, so refused requests are not browser errors. */
 		goesOffline: boolean;
@@ -470,6 +490,17 @@ export const test = base.extend<
 			await runFile(
 				resolve(appDirectory, '../backend/.venv/bin/python'),
 				['-c', appendEntries, dataDirectory, sessionId, file],
+				{ env: { ...process.env, VERSTEHEN_DATA_DIR: dataDirectory } }
+			);
+		});
+	},
+	seedCodeDemos: async ({ dataDirectory }, use) => {
+		await use(async (sessionId, demos) => {
+			const file = resolve(dataDirectory, 'seed-code-demos.json');
+			await writeFile(file, JSON.stringify(demos));
+			await runFile(
+				resolve(appDirectory, '../backend/.venv/bin/python'),
+				['-c', seedCodeDemosSource, dataDirectory, sessionId, file],
 				{ env: { ...process.env, VERSTEHEN_DATA_DIR: dataDirectory } }
 			);
 		});

@@ -27,7 +27,8 @@ agent -> marimo tool (from plugin) -> check -> saved copy -> Marimo tab
 4. The offline guard is off for Code session notebooks. **Trust local Python execution** is still
    required, and the server stays on loopback behind its private URL.
 5. A new demo opens the panel only if it is closed. Otherwise its tab gets a dot. Keyboard focus
-   never moves.
+   never moves. A demo that fails its check never opens the panel: while it is closed, the control
+   that opens it (and the header's Demos button) gets the dot until the learner opens Demos.
 
 ## Behavior
 
@@ -41,8 +42,9 @@ agent -> marimo tool (from plugin) -> check -> saved copy -> Marimo tab
 4. **No window open:** the demo is saved as unchecked and the tool returns a private local URL for
    the browser. A small wrapper page holds the demo in a sandboxed frame, so it cannot act as the
    app, and asks a small status route every 10 seconds. Every request restarts the idle timer, so the
-   backend stays up while the page is open and for 15 minutes after. A changed working copy reloads
-   the page; a deleted demo or one that never passed is said so. The check runs when a window
+   backend stays up while the page is open and for 15 minutes after. A new served copy (each has
+   its own revision) reloads the page; a deleted demo or one that never passed removes the frame and
+   says so. The check runs when a window
    next opens. The URL is stable: it works again once an agent call or the app starts the backend,
    if the backend gets its usual port back.
    **List:** newest first; an updated demo keeps its entry. No remove action. Deleting the session

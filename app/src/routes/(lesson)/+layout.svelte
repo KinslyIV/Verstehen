@@ -569,12 +569,12 @@
 		{/if}
 	</div>
 {/snippet}
-{#snippet demosDot()}
+{#snippet demosDot(testid: string)}
 	<span
 		class="absolute top-1 right-1 size-1.5 rounded-full bg-primary"
 		role="status"
 		aria-label="New demo"
-		data-testid="demos-dot"
+		data-testid={testid}
 	></span>
 {/snippet}
 {#snippet panelToggle()}
@@ -587,10 +587,11 @@
 			: `Open right panel · ${panelTabs.find((tab) => tab.value === shownTab)?.label}`}
 		aria-expanded={panelOpen}
 		data-panel-toggle
-		class="text-muted-foreground hover:text-foreground aria-expanded:bg-transparent"
+		class="relative text-muted-foreground hover:text-foreground aria-expanded:bg-transparent"
 		onclick={() => void toggleFromHeader()}
 	>
 		<PanelRight class="size-4" />
+		{#if !panelOpen && watched?.demos?.unseen}{@render demosDot('panel-toggle-dot')}{/if}
 	</Button>
 {/snippet}
 {#snippet topNotices()}
@@ -796,7 +797,7 @@
 										>
 											<Icon class="size-4" />
 											{#if value === 'demos' && watched?.demos?.unseen}
-												{@render demosDot()}
+												{@render demosDot('demos-dot')}
 											{/if}
 										</Button>
 									{/each}
@@ -862,13 +863,16 @@
 											size="sm"
 											aria-label={`Open ${label}`}
 											title={value === 'side-chat' ? 'Side chat (Ctrl+J)' : label}
-											class="gap-1.5 px-2 text-[13px] text-muted-foreground"
+											class="relative gap-1.5 px-2 text-[13px] text-muted-foreground"
 											data-open-tab={value}
 											onclick={() => void toggleFromHeader(value)}
 										>
 											<Icon class="size-4" aria-hidden="true" /><span class="@max-3xl:sr-only">
 												{label}
 											</span>
+											{#if value === 'demos' && watched?.demos?.unseen}
+												{@render demosDot('header-demos-dot')}
+											{/if}
 										</Button>
 									{/each}
 								</div>
@@ -959,7 +963,7 @@
 												{label}
 											</span>
 											{#if value === 'demos' && watched?.demos?.unseen}
-												{@render demosDot()}
+												{@render demosDot('demos-dot')}
 											{/if}
 										</Tabs.Trigger>
 									{/each}
