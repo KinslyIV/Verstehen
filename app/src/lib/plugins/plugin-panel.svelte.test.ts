@@ -31,6 +31,12 @@ const props = (extra: Partial<{ sessionId: string; itemId: string }> = {}) => ({
 	...extra
 });
 
+/** Props the test can change while the component stays mounted, as the layout does. */
+function changing(extra: Partial<{ sessionId: string; itemId: string }> = {}) {
+	const state = $state<ReturnType<typeof props> & { itemId?: string }>(props(extra));
+	return state;
+}
+
 test('the_panel_mounts_with_its_session_and_the_item_it_was_opened_for', async () => {
 	const seen: PanelMountContext[] = [];
 	install((container, context) => {
@@ -58,9 +64,10 @@ test('a_later_request_reaches_the_listener_of_the_mounted_panel', async () => {
 	install((_container, context) => {
 		context.onSelectItem((itemId) => heard.push(itemId));
 	});
-	const screen = await render(PluginPanel, props());
+	const state = changing();
+	await render(PluginPanel, state);
 	await new Promise((resolve) => setTimeout(resolve, 20));
-	await screen.rerender({ ...props({ itemId: 'n2' }) });
+	state.itemId = 'n2';
 	await expect.poll(() => heard).toEqual(['n2']);
 });
 
@@ -72,9 +79,10 @@ test('a_listener_that_throws_does_not_stop_the_others_or_the_panel', async () =>
 		});
 		context.onSelectItem((itemId) => heard.push(itemId));
 	});
-	const screen = await render(PluginPanel, props());
+	const state = changing();
+	await render(PluginPanel, state);
 	await new Promise((resolve) => setTimeout(resolve, 20));
-	await screen.rerender({ ...props({ itemId: 'n2' }) });
+	state.itemId = 'n2';
 	await expect.poll(() => heard).toEqual(['n2']);
 });
 
@@ -124,4 +132,55 @@ test('a_mount_that_rejects_shows_its_message_too', async () => {
 	});
 	await render(PluginPanel, props());
 	await expect.element(page.getByTestId('plugin-panel-failure')).toHaveTextContent('async failure');
+});
+
+test('a_selection_made_before_an_async_mount_registers_its_listener_is_heard_once_it_does', async () => {
+	const heard: string[] = [];
+	let register!: () => void;
+	install(
+		(_container, context) =>
+			new Promise<void>((resolve) => {
+				register = () => {
+					context.onSelectItem((itemId) => heard.push(itemId));
+					resolve();
+				};
+			})
+	);
+	const state = changing({ itemId: 'n1' });
+	await render(PluginPanel, state);
+	await new Promise((resolve) => setTimeout(resolve, 20));
+	state.itemId = 'n2';
+	await new Promise((resolve) => setTimeout(resolve, 5));
+	state.itemId = 'n3';
+	await new Promise((resolve) => setTimeout(resolve, 20));
+	expect(heard).toEqual([]);
+	register();
+	expect(heard).toEqual(['n3']);
+});
+
+test('the_item_a_panel_mounted_with_is_not_delivered_to_its_listener_again', async () => {
+	const heard: string[] = [];
+	install((_container, context) => {
+		context.onSelectItem((itemId) => heard.push(itemId));
+	});
+	await render(PluginPanel, props({ itemId: 'n1' }));
+	await new Promise((resolve) => setTimeout(resolve, 30));
+	expect(heard).toEqual([]);
+});
+
+test('a_listener_registered_after_the_mount_ended_is_ignored_and_never_reaches_the_next_mount', async () => {
+	const heard: string[] = [];
+	const late: Array<() => void> = [];
+	install((_container, context) => {
+		late.push(() => context.onSelectItem((itemId) => heard.push(`late:${itemId}`)));
+	});
+	const state = changing({ sessionId: 's1' });
+	await render(PluginPanel, state);
+	await expect.poll(() => late.length).toBe(1);
+	state.sessionId = 's2';
+	await expect.poll(() => late.length).toBe(2);
+	late[0]();
+	state.itemId = 'n9';
+	await new Promise((resolve) => setTimeout(resolve, 20));
+	expect(heard).toEqual([]);
 });

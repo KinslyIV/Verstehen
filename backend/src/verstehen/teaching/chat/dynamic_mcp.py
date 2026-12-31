@@ -10,12 +10,14 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True)
 class OfferedTool:
-    """A tool an MCP server offers for one request only; `run` answers with the text the agent reads."""
+    """A checked MCP tool definition an MCP server offers, and `run`, which answers with the text the agent reads."""
 
-    name: str
-    description: str
-    input_schema: dict[str, Any]
+    definition: types.Tool
     run: Callable[[dict[str, Any]], Awaitable[str]]
+
+    @property
+    def name(self) -> str:
+        return self.definition.name
 
 
 # Lists the tools to offer now, given the names of the server's own tools.
@@ -35,17 +37,7 @@ def offering_mcp_server(name: str, offer: OfferTools) -> MCPServer:
         async def list_tools(self) -> list[types.Tool]:
             own = await super().list_tools()
             offered = await offer(frozenset(tool.name for tool in own))
-            return [
-                *own,
-                *(
-                    types.Tool(
-                        name=tool.name,
-                        description=tool.description,
-                        input_schema=tool.input_schema,
-                    )
-                    for tool in offered
-                ),
-            ]
+            return [*own, *(tool.definition for tool in offered)]
 
         async def call_tool(
             self,

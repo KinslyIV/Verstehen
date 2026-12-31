@@ -82,10 +82,8 @@ test('an_announced_item_in_the_session_on_screen_waits_for_its_layout_instead', 
 	nb.announceItem({ panelId: 'book', sessionId: 's1', itemId: 'n1', label: 'New' });
 	expect(sidePanelNotices.messages).toEqual([]);
 	expect(sidePanelNotices.hasUnseen('s1')).toBe(false);
-	expect(sidePanelNotices.takeArrivals('s1')).toMatchObject([
-		{ tab: 'plugin:nb:book', itemId: 'n1' }
-	]);
-	expect(sidePanelNotices.arrivals).toEqual([]);
+	expect(sidePanelNotices.arrivals).toMatchObject([{ tab: 'plugin:nb:book', itemId: 'n1' }]);
+	sidePanelNotices.arrivals = [];
 	leave();
 });
 
@@ -99,6 +97,22 @@ test('stopping_the_plugin_forgets_its_messages_requests_dots_and_arrivals_but_no
 	expect(sidePanelNotices.messages.map((item) => item.tab)).toEqual(['demos']);
 	expect(sidePanelNotices.hasUnseen('s9', 'plugin:nb:book')).toBe(false);
 	expect(sidePanelNotices.hasUnseen('s9', 'demos')).toBe(true);
+	expect(sidePanelNotices.request).toBeNull();
+	sidePanelNotices.forget('s9');
+});
+
+test('unregistering_a_panel_clears_that_tabs_dot_message_and_open_but_keeps_its_sibling_and_the_plugin', () => {
+	const nb = runtime();
+	const unregister = nb.registerPanel(panel());
+	nb.registerPanel(panel({ id: 'book2' }));
+	for (const panelId of ['book', 'book2'])
+		nb.announceItem({ panelId, sessionId: 's9', itemId: 'n1', label: panelId });
+	sidePanelNotices.request = { sessionId: 's9', tab: 'plugin:nb:book', itemId: 'n1', label: '' };
+	unregister();
+	expect(nb.panels.map((item) => item.id)).toEqual(['book2']);
+	expect(sidePanelNotices.hasUnseen('s9', 'plugin:nb:book')).toBe(false);
+	expect(sidePanelNotices.hasUnseen('s9', 'plugin:nb:book2')).toBe(true);
+	expect(sidePanelNotices.messages.map((item) => item.tab)).toEqual(['plugin:nb:book2']);
 	expect(sidePanelNotices.request).toBeNull();
 	sidePanelNotices.forget('s9');
 });

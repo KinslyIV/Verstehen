@@ -34,7 +34,21 @@ def activate(ctx):
             """Always fails."""
             raise RuntimeError("boom")
 
-        return [where_am_i, echo, wait_forever, explode]
+        async def start_late_task() -> str:
+            """Start a task that asks for the calling session after this call ends."""
+
+            async def later():
+                await asyncio.sleep(0.05)
+                try:
+                    await ctx.code_call()
+                    log(ctx, "late call resolved")
+                except RuntimeError:
+                    log(ctx, "late call refused")
+
+            ctx.cleanup(asyncio.ensure_future(later()).cancel)
+            return "started"
+
+        return [where_am_i, echo, wait_forever, explode, start_late_task]
 
     ctx.register_tools(["code"], create)
     ctx.on("session-deleted", lambda session_id: log(ctx, f"deleted {session_id}"))

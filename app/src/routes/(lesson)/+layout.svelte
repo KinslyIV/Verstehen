@@ -229,16 +229,31 @@
 			if (tabVisible(tab.value)) untrack(() => sidePanelNotices.markSeen(id, tab.value));
 		}
 	});
-	/** An item arriving in a tab of this session: a closed panel opens on it, else its tab gets a dot. */
+	/** The tabs are final once the session's record and, for Code, its details are here. */
+	const tabsKnown = $derived(Boolean(watched?.record) && (!isCodeSession || Boolean(sessionFiles)));
+	/** A tab that vanished takes the item waiting for it. */
+	$effect(() => {
+		const item = panelItem;
+		if (item && !tabs.some((tab) => tab.value === item.tab)) panelItem = null;
+	});
+	/** An item arriving in a tab of this session: a closed panel opens on it, else its tab gets a dot.
+	 * It waits while the tab may still appear.
+	 */
 	$effect(() => {
 		const id = watched?.id;
-		if (!id || !sidePanelNotices.arrivals.some((item) => item.sessionId === id)) return;
-		untrack(() => {
-			for (const arrival of sidePanelNotices.takeArrivals(id)) settleArrival(id, arrival);
-		});
+		if (!id) return;
+		for (const arrival of sidePanelNotices.arrivals) {
+			if (arrival.sessionId !== id) continue;
+			const exists = tabs.some((tab) => tab.value === arrival.tab);
+			if (!exists && !tabsKnown) continue;
+			untrack(() => {
+				sidePanelNotices.takeArrival(arrival);
+				if (exists) settleArrival(id, arrival);
+			});
+		}
 	});
 	function settleArrival(sessionId: string, arrival: SidePanelNotice) {
-		if (!tabs.some((tab) => tab.value === arrival.tab) || tabVisible(arrival.tab)) return;
+		if (tabVisible(arrival.tab)) return;
 		if (!phone && !panelOpen) {
 			panelItem = { tab: arrival.tab, itemId: arrival.itemId };
 			openTab(arrival.tab);

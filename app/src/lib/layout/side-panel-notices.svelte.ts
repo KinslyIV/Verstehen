@@ -15,6 +15,8 @@ export interface SidePanelNotice {
 
 export const MAX_SIDE_PANEL_NOTICES = 3;
 export const SIDE_PANEL_NOTICE_MS = 8000;
+/** How long an arrival in the session on screen waits for its tab to exist. */
+export const PENDING_ARRIVAL_MS = 10000;
 
 /** The messages for arrivals in other sessions' side-panel tabs, and the open the learner asked for. */
 class SidePanelNotices {
@@ -22,7 +24,9 @@ class SidePanelNotices {
 	messages = $state.raw<SidePanelNotice[]>([]);
 	/** The place the learner asked to go; the layout takes it once that session's tab can open. */
 	request = $state.raw<SidePanelNotice | null>(null);
-	/** Arrivals in the session on screen, which its layout settles: open the panel or dot the tab. */
+	/** Arrivals in the session on screen, which its layout settles: open the panel or dot the tab.
+	 * One stays until its tab exists, or until `PENDING_ARRIVAL_MS` passes.
+	 */
 	arrivals = $state.raw<SidePanelNotice[]>([]);
 	/** For each session, the tabs holding something the learner has not seen, with the dot's words. */
 	private unseen = new SvelteMap<string, SvelteMap<string, string>>();
@@ -48,8 +52,9 @@ class SidePanelNotices {
 	 */
 	arrived(notice: SidePanelNotice): void {
 		if (clientMode() === 'remote') return;
-		if (this.onScreen(notice.sessionId)) this.arrivals = [...this.arrivals, notice];
-		else this.arrivedOffScreen(notice);
+		if (!this.onScreen(notice.sessionId)) return this.arrivedOffScreen(notice);
+		this.arrivals = [...this.arrivals, notice];
+		setTimeout(() => this.takeArrival(notice), PENDING_ARRIVAL_MS);
 	}
 
 	/** The message and the dot for a session that is not on screen. */
@@ -59,11 +64,10 @@ class SidePanelNotices {
 		this.show(message);
 	}
 
-	/** The arrivals of this session, which the layout now owns. */
-	takeArrivals(sessionId: string): SidePanelNotice[] {
-		const taken = this.arrivals.filter((item) => item.sessionId === sessionId);
-		if (taken.length) this.arrivals = this.arrivals.filter((item) => item.sessionId !== sessionId);
-		return taken;
+	/** The layout settled or dropped this arrival. */
+	takeArrival(notice: SidePanelNotice): void {
+		if (this.arrivals.includes(notice))
+			this.arrivals = this.arrivals.filter((item) => item !== notice);
 	}
 
 	/** Whether the session has something unseen, in one tab or in any. */
@@ -90,11 +94,11 @@ class SidePanelNotices {
 		if (tabs.size === 0) this.unseen.delete(sessionId);
 	}
 
-	/** Forget everything about the tabs whose value starts with `prefix`: their plugin stopped. */
-	forgetTabs(prefix: string): void {
-		const gone = (item: SidePanelNotice) => item.tab.startsWith(prefix);
+	/** Forget everything about the tabs `isGone` accepts: their panel or plugin stopped. */
+	forgetTabs(isGone: (tab: string) => boolean): void {
+		const gone = (item: SidePanelNotice) => isGone(item.tab);
 		for (const [sessionId, tabs] of [...this.unseen]) {
-			for (const tab of [...tabs.keys()]) if (tab.startsWith(prefix)) this.markSeen(sessionId, tab);
+			for (const tab of [...tabs.keys()]) if (isGone(tab)) this.markSeen(sessionId, tab);
 		}
 		this.messages = this.messages.filter((item) => !gone(item));
 		this.arrivals = this.arrivals.filter((item) => !gone(item));
@@ -107,17 +111,19 @@ class SidePanelNotices {
 			this.unseen.delete(sessionId);
 			this.messages = this.messages.filter((item) => item.sessionId !== sessionId);
 			this.arrivals = this.arrivals.filter((item) => item.sessionId !== sessionId);
+			if (this.request?.sessionId === sessionId) this.request = null;
 		} else {
 			this.markSeen(sessionId, tab);
 			this.dismiss(sessionId, tab);
 		}
 	}
 
+	/** The latest message of a session replaces its earlier ones, whatever their tab. */
 	show(notice: SidePanelNotice): void {
-		this.messages = [notice, ...this.without(notice.sessionId, notice.tab)].slice(
-			0,
-			MAX_SIDE_PANEL_NOTICES
-		);
+		this.messages = [
+			notice,
+			...this.messages.filter((item) => item.sessionId !== notice.sessionId)
+		].slice(0, MAX_SIDE_PANEL_NOTICES);
 	}
 
 	dismiss(sessionId: string, tab: string): void {

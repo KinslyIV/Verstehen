@@ -431,7 +431,7 @@ is a session, a tab, an item and a label; nothing in it knows what a demo is or 
 which tab (`demoArrived` in `code/demos.svelte.ts` and a plugin's `announceItem` both call
 `arrived`). The store also holds which tabs of a session have something unseen (`hasUnseen`,
 `unseenLabel`, `markSeen`, `forget`), which the tab and row dots read, and which sessions are on
-screen (`watch`). It keeps the latest message per session and tab and at most three, newest first.
+screen (`watch`). It keeps the latest message per session (whatever its tab; the dots stay per tab) and at most three, newest first.
 `SidePanelNotices` (`components/side-panel-notices.svelte`, mounted once by the lesson layout for
 desktop clients) is one polite `role="status"` region, `fixed` at the top right 3.5 rem below the top
 of the window: under the bars (also when they float in), not over the composer, the question dock or
@@ -450,6 +450,10 @@ only where the Code tabs show), each rendered by `PluginPanel` and kept in the s
 (main pane, narrow labels, phone tab screen, remembered tab). An item announced in the session on screen
 opens a closed panel on its tab with the item handed to the panel (`panelItem`), otherwise the tab gets
 the dot. A tab can be conditional: `demosAvailable` decides whether Demos shows.
+An arrival in the session on screen stays in `sidePanelNotices.arrivals` until the layout knows the
+tabs (`tabsKnown`: the record, and for Code its details): it then opens or dots, or drops the item if
+the tab does not exist; with the tabs never known it expires after `PENDING_ARRIVAL_MS` (10 s). The
+bridge forgets a deleted session's messages, dots, arrivals and pending open on `session-deleted`.
 
 ## PDF area selection
 

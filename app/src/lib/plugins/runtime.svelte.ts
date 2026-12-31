@@ -93,7 +93,11 @@ export class PluginRuntime {
 			throw new Error(`Duplicate panel: ${panel.id}`);
 		const frozen = { ...panel, sessions: [...panel.sessions] };
 		this.panels = [...this.panels, frozen];
-		return () => (this.panels = this.panels.filter((item) => item !== frozen));
+		return () => {
+			this.panels = this.panels.filter((item) => item !== frozen);
+			const tab = panelTab(this.info.id, frozen.id);
+			sidePanelNotices.forgetTabs((candidate) => candidate === tab);
+		};
 	}
 
 	/** Item `item.itemId` arrived in a panel this plugin registered: the learner is told, as for a demo. */
@@ -205,7 +209,8 @@ export class PluginRuntime {
 		this.toolRenderers.clear();
 		this.views = [];
 		this.panels = [];
-		sidePanelNotices.forgetTabs(panelTabPrefix(this.info.id));
+		const prefix = panelTabPrefix(this.info.id);
+		sidePanelNotices.forgetTabs((tab) => tab.startsWith(prefix));
 		this.actions = [];
 		this.placements = [];
 		this.settings = undefined;

@@ -48,25 +48,26 @@ def admit_code_plugin(
     taken: set[str],
     report: ReportWarnings,
 ) -> AdmittedCodePlugin | None:
-    """The plugin whole, or None with a warning on it: a failing factory or instruction, a tool that
-    takes a run context or a `cwd`, or a name already in `taken` adds nothing. A clean pass clears the warning.
+    """The plugin whole, or None with a warning on it: a failing factory, a tool Code cannot run as
+    written or describe to an agent, or a name already in `taken` adds nothing. A clean pass clears the warning.
     """
     try:
         instructions, tools = gather(chosen)
+        problem = tool_problem(tools, taken)
+        offered = (
+            []
+            if problem
+            else [offered_tool(plugin_id, context, tool, report) for tool in tools]
+        )
     except Exception as error:
         report(plugin_id, [f"Added nothing to a code turn: {failure_text(error)}"])
         return None
-    problem = tool_problem(tools, taken)
     if problem:
         report(plugin_id, [f"Added nothing to a code turn: {problem}"])
         return None
     report(plugin_id, [])
     taken.update(tool.name for tool in tools)
-    return AdmittedCodePlugin(
-        plugin_id,
-        instructions,
-        [offered_tool(plugin_id, context, tool, report) for tool in tools],
-    )
+    return AdmittedCodePlugin(plugin_id, instructions, offered)
 
 
 def gather(chosen: list[AgentContribution]) -> tuple[list[str], list[Tool[None]]]:
@@ -95,6 +96,11 @@ def tool_problem(tools: list[Tool[None]], taken: set[str]) -> str | None:
             return (
                 f"tool {tool.name} takes a run context, which Code agents have none of"
             )
+        if tool.requires_approval or tool.args_validator or tool.prepare:
+            return (
+                f"tool {tool.name} needs approval, an args validator or a prepare function, "
+                "which Code agents do not run"
+            )
         if "cwd" in tool.tool_def.parameters_json_schema.get("properties", {}):
             return f"tool {tool.name} has its own `cwd`: Verstehen adds that parameter to every Code tool"
     return None
@@ -103,6 +109,9 @@ def tool_problem(tools: list[Tool[None]], taken: set[str]) -> str | None:
 def offered_tool(
     plugin_id: str, context: PluginContext, tool: Tool[None], report: ReportWarnings
 ) -> OfferedTool:
+    """The tool as an agent sees it, built here so a malformed one fails at admission, not when listing."""
+    import mcp_types as types
+
     schema = dict(tool.tool_def.parameters_json_schema)
     schema["properties"] = {
         **schema.get("properties", {}),
@@ -122,7 +131,8 @@ def offered_tool(
                 for problem in error.errors()
             )
             raise ToolFailed(f"Invalid arguments for {tool.name}: {fields}") from None
-        token = code_tool_call.set(CodeToolCall(plugin_id, cwd))
+        call = CodeToolCall(plugin_id, cwd)
+        token = code_tool_call.set(call)
         try:
             result = await context.operate(partial(call_tool, tool, validated))
         except Stopped:
@@ -143,10 +153,14 @@ def offered_tool(
             )
             raise failure(plugin_id, tool.name, failure_text(error), report) from error
         finally:
+            call.running = False
             code_tool_call.reset(token)
         return as_text(result)
 
-    return OfferedTool(tool.name, tool.description or "", schema, run)
+    definition = types.Tool(
+        name=tool.name, description=tool.description or "", input_schema=schema
+    )
+    return OfferedTool(definition, run)
 
 
 async def call_tool(tool: Tool[None], validated: Any) -> Any:
