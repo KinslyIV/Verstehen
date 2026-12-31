@@ -18,7 +18,7 @@ to No. The WebRTC peer belongs to the side-chat panel.
 | Path | What it holds |
 |---|---|
 | `src/app.html`, `src/routes/+layout.svelte` | the page shell, theme, and initial saved model catalog. In remote mode the catalog starts after pairing and is reset on return to the pairing screen. |
-| `src/lib/components/top-bar.svelte`, `src/lib/layout/top-bar.svelte.ts` | the lesson layout's top bar, in the main area and the right panel: 36 px on the desktop tier, optional auto-hide ([Top bar](#top-bar)) |
+| `src/lib/layout/hiding-edge.svelte.ts`, `compact-mode.svelte.ts`, `src/lib/components/edge-watch.svelte`, `compact-sidebar.svelte`, `top-bar.svelte` | compact mode: one `HidingEdge` per window edge (the top bars, the sidebar), the device-local choice, the edge and frame detection they share, and the lesson layout's 36 px top bar on the desktop tier ([Compact mode and the top bar](#compact-mode-and-the-top-bar)) |
 | `src/routes/(lesson)/+layout.svelte` | the lesson shell: sidebar (brand header with collapse trigger beside **Verstehen**, borderless continuous **New session** row whose main click opens the Chat form and whose arrow menu lists `sessionKindChoices` from `new-session-query.ts` (Code only on the desktop), session list, and footer holding the optional live sync badge from `sync-badge.svelte`, sidebar plugin actions, **Knowledge graph**, **Station Practice**, and **Settings**), top bar (collapse trigger when the sidebar is closed or in the drawer tier — phone or tablet — regardless of the desktop sidebar cookie, `session-header` with `RenameSession`, `phase-chip`, and `CoverageRing` on desktop/tablet; `phone-heading` single editable title on phone), for a Code session the page's own controls (`setCodeControls`) join the bar and local desktop Code sessions keep only the `Files`, `Notes` and `Demos` tabs in the right panel (no Plan, Jobs, Side chat, or Activity tabs; a new demo opens a closed panel on `Demos`, or dots that tab and never moves focus; hidden on remote clients and `code_session_not_local` stubs); the resizable full-height right panel (up to 80% wide on desktop, 65% on tablet, with its tabs and panel toggle in the top bar) with Plan, Jobs, Side chat, and desktop Files and Notes, and the desktop/tablet `SettingsDialog` modal host; below 768 px a phone top bar, the right-panel tab screen, and the "Reconnecting…" line (see Layouts and touch) |
 | `src/lib/components/session-list.svelte`, `sidebar-folder-row.svelte`, `new-folder-row.svelte`, `sidebar-guides.svelte`, `lib/graph/source-directory.svelte.ts`, `source-drop.svelte.ts` | the sidebar folder tree: sticky lightweight **Search sessions** row that expands on focus/input, **Pinned** shortcuts, **Sessions** header with New folder and filter menu (Waiting for input + session types), one-line rows with nesting guides, folder menu, collapsible **Archived** section, drag and drop, and the shared directory reader |
 | `src/lib/session/session-list-model.ts`, `session-kind-filter.svelte.ts` | the list's pure rules (type filter, open folders, search folds, row time) and the shared type-filter state that a successful create clears |
@@ -143,10 +143,10 @@ cards in a preview dialog and displays source selection only when restart needs 
   walk: Up and Down cycle the visible session rows (wrapping, highlighted, scrolled into view),
   Enter opens the walked row or the first match, and Enter or Esc blurs the field and keeps the
   query. A query change or a click on a row clears the walk. Ctrl or Cmd+Shift+F opens a
-  collapsed sidebar or the closed drawer and focuses the field once it mounts (the listener is
+  collapsed sidebar, floats the compact one in, or opens the closed drawer and focuses the field once it mounts (the listener is
   `sidebar-behavior.svelte` in the lesson layout), unless a dialog, popover, or menu is open; a new
   subfolder made during a search changes only the search state, never the saved open set.
-- **Layout state:** the sidebar collapses with Ctrl+B and remembers its state; it opens and closes
+- **Layout state:** the sidebar collapses with Ctrl+B (in compact mode, floats in and out instead; see [Compact mode](#compact-mode-and-the-top-bar)) and remembers its state; it opens and closes
   at once with no slide, so a PDF or terminal beside it resizes once, not on every frame; the right panel
   starts closed; toggling it remembers its visibility, and it remembers its width (desktop default 34%,
   20–80%, tablet default 45%, 35–65%). Opening it from code (a new plan, a plan block, Ctrl+J) changes only the live state.
@@ -353,39 +353,74 @@ browser-only runs are unrelated and have neither.
   outline stacks above the pages. A small image keeps room for its caption and a single-line
   path with the full path available on hover.
 
-## Top bar
+## Compact mode and the top bar
 
-`TopBar` (`components/top-bar.svelte`) wraps the header of both halves of the lesson layout, the
-main area (with the pin button) and the right panel. The singleton `topBar`
-(`layout/top-bar.svelte.ts`) holds the device-local `autoHide` choice (`verstehen-top-bar-auto-hide`
-in `localStorage`, off by default; the pin button and the Appearance switch both call `set`) and
-whether the bars are `revealed`. `compact` (36 px) and `hides` apply only to the desktop tier with a
-fine pointer; phones, tablets and touch keep the 48 px bar.
+**Compact mode** (Settings → Appearance, off by default, per device, desktop tier with a fine
+pointer only) takes the left sidebar and the top bars out of the layout and floats each in from its
+own window edge, so the content takes the whole window. Phones, tablets and touch keep the drawer and
+the 48 px bar. `compactMode` (`layout/compact-mode.svelte.ts`) holds `on` (`verstehen-top-bar-auto-hide`
+in `localStorage`, the key from when it only hid the top bar, so a device that chose that starts in
+compact mode), `slim` (desktop tier with a fine pointer: the 36 px bar and the Settings switch) and
+`active` (`slim` and `on`). It owns two `HidingEdge`s (`layout/hiding-edge.svelte.ts`), `top` and
+`left`, that reveal and hide independently; `set` hides both at once. The `sidebar_state` cookie and
+`sidebarOpen` are never touched by compact mode, so turning it off brings the sidebar back open or
+closed as it was.
 
-While hiding, the bar sits in a zero-height slot (`relative z-30 h-0`) and floats over the content
-with `absolute` and a `translate`, so revealing it never resizes the content (terminals get no
-resize). The pointer within 3 px of the window's top edge (found from `pointermove` coordinates
-in the capture phase, so the content under it still gets every event, and never while a button is
-held) reveals it after 150 ms; leaving hides it after 250 ms, so moving between the two halves does
-not flicker. Each `TopBar` releases its pointer keys when it unmounts (closing the right panel
-with the pointer on its bar). A frame under the pointer gets the moves instead of the page: on
-`pointerover` of an `<iframe>` whose top reaches the edge, a fixed `EDGE_PX` strip is shown over
-its top (`top-bar-frame-edge`) and reveals the bar; with no such frame nothing is intercepted.
+**One edge.** A `HidingEdge` holds `revealed` and the rules both sides share. A pointer key (the
+edge, a region, a frame strip, a drag) reveals after 150 ms, and the last key leaving hides after
+250 ms, so moving between regions does not flicker. Keyboard focus entering a region reveals it at
+once (mouse or script focus does not) and holds it. A region also stays open while a menu it opened
+is open (`aria-haspopup` with `aria-expanded`); a `MutationObserver` re-checks when one closes. The
+top edge adds a field being edited and an alert in the bars; the left edge adds any open dialog,
+menu or popover (`hasOpenOverlay`), so a context menu in the session list and a dialog it launched
+(delete confirmation, folder instructions) hold the sidebar, and a drag in it (`dragstart` to
+`dragend`, or the next pointer move). `open()` keeps a region revealed until `release()` or `dismiss()`;
+any change of the edge's pointer keys also ends it.
+
+**Edge detection** is `EdgeWatch` (`components/edge-watch.svelte`), one per edge region (each
+`TopBar` and the sidebar). The pointer within 3 px of the window's top, or of its left edge, is found
+from `pointermove` coordinates in the capture phase, so the content under it still gets every event,
+and never while a button is held. **The top-left corner belongs to the top edge**: the top row of
+the window is the top edge's (over a bar's column), and the left edge starts below it. The top edge
+also ignores a pointer over the floating sidebar, so the sidebar never opens the bars beneath it.
+Each `TopBar` releases its pointer keys when it unmounts (closing the right panel with the pointer on
+its bar). A frame under the pointer gets the moves instead of the page: on `pointerover` of an
+`<iframe>` whose top (left) reaches the window's edge, a fixed `EDGE_PX` strip is shown over its edge
+(`top-bar-frame-edge`, `sidebar-frame-edge`) and reveals; with no such frame nothing is intercepted.
 The hovered frame is remembered wherever it starts and measured again (a layout read, never on an
 ordinary pointer move) when any pane scrolls (capture on `document`) or it or its parent resizes.
-Keyboard focus entering the bar reveals it at once (mouse or script focus does not).
-It stays open while keyboard or text-field focus is inside, a menu it opened is open
-(`aria-haspopup` with `aria-expanded`), or an alert is shown; a `MutationObserver` re-checks when a
-menu closes. `TopBar` also renders the notices (`topNotices`) ordered above the bar's slot, so they
+
+**The sidebar** floats: its gap is zero width and its container is `fixed`, translated off the left
+edge (`data-floating="hidden"`, `translate-x-full`) or in (`revealed`, with a shadow), `z-40`: above
+the content and the hidden top bar slot (`z-30`), below dialogs and menus (`z-50`, portaled to
+`body`). Nothing in the layout moves on reveal or hide, so terminals get no resize; turning the mode
+on or off resizes them once. `CompactSidebar` (`components/compact-sidebar.svelte`) wires the left
+edge: pointer enter and leave, focus, drag, the body watcher while revealed, and the dismissals.
+**Keyboard:** `Ctrl+B` shows or hides the floating sidebar (`SidebarState.toggle`); shown that way
+(`open()`) it stays until `Ctrl+B` again, a click outside (not while a dialog or menu is open),
+`Escape`, or the pointer entering and leaving it. `Ctrl+Shift+F` reveals it with the search field
+focused (`SidebarState.show`). Tab reaches its controls while hidden and reveals it. The sidebar
+buttons in the bar and in the sidebar toggle it like `Ctrl+B`. `Ctrl+B` never toggles the sidebar
+while a rich-text editor (`isContentEditable`, bold in Notes) or a terminal has focus, in or out of
+compact mode (`ignoresShortcut` on the sidebar provider; a terminal's pane also stops its keys from
+reaching the window).
+
+**The top bar** (`TopBar`, `components/top-bar.svelte`) wraps the header of both halves of the
+lesson layout, the main area (with the pin button, shown only in compact mode, which turns the mode
+off) and the right panel. While hidden, the bar sits in a zero-height slot (`relative z-30 h-0`) and
+floats over the content with `absolute` and a `translate`, so revealing it never resizes the
+content. `TopBar` also renders the notices (`topNotices`) ordered above the bar's slot, so they
 stay in the layout and visible while the bar is hidden; the slot sits below them and the bar slides
-inside an `overflow-hidden` box of its own height there, so it never paints over a notice. The content area and each right-panel tab are `isolate`d,
-so nothing inside them (the Chains overlay is `z-40`) can stack above the bar. The pin button
-hides when the main bar is under 24 rem wide, and pressing it from the keyboard keeps the bar
-until focus leaves. The text-selection toolbar renders through a `Portal` under `document.body`,
-above the bar, and hides (a `MutationObserver` while it shows) when its selection's pane turns
-hidden or inert. Everything in a bar fits its 36 px, focus rings included: bar buttons are
-`size-7`, and the session title floats a rename failure under the field
-(`floatError`).
+inside an `overflow-hidden` box of its own height there, so it never paints over a notice. The
+content area and each right-panel tab are `isolate`d, so nothing inside them (the Chains overlay is
+`z-40`) can stack above the bar. The pin button hides when the main bar is under 24 rem wide. The
+text-selection toolbar renders through a `Portal` under `document.body`, above the bar, and hides (a
+`MutationObserver` while it shows) when its selection's pane turns hidden or inert. Everything in a
+bar fits its 36 px, focus rings included: bar buttons are `size-7`, and the session title floats a
+rename failure under the field (`floatError`).
+
+The rows under the bar (Files, PDF, PDF search and Notes toolbars) are 33 px with a mouse: 28 px
+controls (`size-7`, `h-7`), 2 px above and below, and the border. Touch keeps the 44 px targets.
 
 ## PDF area selection
 

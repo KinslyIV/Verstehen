@@ -61,7 +61,8 @@
 		bind:this={ref}
 		class="group peer hidden text-sidebar-foreground md:block"
 		data-state={sidebar.state}
-		data-collapsible={sidebar.state === 'collapsed' ? collapsible : ''}
+		data-collapsible={sidebar.state === 'collapsed' && !sidebar.floating ? collapsible : ''}
+		data-floating={sidebar.floating ? (sidebar.revealed ? 'revealed' : 'hidden') : undefined}
 		data-variant={variant}
 		data-side={side}
 		data-slot="sidebar"
@@ -71,7 +72,7 @@
 			data-slot="sidebar-gap"
 			class={cn(
 				'relative w-(--sidebar-width) bg-transparent',
-				'group-data-[collapsible=offcanvas]:w-0',
+				'group-data-floating:w-0 group-data-[collapsible=offcanvas]:w-0',
 				'group-data-[side=right]:rotate-180',
 				variant === 'floating' || variant === 'inset'
 					? 'group-data-[collapsible=icon]:w-[calc(var(--sidebar-width-icon)_+_(--spacing(4)))]'
@@ -87,6 +88,7 @@
 				variant === 'floating' || variant === 'inset'
 					? 'p-2 group-data-[collapsible=icon]:w-[calc(var(--sidebar-width-icon)_+_(--spacing(4))_+_2px)]'
 					: 'group-data-[collapsible=icon]:w-(--sidebar-width-icon) group-data-[side=left]:border-e group-data-[side=right]:border-s',
+				'group-data-floating:z-40 group-data-floating:transition-transform group-data-floating:duration-150 group-data-[floating=hidden]:-translate-x-full group-data-[floating=revealed]:shadow-lg group-data-floating:motion-reduce:transition-none',
 				className
 			)}
 			{...restProps}
