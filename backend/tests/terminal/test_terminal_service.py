@@ -892,3 +892,45 @@ def test_attaching_during_oversized_image_filters_only_the_new_subscribers_tail(
     assert asyncio.run(late.receive()) == TerminalOutput(
         b"prompt$ ", terminal._scrollback.appended_bytes
     )
+
+
+def test_split_aborting_escape_sequence_is_preserved_in_scrollback_and_live_tail(
+    tmp_path: Path,
+):
+    buffer = ScrollbackBuffer(max_lines=10, max_bytes=64)
+    chunk1 = b"\x1b_Ga=T,f=100;" + b"A" * 80
+    chunk2 = b"more\x1b"
+    chunk3 = b"[31mprompt$ \n"
+    buffer.append(chunk1)
+    buffer.append(chunk2)
+    buffer.append(chunk3)
+    assert buffer.snapshot() == b"\x1b[31mprompt$ \n"
+    assert buffer.appended_bytes - len(buffer.snapshot()) == len(chunk1) + len(b"more")
+
+    backend = _ScriptedBackend()
+    terminal = PtyProcess(
+        terminal_id="t-esc",
+        session_id="s-1",
+        pane_kind="shell",
+        pane_id="p-1",
+        cwd=tmp_path,
+        rows=24,
+        cols=80,
+        backend=backend,
+        max_scrollback_bytes=64,
+    )
+    existing = terminal.attach()
+    backend.output(chunk1)
+    late = terminal.attach()
+    backend.output(chunk2)
+    backend.output(chunk3)
+    assert asyncio.run(existing.receive()) == TerminalOutput(chunk1, len(chunk1))
+    assert asyncio.run(existing.receive()) == TerminalOutput(
+        chunk2, len(chunk1) + len(chunk2)
+    )
+    assert asyncio.run(existing.receive()) == TerminalOutput(
+        chunk3, len(chunk1) + len(chunk2) + len(chunk3)
+    )
+    assert asyncio.run(late.receive()) == TerminalOutput(
+        b"\x1b[31mprompt$ \n", terminal._scrollback.appended_bytes
+    )

@@ -299,7 +299,7 @@ export class LiveXterm {
 			ws.addEventListener('close', (event) => {
 				if (!current()) return;
 				closed = true;
-				gate?.dispose();
+				if (!exited) gate?.dispose();
 				this.ready = false;
 				const decision = decideReconnect({
 					exited,

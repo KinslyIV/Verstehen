@@ -127,24 +127,24 @@ def _advance_image_state(
     return state, False
 
 
-def _find_image_end(
+def _strip_discarded_image(
     data: bytes, state: _ImageKind, esc: bool
-) -> tuple[int | None, bool]:
-    """Return where the discarded image ends in `data`, or `(None, trailing_esc)`."""
+) -> tuple[bytes | None, bool]:
+    """Strip discarded image bytes from `data`, preserving a split aborting ESC."""
     if esc:
         if not data:
             return None, True
-        return (1, False) if data[0] == 0x5C else (0, False)
+        return (data[1:], False) if data[0] == 0x5C else (b"\x1b" + data, False)
     pattern = _IMAGE_END_OSC if state == "osc" else _IMAGE_END_ST
     match = pattern.search(data)
     if match is None:
         return None, False
     pos = match.start()
     if data[pos] != 0x1B:
-        return pos + 1, False
+        return data[pos + 1 :], False
     if pos + 1 >= len(data):
         return None, True
-    return (pos + 2, False) if data[pos + 1] == 0x5C else (pos, False)
+    return (data[pos + 2 :], False) if data[pos + 1] == 0x5C else (data[pos:], False)
 
 
 def _cut_past_straddling_opener(
@@ -186,13 +186,14 @@ class ScrollbackBuffer:
     def _consume_discarded(self, chunk: bytes) -> bytes | None:
         if self._discard_image is None:
             return chunk
-        end, esc = _find_image_end(chunk, self._discard_image, self._discard_esc)
-        if end is None:
+        remainder, esc = _strip_discarded_image(
+            chunk, self._discard_image, self._discard_esc
+        )
+        if remainder is None:
             self._discard_esc = esc
             return None
         self._discard_image = None
         self._discard_esc = False
-        remainder = chunk[end:]
         return remainder or None
 
     def _strip_discarded_front(self) -> None:
@@ -221,7 +222,7 @@ class ScrollbackBuffer:
             candidate = self._consume_discarded(segment)
             if candidate is None:
                 continue
-            if len(candidate) > self.max_bytes:
+            while len(candidate) > self.max_bytes:
                 while self._lines:
                     dropped = self._lines.popleft()
                     self._discard_image, self._discard_esc = _advance_image_state(
@@ -238,7 +239,9 @@ class ScrollbackBuffer:
                 )
                 candidate = self._consume_discarded(candidate[cut:])
                 if candidate is None:
-                    continue
+                    break
+            if candidate is None:
+                continue
             self._lines.append(candidate)
             self._total_bytes += len(candidate)
         self._trim()
@@ -326,15 +329,14 @@ class TerminalSubscription:
     def publish(self, event: TerminalEvent) -> None:
         if isinstance(event, TerminalOutput):
             if self._discard_image is not None:
-                end, esc = _find_image_end(
+                remainder, esc = _strip_discarded_image(
                     event.data, self._discard_image, self._discard_esc
                 )
-                if end is None:
+                if remainder is None:
                     self._discard_esc = esc
                     return
                 self._discard_image = None
                 self._discard_esc = False
-                remainder = event.data[end:]
                 if not remainder:
                     return
                 event = TerminalOutput(remainder, event.end_offset)

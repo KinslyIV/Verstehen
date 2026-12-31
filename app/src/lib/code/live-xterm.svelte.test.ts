@@ -573,3 +573,38 @@ test('replay_resize_waits_for_async_image_decoding_before_resizing', async () =>
 		expect(text).not.toContain('ppp');
 	});
 });
+
+test('a_nonzero_exit_drains_queued_output_and_hides_the_cursor_after_close', async () => {
+	const host = document.createElement('div');
+	host.style.width = '800px';
+	host.style.height = '600px';
+	document.body.append(host);
+	const onExit = vi.fn();
+	const live = new LiveXterm('exit-drain', onExit);
+	const detach = live.attach(host);
+	cleanups.push(() => {
+		detach();
+		live.dispose();
+		host.remove();
+	});
+	const element = host.querySelector('.xterm')!;
+	const socket = TestSocket.instances[0]!;
+	const green = await solidPngBase64('#00ff00');
+	const encoder = new TextEncoder();
+
+	socket.open();
+	socket.receive({ type: 'replay-start', cols: 60, rows: 24 });
+	socket.receive(
+		encoder.encode(`\x1b]1337;File=inline=1;size=${green.size}:${green.base64}\x07`).buffer
+	);
+	socket.receive({ type: 'replay-size', cols: 20, rows: 24 });
+	socket.receive(encoder.encode('fatal error\r\n').buffer);
+	socket.receive({ type: 'exit', code: 3 });
+	socket.close();
+
+	expect(onExit).toHaveBeenCalledWith(3);
+	await vi.waitFor(() => {
+		expect(element.querySelector('.xterm-rows')?.textContent).toContain('fatal error');
+		expect(element.querySelectorAll('[class*="xterm-cursor"]')).toHaveLength(0);
+	});
+});
