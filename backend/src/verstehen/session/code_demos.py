@@ -1,7 +1,6 @@
 import asyncio
 import logging
 from collections.abc import Awaitable, Callable
-from pathlib import Path
 from typing import Literal
 from weakref import WeakValueDictionary
 
@@ -13,6 +12,7 @@ from verstehen.jobs.workers.headless import (
     failure_summary,
 )
 from verstehen.session.events import Notification, Notifications, ShownDemo
+from verstehen.session.code_calls import CodeCallRefused, CodeCallResolver
 from verstehen.store.code_demos import CodeDemo, CodeDemosStore, TooManyDemos
 from verstehen.teaching.chat.demo_tool import DemoRefused
 
@@ -66,13 +66,13 @@ class CodeDemoService:
         notifications: Notifications,
         check: DemoCheck,
         link_base: Callable[[], str | None],
-        project_session: Callable[[Path], Awaitable[str]],
+        code_calls: CodeCallResolver,
     ) -> None:
         self.store = store
         self.notifications = notifications
         self.check = check
         self.link_base = link_base
-        self.project_session = project_session
+        self.code_calls = code_calls
         self._locks: WeakValueDictionary[tuple[str, str], asyncio.Lock] = (
             WeakValueDictionary()
         )
@@ -101,16 +101,11 @@ class CodeDemoService:
         after: str | None,
     ) -> str:
         """An embedded pane's demo goes to its own session; an external agent's, to its project's."""
-        session_id = pane_session_id
-        if session_id is None:
-            if cwd is None or not Path(cwd).is_absolute() or not Path(cwd).is_dir():
-                raise DemoRefused(
-                    "Pass `cwd`: the absolute path of the project directory you are working in."
-                )
-            session_id = await self.project_session(Path(cwd))
-            self.notifications.publish(
-                Notification(type="chats-changed", session_id=session_id)
-            )
+        try:
+            call = await self.code_calls.resolve(pane_session_id, cwd)
+        except CodeCallRefused as refusal:
+            raise DemoRefused(refusal.message) from refusal
+        session_id = call.session_id
         return await self.show(session_id, title, html, before, after)
 
     async def show(

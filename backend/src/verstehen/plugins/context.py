@@ -3,6 +3,7 @@ import inspect
 import re
 import threading
 from collections.abc import Awaitable, Callable, Iterable, Sequence
+from contextvars import ContextVar
 from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
@@ -15,10 +16,10 @@ from pydantic_ai.toolsets import AbstractToolset
 Cleanup = Callable[[], Awaitable[None] | None]
 Publish = Callable[[str, str, JsonValue], None]
 Observer = Callable[[str], Awaitable[None] | None]
-AppEvent = Literal["turn-settled"]
-APP_EVENTS: tuple[AppEvent, ...] = ("turn-settled",)
-AgentName = Literal["prober", "teacher", "practice", "chat"]
-AGENT_NAMES: tuple[AgentName, ...] = ("prober", "teacher", "practice", "chat")
+AppEvent = Literal["turn-settled", "session-deleted"]
+APP_EVENTS: tuple[AppEvent, ...] = ("turn-settled", "session-deleted")
+AgentName = Literal["prober", "teacher", "practice", "chat", "code"]
+AGENT_NAMES: tuple[AgentName, ...] = ("prober", "teacher", "practice", "chat", "code")
 Function = TypeVar("Function", bound=Callable[..., Any])
 EXPOSED_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 TOPIC = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9._-]*$")
@@ -63,10 +64,35 @@ async def stop_toolset(toolset: AbstractToolset[None]) -> None:
 
 @dataclass(frozen=True)
 class PluginTurnContext:
-    """What a `register_tools` factory is told about the turn it builds tools for."""
+    """What a `register_tools` factory is told about the turn it builds tools for.
+    Code agents' tools are listed without a session: `session_id` is None, and a tool asks `ctx.code_call()`.
+    """
+
+    session_id: str | None
+    agent: AgentName
+
+
+@dataclass(frozen=True)
+class CodeCall:
+    """The Code session a Code agent's tool call belongs to, and that session's project folder."""
 
     session_id: str
-    agent: AgentName
+    folder: str
+
+
+@dataclass(frozen=True)
+class CodeToolCall:
+    """The call a Code tool is running for: which plugin, and the `cwd` the agent passed, if any."""
+
+    plugin_id: str
+    cwd: str | None
+
+
+code_tool_call: ContextVar[CodeToolCall | None] = ContextVar(
+    "code_tool_call", default=None
+)
+ResolveCodeCall = Callable[[str | None], Awaitable[CodeCall]]
+ExistingSessions = Callable[[Iterable[str]], Awaitable[set[str]]]
 
 
 ToolFactory = Callable[[PluginTurnContext], Iterable[Tool[None] | Callable[..., Any]]]
@@ -95,6 +121,9 @@ class PluginContext:
         publish: Publish,
         loop: asyncio.AbstractEventLoop | None = None,
         on_late_cleanup: Callable[[Cleanup], None] | None = None,
+        *,
+        resolve_code_call: ResolveCodeCall | None = None,
+        existing_sessions: ExistingSessions | None = None,
     ):
         self.id = plugin_id
         self.directory = directory
@@ -102,6 +131,8 @@ class PluginContext:
         self.publish = publish
         self.loop = loop
         self.on_late_cleanup = on_late_cleanup
+        self.resolve_code_call = resolve_code_call
+        self.existing_session_ids = existing_sessions
         self.teardown: asyncio.Future[list[str]] | None = None
         self.cleanup_lock = threading.Lock()
         self.cleanups: list[Cleanup] = []
@@ -208,7 +239,9 @@ class PluginContext:
             return False
 
     def on(self, event: AppEvent, observer: Observer) -> Callable[[], None]:
-        """Call `observer(session_id)` after each `event`; returns the function that stops it."""
+        """Call `observer(session_id)` after each `event`; returns the function that stops it.
+        `session-deleted` fires once the session is gone, here or (for Code sessions) by sync.
+        """
         self.require_live()
         if event not in APP_EVENTS:
             raise ValueError(f"Unknown app event: {event}")
@@ -225,7 +258,7 @@ class PluginContext:
     def register_instructions(
         self, agents: Sequence[AgentName], text: str | Callable[[], str]
     ) -> None:
-        """Add fixed text or read the current instructions when each turn starts."""
+        """Add fixed text or read the current instructions when each turn starts; a Code pane reads them at launch."""
         self.add_contribution(AgentContribution(self.known_agents(agents), text))
 
     def register_tools(self, agents: Sequence[AgentName], create: ToolFactory) -> None:
@@ -242,9 +275,30 @@ class PluginContext:
         """Offer a Pydantic AI toolset (an MCP server, say) to the listed agents while the plugin runs."""
         if not isinstance(toolset, AbstractToolset):
             raise TypeError("Plugin toolset must be a Pydantic AI toolset")
+        if "code" in agents:
+            raise ValueError(
+                "Toolsets cannot be offered to the code agent: register its tools with register_tools"
+            )
         self.add_contribution(
             AgentContribution(self.known_agents(agents), toolset=toolset)
         )
+
+    async def code_call(self) -> CodeCall:
+        """The Code session and project folder of the agent whose tool call is running; only for a `code` tool."""
+        self.require_live()
+        call = code_tool_call.get()
+        if call is None or call.plugin_id != self.id or self.resolve_code_call is None:
+            raise RuntimeError(
+                "code_call() works only inside a tool registered for the code agent"
+            )
+        return await self.resolve_code_call(call.cwd)
+
+    async def existing_sessions(self, session_ids: Iterable[str]) -> set[str]:
+        """Which of `session_ids` still exist, for a plugin to drop what belonged to deleted sessions."""
+        self.require_live()
+        if self.existing_session_ids is None:
+            return set(session_ids)
+        return await self.existing_session_ids(list(session_ids))
 
     def known_agents(self, agents: Sequence[AgentName]) -> tuple[AgentName, ...]:
         if isinstance(agents, str) or not agents:
