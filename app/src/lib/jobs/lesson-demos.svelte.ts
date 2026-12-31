@@ -169,7 +169,10 @@ export class LessonDemos {
 			this.known.add(demo.id);
 			this.unseen.add(demo.id);
 		}
-		if (!inFront) this.selectedId = null;
+		if (!inFront) {
+			this.selectedId = null;
+			this.dockedId = null;
+		}
 		return { tabAppeared: arrived.length === this.list.length };
 	}
 

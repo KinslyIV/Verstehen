@@ -20,6 +20,7 @@ from typing import Any
 import httpx2
 import pytest
 import websockets
+from websockets.typing import Origin
 
 from verstehen.plugins.core import CORE_PLUGINS
 
@@ -293,7 +294,7 @@ def with_open_page(server: Server, session: str, work: Any) -> Any:
         url = (
             f"{server.base.replace('http', 'ws', 1)}/nb/ending/ws?session_id={session}"
         )
-        async with websockets.connect(url, origin=server.origin):
+        async with websockets.connect(url, origin=Origin(server.origin)):
             await asyncio.sleep(1)
             return await asyncio.to_thread(work)
 

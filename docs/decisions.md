@@ -59,7 +59,8 @@ Approved difference from LearnHarness (see its entry below). Implementer's choic
 - A hidden docked HTML demo is parked 45 s, one at a time; a notebook scrolled far away is parked 60 s,
   one at a time; a docked notebook in a hidden tab keeps `sessionTtlSeconds`. These numbers are mine.
 - A browser without `moveBefore` reloads a moved frame (single copy kept). Test browser: Chromium 159;
-  the installed app's QtWebEngine version was not checked.
+  the app's PySide6-WebEngine 6.12 is Chromium 140 per `docs/spikes/pdfjs-viewer.md` (`moveBefore` needs
+  133), but `moveBefore` was not run in the installed app.
 - The Marimo tab sizes itself from the panel's scroll area in script (`fillHeight`), so it fills the
   panel whether or not the panel container has a fixed height.
 - When a notebook's revision changes while it is docked, the new card starts in the conversation.
