@@ -62,7 +62,7 @@ class FakeServer:
 class FakeServers:
     """Stands in for `ProjectServers`: one fake server per project folder."""
 
-    launch = PROJECT_LAUNCH
+    launch: tuple[str, str] = PROJECT_LAUNCH
 
     def __init__(self, *arguments: Any) -> None:
         self.by_folder: dict[Path, FakeServer] = {}
@@ -133,6 +133,7 @@ class Plugin:
             if item.create_tools and item.agents == ("code",)
         )
         [function] = create(PluginTurnContext(None, "code"))
+        assert not isinstance(function, Tool)
         return Tool(function)
 
     async def show(self, path: str, title: str = "Orbits") -> str:
@@ -346,7 +347,7 @@ def test_a_path_inside_the_project_works_absolute_or_relative(
     run(backend, tmp_path, scenario)
 
 
-def test_a_checked_notebook_is_saved_for_its_session_and_announced_once(
+def test_a_checked_notebook_is_saved_for_its_session_and_each_version_announced(
     backend: ModuleType, tmp_path: Path
 ):
     async def scenario(plugin: Plugin):
@@ -365,7 +366,7 @@ def test_a_checked_notebook_is_saved_for_its_session_and_announced_once(
         plugin.write(code=NOTEBOOK + "# changed\n")
         again = await plugin.show("orbits.py", "Orbits 2")
         assert again.startswith('Updated notebook "Orbits 2" (orbits.py, revision 2)')
-        assert plugin.topics().count("code-notebook-new") == 1
+        assert plugin.topics().count("code-notebook-new") == 2
         assert plugin.topics().count("code-notebooks-changed") == 2
         [state_copy] = plugin.copies()
         assert state_copy == f"{new['id']}-v2.py"
@@ -677,7 +678,9 @@ def test_a_deleted_session_loses_its_notebooks_copies_and_links(
         await plugin.show("other.py", "Other")
         assert len(plugin.copies()) == 2
         for observer in plugin.context.observers["session-deleted"]:
-            await observer("s1")
+            finished = observer("s1")
+            assert finished is not None
+            await finished
         assert len(plugin.copies()) == 1
         assert (await plugin.request("code-state", {"sessionId": "s1"}))[
             "notebooks"
@@ -742,8 +745,9 @@ def test_lessons_keep_their_own_tools_and_the_code_tool_never_reaches_them(
             if item.create_tools and item.agents == ("teacher", "practice")
         ]
         [item] = lesson
+        assert item.create_tools is not None
         tools = item.create_tools(PluginTurnContext("chat", "teacher"))
-        names = [tool.name for tool in tools]
+        names = [tool.name for tool in tools if isinstance(tool, Tool)]
         assert "marimo_show_notebook" not in names and "marimo_visualize" in names
 
     run(backend, tmp_path, scenario)

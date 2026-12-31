@@ -17,6 +17,7 @@ from typing import Any
 import httpx2
 import pytest
 import websockets
+from websockets.typing import Origin
 
 BACKEND = (
     Path(__file__).parents[2]
@@ -225,7 +226,7 @@ def test_a_notebook_opens_only_through_its_own_link_and_never_sets_a_cookie(
             with pytest.raises(websockets.InvalidStatus):
                 async with websockets.connect(
                     f"ws://127.0.0.2:{server.port}/n/{token}/ws?session_id=s",
-                    origin="http://127.0.0.1:1",
+                    origin=Origin("http://127.0.0.1:1"),
                 ):
                     pass
             log = server.log[0]

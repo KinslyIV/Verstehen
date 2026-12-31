@@ -12,7 +12,7 @@ from typing import Literal
 from uuid import uuid4
 
 from verstehen.store.code_sessions import AgentConversation, CodeAgentConversationsStore
-from verstehen.terminal.agents import TerminalRefused
+from verstehen.terminal.agents import TOOL_CALL_SECONDS, TerminalRefused
 from verstehen.terminal.transcript_files import (
     claude_transcript_path,
     find_codex_rollout,
@@ -240,6 +240,7 @@ class CodeAgentLauncher:
             f"mcp_servers.verstehen.url={toml_string(f'{self._url}{CODE_MCP_PATH}')}",
             f"mcp_servers.verstehen.bearer_token_env_var={toml_string(TOKEN_ENV)}",
             'mcp_servers.verstehen.default_tools_approval_mode="approve"',
+            f"mcp_servers.verstehen.tool_timeout_sec={TOOL_CALL_SECONDS}",
             f"notify=[{', '.join(toml_string(part) for part in notify)}]",
         ]
         flags = [part for override in overrides for part in ("-c", override)]

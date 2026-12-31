@@ -123,7 +123,7 @@ class CodeNotebookService:
         shown = await self.check_and_publish(
             call.session_id, folder, relative, title, code
         )
-        self.announce(shown)
+        self.announce(shown, from_agent=True)
         return self.describe(shown)
 
     async def check_and_publish(
@@ -177,10 +177,11 @@ class CodeNotebookService:
             f"Fix {relative} and call {SHOW_NOTEBOOK} again with the same path."
         )
 
-    def announce(self, shown: Shown) -> None:
+    def announce(self, shown: Shown, *, from_agent: bool) -> None:
+        """Refresh the tab; what an agent showed, new or updated, is also an arrival."""
         record = shown.record
         self.service.emit("code-notebooks-changed", {"sessionId": record.session_id})
-        if shown.created:
+        if from_agent:
             self.service.emit(
                 "code-notebook-new",
                 {
@@ -256,7 +257,7 @@ class CodeNotebookService:
         except ValueError as error:
             failed = self.notebooks.fail(record, str(error))
         else:
-            self.announce(shown)
+            self.announce(shown, from_agent=False)
             return {
                 "ok": True,
                 "url": shown.url,

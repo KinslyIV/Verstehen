@@ -142,7 +142,7 @@ core knows nothing about notebooks. Lessons and practice keep their venv, offlin
   grants no app route, cookie or pane token.
 - **Tab** (`assets/ui-code.js`). Lists the session's notebooks (newest first), shows the selected one in a
   frame, **Reload** (the plugin rereads and checks the project file; on failure the last good copy
-  stays and the error shows) and **Open in browser**. There is no Remove action. A new notebook announces
+  stays and the error shows) and **Open in browser**. There is no Remove action. A notebook an agent shows or updates announces
   `New notebook: <title>` (`code-notebook-new` → `announceItem`). With trust off the tab shows the
   consent card of the lesson cards and **Open Settings**.
 

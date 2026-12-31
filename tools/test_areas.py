@@ -68,6 +68,8 @@ VITEST_GLOBS: dict[str, tuple[str, ...]] = {
         "src/lib/api/*.test.ts",
         "src/lib/components/sidebar-folder-row.svelte.test.ts",
         "src/lib/components/session-list.svelte.test.ts",
+        "src/lib/components/notification-bridge.svelte.test.ts",
+        "src/lib/components/side-panel-notices.svelte.test.ts",
         "src/lib/layout/*.test.ts",
         "src/lib/markdown/*.test.ts",
         "src/routes/*.test.ts",
