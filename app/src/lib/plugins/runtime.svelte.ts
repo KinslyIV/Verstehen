@@ -1,11 +1,16 @@
 import { ABORTED } from '#lib/abort.js';
 import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 import type { PluginInfo } from '#lib/api/client.js';
+import { sidePanelNotices } from '#lib/layout/side-panel-notices.svelte.js';
+import { panelTab, panelTabPrefix } from './panels.js';
 import { checkRows } from './ui/widgets.svelte.js';
 import type {
 	ActionRegistration,
 	AppEventName,
 	Cleanup,
+	PanelItem,
+	PanelRegistration,
+	PanelSession,
 	PlacementRegistration,
 	SettingsMountRegistration,
 	SettingsRegistration,
@@ -15,6 +20,7 @@ import type {
 	WidgetHandle
 } from './types.js';
 
+const PANEL_SESSIONS: PanelSession[] = ['teaching', 'practice', 'chat', 'code'];
 const REGISTRATION_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 
 function checkId(kind: string, id: unknown): asserts id is string {
@@ -25,6 +31,7 @@ function checkId(kind: string, id: unknown): asserts id is string {
 export class PluginRuntime {
 	readonly toolRenderers = new SvelteMap<string, ToolRenderer>();
 	views = $state.raw<ViewRegistration[]>([]);
+	panels = $state.raw<PanelRegistration[]>([]);
 	actions = $state.raw<ActionRegistration[]>([]);
 	placements = $state.raw<PlacementRegistration[]>([]);
 	settings = $state.raw<SettingsRegistration>();
@@ -69,6 +76,40 @@ export class PluginRuntime {
 			throw new Error(`Duplicate view: ${view.id}`);
 		this.views = [...this.views, view];
 		return () => (this.views = this.views.filter((item) => item !== view));
+	}
+
+	registerPanel(panel: PanelRegistration): () => void {
+		this.requireLive();
+		checkId('panel', panel?.id);
+		if (!panel.name?.trim() || typeof panel.icon !== 'string' || typeof panel.mount !== 'function')
+			throw new Error('Invalid panel');
+		if (
+			!Array.isArray(panel.sessions) ||
+			!panel.sessions.length ||
+			panel.sessions.some((kind) => !PANEL_SESSIONS.includes(kind))
+		)
+			throw new Error('A panel needs sessions: teaching, practice, chat and/or code');
+		if (this.panels.some((item) => item.id === panel.id))
+			throw new Error(`Duplicate panel: ${panel.id}`);
+		const frozen = { ...panel, sessions: [...panel.sessions] };
+		this.panels = [...this.panels, frozen];
+		return () => (this.panels = this.panels.filter((item) => item !== frozen));
+	}
+
+	/** Item `item.itemId` arrived in a panel this plugin registered: the learner is told, as for a demo. */
+	announceItem(item: PanelItem): void {
+		this.requireLive();
+		const panel = this.panels.find((candidate) => candidate.id === item?.panelId);
+		if (!panel) throw new Error(`Register the panel before announcing its items: ${item?.panelId}`);
+		for (const key of ['sessionId', 'itemId', 'label'] as const)
+			if (typeof item[key] !== 'string' || !item[key].trim()) throw new Error(`Invalid ${key}`);
+		sidePanelNotices.arrived({
+			sessionId: item.sessionId,
+			tab: panelTab(this.info.id, panel.id),
+			itemId: item.itemId,
+			label: item.label,
+			dot: `New in ${panel.name}`
+		});
 	}
 
 	registerAction(action: ActionRegistration): () => void {
@@ -163,6 +204,8 @@ export class PluginRuntime {
 		this.controller.abort(ABORTED);
 		this.toolRenderers.clear();
 		this.views = [];
+		this.panels = [];
+		sidePanelNotices.forgetTabs(panelTabPrefix(this.info.id));
 		this.actions = [];
 		this.placements = [];
 		this.settings = undefined;

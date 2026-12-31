@@ -1,0 +1,11 @@
+{
+  "apiVersion": 1,
+  "id": "code-notebook",
+  "name": "Code notebook",
+  "version": "1.0.0",
+  "description": "A Notebook tab beside a Code session; its agent tool announces a notebook there.",
+  "author": "Verstehen tests",
+  "minAppVersion": "0.1.0",
+  "backend": "backend",
+  "main": "main.js"
+}

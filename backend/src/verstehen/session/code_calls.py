@@ -13,9 +13,8 @@ class CodeCallRefused(ToolFailed):
 
 
 class CodeCallResolver:
-    """Finds the Code session a Code agent's tool call belongs to, for `show_demo` and plugin tools alike.
-    An embedded pane's own session wins; an external agent's `cwd` goes through the project grouping,
-    which may create the session. Listing tools never calls it.
+    """Finds the Code session a tool call belongs to, for `show_demo` and plugin tools alike.
+    A pane's own session wins; an external agent's `cwd` goes through the project grouping.
     """
 
     def __init__(

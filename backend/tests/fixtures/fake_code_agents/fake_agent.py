@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""A stand-in for the claude, codex, and pi CLIs, run through a symlink of that name.
-It saves a short transcript, records its arguments, calls the end-of-turn hook, and runs
-`demo <file>` as `show_demo` with that JSON file's arguments. It exits on `q` or `crash` (code 3)."""
+"""A stand-in for the claude, codex, and pi CLIs, run through a symlink of that name. It saves a
+transcript, calls the end-of-turn hook, runs `demo <file>` as `show_demo` and `tool <name> <file>`
+as that tool, and exits on `q` or `crash` (code 3)."""
 
 import json
 import os
@@ -203,7 +203,7 @@ else:
     print(f"hook failed: {hook.returncode} {hook.stdout!r}; type q to exit", flush=True)
 
 
-def show_demo(arguments_file: str) -> None:
+def call_tool(name: str, arguments_file: str) -> None:
     server = json.loads(Path(value_after("--mcp-config") or "").read_text())
     url = server["mcpServers"]["verstehen"]["url"]
     request = urllib.request.Request(
@@ -214,7 +214,7 @@ def show_demo(arguments_file: str) -> None:
                 "id": 1,
                 "method": "tools/call",
                 "params": {
-                    "name": "show_demo",
+                    "name": name,
                     "arguments": json.loads(Path(arguments_file).read_text()),
                 },
             }
@@ -230,13 +230,16 @@ def show_demo(arguments_file: str) -> None:
     data = next(line for line in body.splitlines() if line.startswith("data: "))
     result = json.loads(data.removeprefix("data: "))["result"]
     (cwd / ".fake-demo-answer.json").write_text(json.dumps(result))
-    print(f"show_demo {'error' if result['isError'] else 'answered'}", flush=True)
+    print(f"{name} {'error' if result['isError'] else 'answered'}", flush=True)
 
 
 for line in sys.stdin:
     if line.strip() == "q":
         break
     if line.startswith("demo "):
-        show_demo(line.split(maxsplit=1)[1].strip())
+        call_tool("show_demo", line.split(maxsplit=1)[1].strip())
+    if line.startswith("tool "):
+        _, name, file = line.split(maxsplit=2)
+        call_tool(name, file.strip())
     if line.strip() == "crash":
         sys.exit(3)

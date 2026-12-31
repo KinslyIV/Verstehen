@@ -427,9 +427,11 @@ controls (`size-7`, `h-7`), 2 px above and below, and the border. Touch keeps th
 
 `sidePanelNotices` (`layout/side-panel-notices.svelte.ts`) holds the messages for something new in a
 side-panel tab of a session that is not on screen, and the open the learner asked for. A message
-is a session, a tab, an item and a label; nothing in it knows what a demo is (`demoArrived` in
-`code/demos.svelte.ts` is the one demo-specific caller, and a second tab kind calls `show` the same
-way). It keeps the latest message per session and tab and at most three, newest first.
+is a session, a tab, an item and a label; nothing in it knows what a demo is or which sessions have
+which tab (`demoArrived` in `code/demos.svelte.ts` and a plugin's `announceItem` both call
+`arrived`). The store also holds which tabs of a session have something unseen (`hasUnseen`,
+`unseenLabel`, `markSeen`, `forget`), which the tab and row dots read, and which sessions are on
+screen (`watch`). It keeps the latest message per session and tab and at most three, newest first.
 `SidePanelNotices` (`components/side-panel-notices.svelte`, mounted once by the lesson layout for
 desktop clients) is one polite `role="status"` region, `fixed` at the top right 3.5 rem below the top
 of the window: under the bars (also when they float in), not over the composer, the question dock or
@@ -440,8 +442,14 @@ counted again when it is replaced or the pointer or focus leaves it, and has **O
 that session is watched and its tab exists, selects the item (`watched.demos.select`) and calls `openTab`,
 so it works from a closed panel, another tab, the main pane (left as it is) and the phone's full-screen
 tab. `afterNavigate` drops a request when navigation ends on another session. The sidebar row's dot is
-`hasUnseenDemo(session.id)`, a small primary-coloured dot named "New demo" before the busy and waiting
-marks.
+`sidePanelNotices.hasUnseen(session.id)`, a small primary-coloured dot named by the label ("New demo", or
+"New in <panel>") before the busy and waiting marks.
+
+**Plugin tabs.** The layout appends `pluginPanelTabs(kind)` to the core tabs (not on the syllabus; `code`
+only where the Code tabs show), each rendered by `PluginPanel` and kept in the same places as core tabs
+(main pane, narrow labels, phone tab screen, remembered tab). An item announced in the session on screen
+opens a closed panel on its tab with the item handed to the panel (`panelItem`), otherwise the tab gets
+the dot. A tab can be conditional: `demosAvailable` decides whether Demos shows.
 
 ## PDF area selection
 

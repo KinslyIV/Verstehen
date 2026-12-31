@@ -27,7 +27,8 @@
 	} from '#lib/api/client.js';
 	import { clientMode } from '#lib/api/connection.js';
 	import { forgetCodeSession } from '#lib/code/live-terminals.svelte.js';
-	import { forgetDemoNotices, hasUnseenDemo } from '#lib/code/demos.svelte.js';
+	import { forgetDemoNotices } from '#lib/code/demos.svelte.js';
+	import { sidePanelNotices } from '#lib/layout/side-panel-notices.svelte.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as ContextMenu from '#lib/components/ui/context-menu/index.js';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
@@ -200,6 +201,7 @@
 	async function removed(id: string) {
 		forgetCodeSession(id);
 		forgetDemoNotices(id);
+		sidePanelNotices.forget(id);
 		deleteComposerDraft(sessionDraftKey(id));
 		markLeaving(id);
 		rows.removed(id);
@@ -313,6 +315,7 @@
 		for (const chatId of deletedIds) {
 			forgetCodeSession(chatId);
 			forgetDemoNotices(chatId);
+			sidePanelNotices.forget(chatId);
 			deleteComposerDraft(sessionDraftKey(chatId));
 			markLeaving(chatId);
 			rows.removed(chatId);
@@ -456,11 +459,11 @@
 						</span>
 						<span class="min-w-0 flex-1 truncate">{session.title}</span>
 						<span class="sr-only">{meta}</span>
-						{#if hasUnseenDemo(session.id)}
+						{#if sidePanelNotices.hasUnseen(session.id)}
 							<span
 								role="img"
-								aria-label="New demo"
-								title="New demo"
+								aria-label={sidePanelNotices.unseenLabel(session.id)}
+								title={sidePanelNotices.unseenLabel(session.id)}
 								data-testid="session-demo-dot"
 								class="size-1.5 shrink-0 rounded-full bg-primary"
 							></span>

@@ -34,8 +34,11 @@ See [storage](architecture/store.md#learnharness-import-and-export).
   Codex and pi panes, and external agents, call `show_demo` and the demo appears in the Code
   session's **Demos** tab after a check inside the same sandboxed frame it is shown in, with a
   private browser link when no window can run it (the check then runs when a window attaches).
-  See [terminal](architecture/terminal.md#demos-from-code-agents). The plugin panel API and the
-  Marimo notebooks (step 2) are not started. Not yet checked with a real Claude Code, Codex or pi
+  See [terminal](architecture/terminal.md#demos-from-code-agents). The first half of step 2 is built:
+  the plugin side-panel tab API and plugin tools for Code agents (see
+  [plugins](architecture/plugins.md#code-agent-tools-and-side-panel-tabs) and
+  [plugin authoring](plugin-authoring.md#code-agents)); its flow `code-panel` is written but has not
+  been run. The Marimo notebooks (the second half) are not started. Not yet checked with a real Claude Code, Codex or pi
   or on the laptop's desktop window.
 - **[Custom endpoints](plans/custom-endpoints.md)** are available in desktop Settings → Accounts.
   Add multiple OpenAI-compatible servers, correct model metadata, and select their models in

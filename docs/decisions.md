@@ -783,6 +783,40 @@ stale grade.
 - **The Instructions… menu item is on every client, remote included**, because the text syncs
   (unlike **Files…**, which is laptop-only).
 
+**Plugin side-panel tabs and Code tools ([plan](plans/code-demos.md), step 2).** <a id="plugin-panels"></a>
+
+- A plugin tab's value is `plugin:<plugin id>:<panel id>`. Alternative: a number or the bare panel
+  id. Consequence: no clash with a core tab or another plugin, but the value is long.
+- A tool gets its session from `await ctx.code_call()` (only inside a Code tool, so the tool must be
+  `async`), not from an argument. Alternative: a `session` argument on every tool, or `turn.session_id`.
+  Consequence: a pane tool reads the same as an external one and the session is resolved only when
+  asked; `turn.session_id` is `None` for the `code` agent.
+- The host adds an optional `cwd` argument to every Code plugin tool (a tool declaring `cwd` is
+  refused), the same argument `show_demo` has. Alternative: plugins declare it themselves.
+  Consequence: every plugin tool schema shows it, also where it is ignored (embedded panes).
+- A name clash refuses the whole plugin for Code agents, against `CODE_TOOL_NAMES` plus the server's own
+  names; the warning is kept apart from the lesson agents' warnings. Alternative: refuse only the tool.
+  Consequence: same rule as the other agents; one clash removes all of that plugin's Code tools.
+- `register_toolset(["code"], …)` is refused with a message. Alternative: support toolsets.
+  Consequence: a plugin that wraps an MCP server cannot reach Code agents yet.
+- `session-deleted` is a new notification published when a session is released (deleted, or a Code
+  session deleted by sync). Sessions that sync deletes otherwise are not announced; a plugin asks
+  `ctx.existing_sessions(ids)` when it activates. Alternative: announce every sync deletion.
+  Consequence: a plugin must reconcile at activation, which also covers deletions while disabled.
+- `ctx.keep_alive()` is `Activity.touch` through `app.state.touch_activity`; the plugin calls it for
+  each request its own outside-browser server gets. Alternative: reuse the HTML demo link mechanism.
+  Consequence: the plugin owns its server and must call it, but core knows nothing about its pages.
+- The on-screen set is a counted registry that the layout and the demos controller both join, so an
+  arrival in a session whose layout is mounted but whose demos controller is not yet created counts
+  as on screen. Alternative: only the controller. Consequence: a rare race now shows no message.
+- A plugin tab's dot reads "New in <panel name>". Alternative: a generic "New". Consequence: none.
+- A running pane keeps the instructions it was launched with, and an MCP client may cache the tool
+  list; the stateless Code MCP server cannot send a list-changed message. Calls to a removed tool
+  fail with a clear message. Alternative: restart panes on enable and disable. Consequence: a new
+  plugin's tools may need a new agent run to be seen.
+- In-flight cancellation on disable is tested at the service level, not through an HTTP client
+  that disconnects.
+
 ## Constraints
 
 - **The Claude Code login is for personal use only.** Verstehen is never distributed with it.

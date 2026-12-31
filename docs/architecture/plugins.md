@@ -21,9 +21,12 @@ Backend, `backend/src/verstehen/` (`plugins` sits beside `jobs | sidechat | grap
 | `plugins/manifest.py` | `PluginManifest` and `validate_package`: LH's manifest rules, checked without running plugin code; the reason an invalid package gives |
 | `plugins/loader.py` | `load_backend` (import `dist/<backend>/` as `verstehen_plugins.<id>`), `add_vendor`, `forget_backend` |
 | `plugins/context.py` | `PluginContext`: what `activate(ctx)` receives (`expose`, `emit`, `on`, `cleanup`, `register_instructions`, `register_tools`, `register_toolset`) and the registrations it records |
-| `plugins/service.py` | `PluginService`: discovery, enable and disable, activation, `call`, `file`, `turn_settled`, and `toolset_for` one agent's turn |
+| `plugins/code_tools.py` | `admit_code_plugin` (the per-plugin admission for Code agents) and `offered_tool` (a plugin tool as an MCP tool with the host's `cwd` argument) |
+| `plugins/service.py` | `PluginService`: discovery, enable and disable, activation, `call`, `file`, `turn_settled`, `session_deleted`, `toolset_for` one agent's turn, and `code_tools` / `code_instructions` for Code agents |
 | `store/plugins.py` | `PluginsStore`: `<data dir>/plugins-state.json` (atomic write; a corrupt file is refused and never overwritten) |
 | `api/plugins.py` | the `/api/plugins` routes |
+| `session/code_calls.py` | `CodeCallResolver`: the calling Code session of a tool call (the pane's, else the folder's through `project_session`), shared by `show_demo` and plugin tools |
+| `teaching/chat/dynamic_mcp.py` | `offering_mcp_server`: the Code MCP server whose tool list asks the plugins on every request |
 | `session/turns.py` | `build_agent` asks `PluginService.toolset_for` and adds the result to the prober, teacher, or practitioner |
 
 Frontend, `app/src/lib/plugins/` (plus the lesson layout, graph page, and Settings):
@@ -35,10 +38,38 @@ Frontend, `app/src/lib/plugins/` (plus the lesson layout, graph page, and Settin
 | `runtime.svelte.ts` | `PluginRuntime`: one plugin's views, actions, placements, settings, listeners, cleanups, and abort signal |
 | `context.ts`, `types.ts` | `createContext`: the plugin's `ctx` (`backend` proxy, `register*`, `app`, `ui`, `cleanup`); the public types |
 | `load-module.ts` | the one dynamic `import()` of a plugin's `main.js` |
+| `panels.ts`, `panel-tabs.svelte.ts`, `plugin-panel.svelte` | a panel's tab value (`plugin:<plugin id>:<panel id>`), the tabs the plugins offer a session kind, and the mount point of a panel's tab |
 | `plugin-view.svelte`, `plugin-actions.svelte`, `plugin-settings-page.svelte`, `plugin-icon.svelte` | a view's mount point, placed actions per surface, a plugin's settings page, and the one place trusted SVG is rendered |
 | `ui/widgets.svelte.ts`, `ui/plugin-*.svelte` | `pluginUi`: `mountButton`, `mountBadge`, `mountMarkdown`, `mountSettingsRows`, `openDialog`, `openMenu`, `highlightCode` |
 | `lib/components/settings-plugins.svelte` | Settings → Plugins |
 | `routes/(lesson)/plugin/[id]/[view]/+page.svelte` | a plugin view's route; the layout draws its top bar |
+
+## Code agent tools and side-panel tabs
+
+- **Tools.** `PluginService.code_tools` offers each active plugin's `code` tools to the Code MCP server
+  (`offering_mcp_server`, built into `knowledge_mcp_server(offer_tools=...)`), which asks on every
+  `tools/list` and `tools/call`, so enabling and disabling take effect without a restart. Admission is
+  per plugin (`admit_code_plugin`): a failing factory, a name clash with `CODE_TOOL_NAMES` (the core Code
+  tools, `plugins/reserved.py`), the server's own names or another plugin's tool (in id order), a tool
+  that takes run context or declares `cwd` refuses the whole plugin for Code with a warning kept apart
+  from the lesson agents' warnings (`code_warnings`). Each tool gets the optional `cwd` argument and
+  runs inside `PluginContext.operate`, so disabling cancels it; a call to a plugin that is disabled or
+  gone is a `ToolError` saying so.
+- **Calling session.** `PluginContext.code_call()` reads a `ContextVar` set around the tool, filled by
+  `resolve_plugin_code_call` in `app.py` from `current_mcp_context` and `CodeCallResolver`, the same
+  resolution as `show_demo` (`CodeDemoService` uses it too).
+- **Instructions.** `code_instructions()` is appended to the Code prompt at launch (`code_instructions` in `app.py`),
+  so embedded panes and external agents get it like the core Code instructions.
+- **`session-deleted`.** `SessionService.release` publishes a `session-deleted` notification, which
+  `watch_settled_turns` hands to `PluginService.session_deleted` beside `turn-settled`. Sessions removed by
+  sync are not announced; `existing_sessions` (`SessionsStore.existing_ids`) answers which still exist.
+- **`keep_alive`.** `PluginContext.keep_alive()` calls `app.state.touch_activity`, the idle timer's
+  `Activity.touch` (`local/lifetime.py`).
+- **Panels.** `PluginRuntime.registerPanel` records a panel; `pluginPanelTabs(kind)` gives the lesson layout its
+  tabs, which it treats as core tabs (`PluginPanel` mounts one with `mountSurface`). `announceItem` goes to
+  `sidePanelNotices.arrived` with the tab value, so a plugin's items and core demos share one path
+  ([frontend shell](frontend-shell.md#new-things-in-other-sessions)). `retire()` removes the panels and
+  forgets their notices.
 
 ## Marimo Visualizer
 

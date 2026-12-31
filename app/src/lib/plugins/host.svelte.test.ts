@@ -1,6 +1,7 @@
 import { beforeEach, expect, test, vi } from 'vitest';
 import { callPlugin, listPlugins, type PluginInfo } from '#lib/api/client.js';
 import { drawingPad } from './drawing-pad-link.svelte.js';
+import { sidePanelNotices } from '#lib/layout/side-panel-notices.svelte.js';
 import { PluginHost } from './host.svelte.js';
 import type { PluginFrontendContext, PluginModule } from './types.js';
 
@@ -659,4 +660,46 @@ test('a_tool_renderer_is_removed_on_unregister_and_plugin_disable', async () => 
 	installed = [];
 	await syncAndSettle(host);
 	expect(host.toolRenderer('hello_lookup')).toBeUndefined();
+});
+
+test('a_plugin_registers_a_panel_through_its_context_and_disabling_takes_it_and_its_items_back', async () => {
+	let ctxOfPlugin: PluginFrontendContext | undefined;
+	modules.notes = {
+		activate(ctx) {
+			ctxOfPlugin = ctx;
+			ctx.registerPanel({
+				id: 'book',
+				name: 'Notebook',
+				icon: '<svg></svg>',
+				sessions: ['code', 'teaching'],
+				mount: () => {}
+			});
+			ctx.announceItem({ panelId: 'book', sessionId: 's9', itemId: 'n1', label: 'New notebook' });
+		}
+	};
+	installed = [plugin('notes')];
+	const host = newHost();
+	await syncAndSettle(host);
+	const runtime = host.runtimes.get('notes')!;
+	expect(runtime.panels.map((panel) => panel.id)).toEqual(['book']);
+	expect(sidePanelNotices.hasUnseen('s9', 'plugin:notes:book')).toBe(true);
+
+	installed = [plugin('notes', { enabled: false, status: 'disabled' })];
+	await syncAndSettle(host);
+
+	expect(runtime.panels).toEqual([]);
+	expect(sidePanelNotices.hasUnseen('s9')).toBe(false);
+	expect(sidePanelNotices.messages).toEqual([]);
+	expect(() =>
+		ctxOfPlugin!.registerPanel({
+			id: 'late',
+			name: 'Late',
+			icon: '<svg></svg>',
+			sessions: ['code'],
+			mount: () => {}
+		})
+	).toThrow('no longer active');
+	expect(() =>
+		ctxOfPlugin!.announceItem({ panelId: 'book', sessionId: 's9', itemId: 'n2', label: 'Late' })
+	).toThrow('no longer active');
 });

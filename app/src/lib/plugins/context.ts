@@ -89,6 +89,8 @@ export function createContext(
 		ui: createPluginUi(runtime.controller.signal),
 		registerToolRenderer: (renderer) => runtime.registerToolRenderer(renderer),
 		registerView: (view) => runtime.registerView(view),
+		registerPanel: (panel) => runtime.registerPanel(panel),
+		announceItem: (item) => runtime.announceItem(item),
 		registerAction: (action) => runtime.registerAction(action),
 		placeAction: (placement) => runtime.placeAction(placement),
 		registerSettings: ((settings: SettingsRegistration) =>

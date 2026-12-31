@@ -412,7 +412,7 @@ def test_disabling_a_plugin_cancels_its_code_tool_call_in_flight(tmp_path: Path)
         await service.set_enabled("code-tools", True)
         await service.settled()
         tools = {tool.name: tool for tool in await service.code_tools(frozenset())}
-        running = asyncio.create_task(tools["wait_forever"].run({}))
+        running = asyncio.ensure_future(tools["wait_forever"].run({}))
         log = tmp_path / "plugins" / "code-tools" / "data" / "events.txt"
         while not log.exists() or "waiting" not in log.read_text():
             await asyncio.sleep(0.01)
@@ -543,3 +543,19 @@ def test_keeping_alive_after_the_plugin_stopped_does_nothing(tmp_path: Path):
     asyncio.run(context.close())
     context.keep_alive()
     assert touched == [1]
+
+
+def test_a_tool_can_tell_the_window_which_session_an_item_arrived_in(tmp_path: Path):
+    with start(tmp_path, "code-notebook") as backend:
+        session_id, _ = open_pane(backend, tmp_path)
+        inbox: asyncio.Queue[Any] = asyncio.Queue()
+        backend.app.state.notifications.subscribers.add(inbox)
+        result = call(backend, "open_notebook", {"title": "Orbits"})
+        assert not result.get("isError")
+        message = inbox.get_nowait()
+        assert (message.type, message.plugin_id, message.topic) == (
+            "plugin-message",
+            "code-notebook",
+            "notebook",
+        )
+        assert message.data == {"sessionId": session_id, "title": "Orbits"}

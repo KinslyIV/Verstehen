@@ -23,6 +23,8 @@ import { settingsOverlay } from '#lib/layout/settings-overlay.svelte.js';
 import { compactMode } from '#lib/layout/compact-mode.svelte.js';
 import { EDGE_PX } from '#lib/layout/hiding-edge.svelte.js';
 import { plugins } from '#lib/plugins/plugins.svelte.js';
+import { PluginRuntime } from '#lib/plugins/runtime.svelte.js';
+import type { PanelMountContext, PanelSession } from '#lib/plugins/types.js';
 import { questionBatch } from '#lib/questions/question-fixtures.js';
 import appHtml from '../app.html?raw';
 
@@ -1745,4 +1747,256 @@ test('a_message_leaves_the_composer_the_question_dock_and_the_bars_uncovered', a
 		sidePanelNotices.messages = [];
 		await screen.unmount();
 	}
+});
+
+const NOTEBOOK_ICON =
+	'<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6" data-plugin-icon /></svg>';
+
+/** An enabled plugin with one panel; `mounts` and `selected` record what its panel was told. */
+function installNotebooks(sessions: PanelSession[], mountFails = false) {
+	const runtime = new PluginRuntime({ id: 'nb', name: 'Notebooks' } as never);
+	const mounts: PanelMountContext[] = [];
+	const selected: string[] = [];
+	const counts = { cleanups: 0 };
+	runtime.registerPanel({
+		id: 'book',
+		name: 'Notebook',
+		icon: NOTEBOOK_ICON,
+		sessions,
+		mount(container, context) {
+			if (mountFails) throw new Error('the notebook could not start');
+			mounts.push(context);
+			container.textContent = `notebook of ${context.sessionId} ${context.itemId ?? ''}`;
+			context.onSelectItem((itemId) => selected.push(itemId));
+			return () => void counts.cleanups++;
+		}
+	});
+	plugins.runtimes.set('nb', runtime);
+	onTestFinished(() => {
+		runtime.retire();
+		plugins.runtimes.delete('nb');
+		sidePanelNotices.forget('code-local');
+		sidePanelNotices.forget('code-other');
+		sidePanelNotices.arrivals = [];
+	});
+	return { runtime, mounts, selected, counts };
+}
+const codePanel = () => page.getByRole('complementary', { name: 'Files' });
+const notebookTab = () => codePanel().getByRole('tab', { name: 'Notebook', exact: true });
+
+test('a_plugin_panel_is_a_tab_of_a_local_code_session_and_mounts_with_its_session', async () => {
+	const { mounts } = installNotebooks(['code']);
+	await render(Lesson, { sessionId: 'code-local' });
+	await page.getByRole('button', { name: 'Toggle right panel' }).click();
+	const tabs = codePanel().getByRole('tab').elements();
+	expect(tabs.map((tab) => tab.getAttribute('aria-label'))).toEqual([
+		'Files',
+		'Notes',
+		'Demos',
+		'Notebook'
+	]);
+	expect(
+		codePanel().getByRole('tab', { name: 'Notebook' }).element().querySelector('[data-plugin-icon]')
+	).not.toBeNull();
+	await notebookTab().click();
+	await expect.element(codePanel().getByText('notebook of code-local')).toBeVisible();
+	expect(mounts.map((mount) => mount.sessionId)).toEqual(['code-local']);
+});
+
+test('a_plugin_panel_for_one_session_kind_shows_nowhere_else', async () => {
+	installNotebooks(['teaching']);
+	await render(Lesson, { sessionId: 'code-local' });
+	await page.getByRole('button', { name: 'Toggle right panel' }).click();
+	await expect.element(notebookTab()).not.toBeInTheDocument();
+});
+
+test('a_plugin_panel_for_teaching_sessions_is_a_tab_beside_the_core_ones', async () => {
+	installNotebooks(['teaching']);
+	await render(Lesson, { sessionId: 'one' });
+	await page.getByRole('button', { name: 'Toggle right panel' }).click();
+	const panel = page.getByRole('complementary', { name: 'Session tools' });
+	await expect.element(panel.getByRole('tab', { name: 'Notebook', exact: true })).toBeVisible();
+	await expect.element(panel.getByRole('tab', { name: 'Plan', exact: true })).toBeVisible();
+});
+
+test('a_non_local_code_session_gets_no_plugin_tab', async () => {
+	installNotebooks(['code']);
+	localStorage.setItem('verstehen-right-panel-open', 'true');
+	await render(Lesson, { sessionId: 'code-remote' });
+	await expect.element(page.getByText(/Open on the laptop/)).toBeVisible();
+	await expect.element(page.getByRole('tab', { name: 'Notebook' })).not.toBeInTheDocument();
+});
+
+test('a_plugin_panel_moves_to_the_main_pane_and_back_like_a_core_tab', async () => {
+	const { counts } = installNotebooks(['code']);
+	await render(Lesson, { sessionId: 'code-local' });
+	await page.getByRole('button', { name: 'Toggle right panel' }).click();
+	await notebookTab().click();
+	await codePanel().getByTestId('move-to-main').click();
+	const main = page.getByTestId('main-tab-screen');
+	await expect.element(main.getByText('notebook of code-local')).toBeVisible();
+	await expect.element(page.getByTestId('main-tab-badge')).toHaveTextContent('Notebook');
+	expect(counts.cleanups).toBe(1);
+	await page.getByTestId('main-return-lesson').click();
+	await expect.element(main).not.toBeInTheDocument();
+});
+
+test('a_plugin_panel_is_a_phone_tab_screen', async () => {
+	installNotebooks(['code']);
+	await page.viewport(360, 780);
+	await render(Lesson, { sessionId: 'code-local' });
+	await page.getByRole('button', { name: 'Notebook', exact: true }).click();
+	await expect
+		.element(page.getByTestId('phone-tab-screen').getByText('notebook of code-local'))
+		.toBeVisible();
+	await expect.element(page.getByTestId('phone-heading')).toHaveTextContent('Notebook');
+});
+
+test('a_panel_whose_mount_throws_shows_a_contained_error_and_the_other_tabs_still_work', async () => {
+	installNotebooks(['code'], true);
+	await render(Lesson, { sessionId: 'code-local' });
+	await page.getByRole('button', { name: 'Toggle right panel' }).click();
+	await notebookTab().click();
+	await expect
+		.element(codePanel().getByTestId('plugin-panel-failure'))
+		.toHaveTextContent('the notebook could not start');
+	await codePanel().getByRole('tab', { name: 'Files', exact: true }).click();
+	await expect
+		.element(codePanel().getByRole('tab', { name: 'Files', exact: true }))
+		.toHaveAttribute('aria-selected', 'true');
+	await expect.element(codePanel().getByTestId('plugin-panel-failure')).not.toBeVisible();
+});
+
+test('disabling_the_plugin_removes_its_tab_unmounts_the_panel_and_never_leaves_a_stale_tab', async () => {
+	const { runtime, counts } = installNotebooks(['code']);
+	await render(Lesson, { sessionId: 'code-local' });
+	await page.getByRole('button', { name: 'Toggle right panel' }).click();
+	await notebookTab().click();
+	await expect.element(codePanel().getByText('notebook of code-local')).toBeVisible();
+
+	runtime.retire();
+	plugins.runtimes.delete('nb');
+
+	await expect.element(notebookTab()).not.toBeInTheDocument();
+	await expect.element(codePanel().getByText('notebook of code-local')).not.toBeInTheDocument();
+	expect(counts.cleanups).toBe(1);
+	await expect
+		.element(codePanel().getByRole('tab', { name: 'Files', exact: true }))
+		.toHaveAttribute('aria-selected', 'true');
+});
+
+test('an_item_arriving_in_the_session_on_screen_opens_a_closed_panel_on_its_tab_and_selects_it', async () => {
+	const { runtime, mounts } = installNotebooks(['code']);
+	await render(Lesson, { sessionId: 'code-local' });
+	const toggle = page.getByRole('button', { name: 'Toggle right panel' });
+	await expect.element(toggle).toHaveAttribute('aria-expanded', 'false');
+
+	runtime.announceItem({
+		panelId: 'book',
+		sessionId: 'code-local',
+		itemId: 'n1',
+		label: 'New notebook: Orbits'
+	});
+
+	await expect.element(toggle).toHaveAttribute('aria-expanded', 'true');
+	await expect.element(notebookTab()).toHaveAttribute('aria-selected', 'true');
+	await expect.element(codePanel().getByText('notebook of code-local n1')).toBeVisible();
+	expect(mounts.at(-1)?.itemId).toBe('n1');
+	await expect.element(page.getByTestId('side-panel-notice')).not.toBeInTheDocument();
+});
+
+test('an_item_arriving_while_the_panel_is_open_elsewhere_only_dots_the_tab_and_never_moves_focus', async () => {
+	const { runtime } = installNotebooks(['code']);
+	await render(Lesson, { sessionId: 'code-local' });
+	await page.getByRole('button', { name: 'Toggle right panel' }).click();
+	const files = codePanel().getByRole('tab', { name: 'Files', exact: true });
+	await files.click();
+	files.element().focus();
+
+	runtime.announceItem({ panelId: 'book', sessionId: 'code-local', itemId: 'n1', label: 'New' });
+
+	await expect.element(codePanel().getByTestId('tab-dot')).toHaveAccessibleName('New in Notebook');
+	await expect.element(files).toHaveAttribute('aria-selected', 'true');
+	expect(document.activeElement).toBe(files.element());
+	await notebookTab().click();
+	await expect.element(codePanel().getByTestId('tab-dot')).not.toBeInTheDocument();
+	expect(sidePanelNotices.hasUnseen('code-local')).toBe(false);
+});
+
+test('an_item_in_the_tab_already_in_front_changes_nothing_and_leaves_no_dot', async () => {
+	const { runtime } = installNotebooks(['code']);
+	await render(Lesson, { sessionId: 'code-local' });
+	await page.getByRole('button', { name: 'Toggle right panel' }).click();
+	await notebookTab().click();
+	runtime.announceItem({ panelId: 'book', sessionId: 'code-local', itemId: 'n1', label: 'New' });
+	await expect.element(codePanel().getByTestId('tab-dot')).not.toBeInTheDocument();
+	expect(sidePanelNotices.hasUnseen('code-local')).toBe(false);
+});
+
+test('an_item_for_a_session_off_screen_shows_the_message_and_open_lands_on_the_item', async () => {
+	const { runtime, mounts, selected } = installNotebooks(['code']);
+	await render(Lesson, { sessionId: 'one' });
+
+	runtime.announceItem({
+		panelId: 'book',
+		sessionId: 'code-local',
+		itemId: 'n7',
+		label: 'New notebook: Orbits'
+	});
+
+	const message = page.getByTestId('side-panel-notice');
+	await expect.element(message.getByText('New notebook: Orbits')).toBeVisible();
+	expect(sidePanelNotices.hasUnseen('code-local', 'plugin:nb:book')).toBe(true);
+	expect(sidePanelNotices.unseenLabel('code-local')).toBe('New in Notebook');
+	await message.getByRole('button', { name: 'Open', exact: true }).click();
+	expect(gotoCalls).toHaveBeenCalledWith('/session/code-local');
+	expect(sidePanelNotices.request).toMatchObject({ itemId: 'n7', tab: 'plugin:nb:book' });
+	expect(mounts).toHaveLength(0);
+	expect(selected).toEqual([]);
+});
+
+test('open_lands_on_the_item_of_a_plugin_panel_that_is_already_mounted', async () => {
+	const { selected } = installNotebooks(['code']);
+	await render(Lesson, { sessionId: 'code-local' });
+	await page.getByRole('button', { name: 'Toggle right panel' }).click();
+	await notebookTab().click();
+	await expect.element(codePanel().getByText('notebook of code-local')).toBeVisible();
+
+	sidePanelNotices.request = {
+		sessionId: 'code-local',
+		tab: 'plugin:nb:book',
+		itemId: 'n9',
+		label: ''
+	};
+
+	await expect.poll(() => selected).toEqual(['n9']);
+	expect(sidePanelNotices.request).toBeNull();
+});
+
+test('open_from_a_closed_panel_mounts_the_plugin_panel_on_the_item', async () => {
+	const { mounts } = installNotebooks(['code']);
+	await render(Lesson, { sessionId: 'code-local' });
+	sidePanelNotices.request = {
+		sessionId: 'code-local',
+		tab: 'plugin:nb:book',
+		itemId: 'n9',
+		label: ''
+	};
+	await expect.element(codePanel().getByText('notebook of code-local n9')).toBeVisible();
+	expect(mounts.at(-1)?.itemId).toBe('n9');
+});
+
+test('a_plugin_that_stops_takes_its_messages_and_dots_with_it', async () => {
+	const { runtime } = installNotebooks(['code']);
+	await render(Lesson, { sessionId: 'one' });
+	runtime.announceItem({
+		panelId: 'book',
+		sessionId: 'code-other',
+		itemId: 'n1',
+		label: 'New one'
+	});
+	await expect.element(page.getByTestId('side-panel-notice')).toBeVisible();
+	runtime.retire();
+	await expect.element(page.getByTestId('side-panel-notice')).not.toBeInTheDocument();
+	expect(sidePanelNotices.hasUnseen('code-other')).toBe(false);
 });
