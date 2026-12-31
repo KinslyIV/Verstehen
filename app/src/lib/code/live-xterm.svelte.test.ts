@@ -486,3 +486,37 @@ test('rendered_images_survive_detach_and_reattach_and_clear_on_reconnect', async
 	live.reconnect();
 	await vi.waitFor(() => expect(imageLayerColors(element).anyOpaque).toBe(false));
 });
+
+test('reconnect_clears_transmit_only_kitty_images', async () => {
+	const pane = startSession();
+	const { live, element } = attachSizedTerminal('s1', pane.terminalId);
+	const firstSocket = TestSocket.instances[0]!;
+	const blue = await solidPngBase64('#0000ff');
+	const encoder = new TextEncoder();
+	const binaryReplies = (socket: TestSocket) =>
+		socket.send.mock.calls
+			.map(([data]) => data)
+			.filter((data): data is Uint8Array => data instanceof Uint8Array)
+			.map((data) => new TextDecoder().decode(data));
+
+	firstSocket.open();
+	firstSocket.receive({ type: 'replay-start', cols: 80, rows: 24 });
+	firstSocket.receive({ type: 'replay-end' });
+	await vi.waitFor(() => expect(live.ready).toBe(true));
+
+	firstSocket.receive(encoder.encode(`\x1b_Ga=t,f=100,i=42;${blue.base64}\x1b\\`).buffer);
+	await vi.waitFor(() => expect(binaryReplies(firstSocket)).toContain('\x1b_Gi=42;OK\x1b\\'));
+
+	live.reconnect();
+	const secondSocket = TestSocket.instances[1]!;
+	secondSocket.open();
+	secondSocket.receive({ type: 'replay-start', cols: 80, rows: 24 });
+	secondSocket.receive({ type: 'replay-end' });
+	await vi.waitFor(() => expect(live.ready).toBe(true));
+
+	secondSocket.receive(encoder.encode('\x1b_Ga=p,i=42;\x1b\\').buffer);
+	await vi.waitFor(() =>
+		expect(binaryReplies(secondSocket)).toContain('\x1b_Gi=42;ENOENT:image not found\x1b\\')
+	);
+	expect(imageLayerColors(element).anyOpaque).toBe(false);
+});

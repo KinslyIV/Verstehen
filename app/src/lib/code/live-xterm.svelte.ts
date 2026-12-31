@@ -30,6 +30,7 @@ export class LiveXterm {
 
 	#terminal: Terminal;
 	#fit = new FitAddon();
+	#image = new ImageAddon();
 	#host: HTMLElement | undefined;
 	#detach: (() => void) | undefined;
 	#stopSettings: (() => void) | undefined;
@@ -59,7 +60,7 @@ export class LiveXterm {
 		});
 		this.#terminal.loadAddon(this.#fit);
 		this.#terminal.loadAddon(new WebLinksAddon());
-		this.#terminal.loadAddon(new ImageAddon());
+		this.#terminal.loadAddon(this.#image);
 	}
 
 	attach(host: HTMLElement): () => void {
@@ -235,6 +236,7 @@ export class LiveXterm {
 			this.#replaying = false;
 			this.#sentSize = undefined;
 			term.reset();
+			this.#image.reset();
 			const ws = new WebSocket(terminalWebSocketUrl(this.terminalId, this.#lastFit));
 			let closed = false;
 			const current = () => !disposed && !closed && this.#socket === ws;

@@ -781,3 +781,75 @@ def test_attach_splits_output_by_size_and_forgets_sizes_that_left_the_scrollback
         SizedOutput(40, 24, b"later\n"),
         SizedOutput(100, 24, b"last\n"),
     ]
+
+
+@pytest.mark.parametrize(
+    ("opener", "terminator"),
+    [
+        (b'\x1bP0;1;q"1;1;24;24#1;2;100;0;0', b"\x1b\\"),
+        (b"\x1b]1337;File=inline=1;size=100:", b"\x07"),
+        (b"\x1b_Ga=T,f=100,i=1,q=2;", b"\x1b\\"),
+    ],
+)
+def test_oversized_single_line_image_is_discarded_without_breaking_offsets(
+    tmp_path: Path, opener: bytes, terminator: bytes
+):
+    backend = _ScriptedBackend()
+    terminal = PtyProcess(
+        terminal_id="t-img",
+        session_id="s-1",
+        pane_kind="shell",
+        pane_id="p-1",
+        cwd=tmp_path,
+        rows=24,
+        cols=80,
+        backend=backend,
+        max_scrollback_bytes=64,
+    )
+    payload = opener + (b"A" * 120) + terminator
+    backend.output(payload + b"prompt$ ")
+    sub = terminal.attach()
+    assert sub.scrollback == b""
+    assert sub.undelivered == b"prompt$ "
+    assert terminal._scrollback.appended_bytes - len(
+        terminal._scrollback.snapshot()
+    ) == len(payload)
+
+
+def test_oversized_chunked_image_with_split_st_discards_until_prompt():
+    buffer = ScrollbackBuffer(max_lines=10, max_bytes=64)
+    buffer.append(b"\x1b_Ga=T,f=100;" + b"A" * 80)
+    buffer.append(b"B" * 80 + b"\x1b")
+    buffer.append(b"\\prompt$ \n")
+    assert buffer.snapshot() == b"prompt$ \n"
+    assert buffer.appended_bytes - len(buffer.snapshot()) == len(
+        b"\x1b_Ga=T,f=100;" + b"A" * 80 + b"B" * 80 + b"\x1b\\"
+    )
+
+
+def test_trimming_multiline_sixel_strips_orphaned_continuation_lines():
+    buffer = ScrollbackBuffer(max_lines=10, max_bytes=200)
+    buffer.append(b'\x1bP0;1;q"1;1;24;24\n')
+    buffer.append(b"#1;2;100;0;0\n")
+    buffer.append(b"!24~-\x1b\\after\n")
+    buffer.set_limits(max_lines=2, max_bytes=200)
+    assert buffer.snapshot() == b"after\n"
+    assert buffer.appended_bytes - len(buffer.snapshot()) == len(
+        b'\x1bP0;1;q"1;1;24;24\n#1;2;100;0;0\n!24~-\x1b\\'
+    )
+
+
+def test_straddling_image_opener_at_truncation_cut_is_discarded():
+    buffer = ScrollbackBuffer(max_lines=10, max_bytes=32)
+    # 13 bytes before opener -> cut lands at 17, inside the 7-byte OSC 1337 opener.
+    opener = b"\x1b]1337;"
+    data = b"x" * 13 + opener + b"A" * 25 + b"\x07ok\n"
+    buffer.append(data)
+    assert buffer.snapshot() == b"ok\n"
+
+
+def test_image_fitting_within_scrollback_bytes_is_preserved():
+    buffer = ScrollbackBuffer(max_lines=10, max_bytes=200)
+    image = b"\x1b]1337;File=inline=1;size=4:AAAA\x07\n"
+    buffer.append(image)
+    assert buffer.snapshot() == image

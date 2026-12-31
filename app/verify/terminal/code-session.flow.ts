@@ -46,13 +46,18 @@ function solidPng(r: number, g: number, b: number, size = 24): Buffer {
 	]);
 }
 
-async function imageLayerColors(pane: Locator) {
-	return pane.evaluate((element) => {
-		const canvas = element.querySelector<HTMLCanvasElement>('.xterm-image-layer-top');
-		const ctx = canvas?.getContext('2d');
-		if (!canvas || !ctx || canvas.width === 0 || canvas.height === 0) {
-			return { red: false, green: false, blue: false };
-		}
+async function compositedColors(pane: Locator) {
+	const png = await pane.screenshot({ animations: 'disabled' });
+	return pane.evaluate(async (_element, bytes) => {
+		const bitmap = await createImageBitmap(
+			new Blob([new Uint8Array(bytes)], { type: 'image/png' })
+		);
+		const canvas = document.createElement('canvas');
+		canvas.width = bitmap.width;
+		canvas.height = bitmap.height;
+		const ctx = canvas.getContext('2d')!;
+		ctx.drawImage(bitmap, 0, 0);
+		bitmap.close();
 		const { data } = ctx.getImageData(0, 0, canvas.width, canvas.height);
 		let red = false;
 		let green = false;
@@ -68,7 +73,7 @@ async function imageLayerColors(pane: Locator) {
 			}
 		}
 		return { red, green, blue };
-	});
+	}, Array.from(png));
 }
 
 test.use({ script: 'verify/scripts/health.json', fakeFolderPicker: 'temp' });
@@ -333,7 +338,7 @@ test('code-session', async ({ page, projectFolder }) => {
 	await page.keyboard.press('Enter');
 	await expect(panes.first().locator('.xterm-rows')).toContainText('IMAGES-DONE');
 	await expect
-		.poll(() => imageLayerColors(panes.first()))
+		.poll(() => compositedColors(panes.first()))
 		.toEqual({ red: true, green: true, blue: true });
 	await page.screenshot({
 		path: test.info().outputPath('code-terminal-images.png'),
@@ -342,7 +347,7 @@ test('code-session', async ({ page, projectFolder }) => {
 	await page.reload();
 	await expect(panes.first()).toHaveAttribute('data-terminal-ready', 'true');
 	await expect
-		.poll(() => imageLayerColors(panes.first()))
+		.poll(() => compositedColors(panes.first()))
 		.toEqual({ red: true, green: true, blue: true });
 
 	await panes.first().click();

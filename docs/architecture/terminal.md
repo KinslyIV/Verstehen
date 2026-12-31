@@ -299,10 +299,17 @@ All under `/api/code`, `/api/terminal`, `/api/terminals`:
   pane's own background (the padding around xterm) takes the terminal background. xterm uses the
   `fit`, `web-links`, and `image` addons. Inline image support (`@xterm/addon-image`, pinned to
   its matching beta alongside the other `@xterm` packages) is always on with no setting: SIXEL,
-  iTerm2 IIP, and alpha Kitty direct (`t=d`) graphics render on an overlay canvas in both DOM and
-  GPU modes, keep up to 128 MB per terminal (FIFO-evicted with placeholders), stay idle until an
-  image sequence arrives, and suppress query replies during scrollback replay. Images replay on
-  reload only while their raw output remains inside the backend's scrollback byte cap.
+  iTerm2 IIP, and alpha Kitty direct (`t=d`) graphics render on an overlay canvas (standard `z >= 0`
+  images show in both DOM and GPU modes; alpha Kitty `z < 0` behind-text placements require the
+  default DOM renderer because GPU rendering keeps `allowTransparency` off for text sharpness and
+  performance). Rendered image bitmaps are bounded at 128 MB per terminal (FIFO-evicted with
+  placeholders); upstream `@xterm/addon-image`'s alpha Kitty handler stores undisplayed
+  transmit-only payloads separately by count (up to 256 images, each up to 32 MiB) until displayed,
+  deleted, reset on reconnect (`ImageAddon.reset()`), or disposed on close/eviction. The addon stays
+  idle until an image sequence arrives and suppresses query replies during scrollback replay.
+  Images replay on reload while their raw output fits inside the backend's scrollback byte cap;
+  when trimming or an oversized line drops an image's opening escape sequence, `ScrollbackBuffer`
+  discards the orphaned tail through its terminator while keeping stream offsets exact.
 - **Renderer.** xterm uses the DOM renderer by default. **GPU rendering** loads the `webgl` addon
   on attachment, releases its context on detachment, and falls back to DOM on context loss.
   Its glyphs drew as black boxes on Linux/Wayland (xterm.js #5986, mipmapped glyph atlas), fixed

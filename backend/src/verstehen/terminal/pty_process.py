@@ -1,11 +1,21 @@
 import asyncio
+import re
 from collections import deque
 from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Protocol
+from typing import Literal, Protocol
 
 from verstehen.terminal.agents import PaneKind, TerminalRefused
+
+_ImageKind = Literal["st", "osc"]
+_IMAGE_END_ST = re.compile(rb"[\x18\x1a\x1b]")
+_IMAGE_END_OSC = re.compile(rb"[\x07\x18\x1a\x1b]")
+_IMAGE_OPENERS: tuple[tuple[bytes, _ImageKind], ...] = (
+    (b"\x1bP", "st"),
+    (b"\x1b_G", "st"),
+    (b"\x1b]1337;", "osc"),
+)
 
 DEFAULT_SCROLLBACK_LINES = 10_000
 DEFAULT_SCROLLBACK_BYTES = 2 * 1024 * 1024
@@ -69,6 +79,91 @@ def _split_lines(data: bytes) -> list[bytes]:
     return lines
 
 
+def _advance_image_state(
+    data: bytes, state: _ImageKind | None, esc: bool
+) -> tuple[_ImageKind | None, bool]:
+    """Track whether `data` ends inside an unclosed SIXEL, IIP, or Kitty sequence."""
+    if state is None and b"\x1b" not in data:
+        return None, False
+    i = 0
+    length = len(data)
+    while i < length:
+        if state is not None:
+            if esc and i == 0:
+                esc = False
+                if data[0] == 0x5C:
+                    state = None
+                    i = 1
+                else:
+                    state = None
+                continue
+            pattern = _IMAGE_END_OSC if state == "osc" else _IMAGE_END_ST
+            match = pattern.search(data, i)
+            if match is None:
+                return state, False
+            pos = match.start()
+            if data[pos] != 0x1B:
+                state = None
+                i = pos + 1
+            elif pos + 1 >= length:
+                return state, True
+            elif data[pos + 1] == 0x5C:
+                state = None
+                i = pos + 2
+            else:
+                state = None
+                i = pos
+        else:
+            pos = data.find(b"\x1b", i)
+            if pos == -1:
+                return None, False
+            for opener, kind in _IMAGE_OPENERS:
+                if data.startswith(opener, pos):
+                    state = kind
+                    i = pos + len(opener)
+                    break
+            else:
+                i = pos + 1
+    return state, False
+
+
+def _find_image_end(
+    data: bytes, state: _ImageKind, esc: bool
+) -> tuple[int | None, bool]:
+    """Return where the discarded image ends in `data`, or `(None, trailing_esc)`."""
+    if esc:
+        if not data:
+            return None, True
+        return (1, False) if data[0] == 0x5C else (0, False)
+    pattern = _IMAGE_END_OSC if state == "osc" else _IMAGE_END_ST
+    match = pattern.search(data)
+    if match is None:
+        return None, False
+    pos = match.start()
+    if data[pos] != 0x1B:
+        return pos + 1, False
+    if pos + 1 >= len(data):
+        return None, True
+    return (pos + 2, False) if data[pos + 1] == 0x5C else (pos, False)
+
+
+def _cut_past_straddling_opener(
+    segment: bytes, cut: int, state: _ImageKind | None, esc: bool
+) -> tuple[int, _ImageKind | None, bool]:
+    """Advance `cut` past any image opener that straddles it outside an open image."""
+    next_state, next_esc = _advance_image_state(segment[:cut], state, esc)
+    if next_state is not None:
+        return cut, next_state, next_esc
+    for opener, kind in _IMAGE_OPENERS:
+        start = max(0, cut - len(opener) + 1)
+        for pos in range(start, cut):
+            end = pos + len(opener)
+            if end > cut and segment.startswith(opener, pos):
+                if _advance_image_state(segment[:pos], state, esc)[0] is None:
+                    return end, kind, False
+    return cut, next_state, next_esc
+
+
 class ScrollbackBuffer:
     """Bounded in-memory buffer of raw PTY output capped by lines and bytes."""
 
@@ -85,21 +180,67 @@ class ScrollbackBuffer:
         self._total_bytes = 0
         self._appended_bytes = 0
         self._trailing_partial = False
+        self._discard_image: _ImageKind | None = None
+        self._discard_esc = False
+
+    def _consume_discarded(self, chunk: bytes) -> bytes | None:
+        if self._discard_image is None:
+            return chunk
+        end, esc = _find_image_end(chunk, self._discard_image, self._discard_esc)
+        if end is None:
+            self._discard_esc = esc
+            return None
+        self._discard_image = None
+        self._discard_esc = False
+        remainder = chunk[end:]
+        return remainder or None
+
+    def _strip_discarded_front(self) -> None:
+        while self._discard_image is not None and self._lines:
+            front = self._lines.popleft()
+            self._total_bytes -= len(front)
+            remainder = self._consume_discarded(front)
+            if remainder is not None:
+                self._lines.appendleft(remainder)
+                self._total_bytes += len(remainder)
+                break
 
     def append(self, data: bytes) -> None:
         if not data:
             return
         self._appended_bytes += len(data)
-        segments = _split_lines(data)
+        kept = self._consume_discarded(data)
+        if kept is None:
+            return
+        segments = _split_lines(kept)
         if self._trailing_partial and self._lines:
             previous = self._lines.pop()
             self._total_bytes -= len(previous)
             segments[0] = previous + segments[0]
         for segment in segments:
-            if len(segment) > self.max_bytes:
-                segment = segment[-self.max_bytes :]
-            self._lines.append(segment)
-            self._total_bytes += len(segment)
+            candidate = self._consume_discarded(segment)
+            if candidate is None:
+                continue
+            if len(candidate) > self.max_bytes:
+                while self._lines:
+                    dropped = self._lines.popleft()
+                    self._discard_image, self._discard_esc = _advance_image_state(
+                        dropped, self._discard_image, self._discard_esc
+                    )
+                self._total_bytes = 0
+                cut, self._discard_image, self._discard_esc = (
+                    _cut_past_straddling_opener(
+                        candidate,
+                        len(candidate) - self.max_bytes,
+                        self._discard_image,
+                        self._discard_esc,
+                    )
+                )
+                candidate = self._consume_discarded(candidate[cut:])
+                if candidate is None:
+                    continue
+            self._lines.append(candidate)
+            self._total_bytes += len(candidate)
         self._trim()
         self._trailing_partial = bool(
             self._lines and not self._lines[-1].endswith(b"\n")
@@ -110,6 +251,9 @@ class ScrollbackBuffer:
         self.max_lines = max_lines
         self.max_bytes = max_bytes
         self._trim()
+        self._trailing_partial = bool(
+            self._lines and not self._lines[-1].endswith(b"\n")
+        )
 
     def _trim(self) -> None:
         while self._lines and (
@@ -117,6 +261,10 @@ class ScrollbackBuffer:
         ):
             dropped = self._lines.popleft()
             self._total_bytes -= len(dropped)
+            self._discard_image, self._discard_esc = _advance_image_state(
+                dropped, self._discard_image, self._discard_esc
+            )
+        self._strip_discarded_front()
 
     def snapshot(self) -> bytes:
         return b"".join(self._lines)
