@@ -161,6 +161,34 @@ merges.
 - **One closed note editor stays in memory (2026-12-30).** Milkdown keeps the last editor it
   made, about 700 DOM nodes. It does not add up: a second and third pass keep the same number.
 
+- **Two tests that failed only under load (2026-12-30), both fixed in the test.** In
+  `make check AREA='shell session'` on Pixal at load about 5, `test_a_proposal_is_decided_only_once`
+  hit the 3 s turn deadline: the first MCP toolset of a process imports `fastmcp` and
+  `pydantic_ai.mcp` for about 1.5 s inside the turn (0.08 s once imported), and 12 busy loops made
+  it fail 2 of 3 times. `proposal_context` now imports them before the turn. Other tests that start
+  an MCP toolset in a turn (not seen failing) pay the same cost. And
+  `a_disposed_files_controller_does_not_keep_the_page_that_closed_it` reported "function didn't
+  resolve in time": its first forced garbage collection took over the 2 s poll limit, not a
+  leak (60 of 60 collections cleared the page at once; a bare `abort()` still fails it). It now
+  collects up to five times outside a time limit, with the same assertion; the identical test
+  in `notes.svelte.test.ts` failed the same way once in a later run and got the same change.
+  I could not make that GC slow on demand, so the cause rests on the poll's error path (the
+  same pattern in `markdown-input.svelte.test.ts` is unchanged: it may need time, not only GCs).
+- **Three flows over the 30 s limit under load (2026-12-30).** Running eight flows in one
+  `make verify` on Pixal at load 6 to 8, `graph-canvas`, `settings` and `shell-layout` hit the 30 s
+  test timeout; the other nine passed. Run again alone, all passed (`settings` in 24 s against 15 s
+  an hour earlier, `shell-layout` in 20 s against 11 s). Alternating `dev` and
+  the top-bar branch at load 4 to 6 showed no difference: `settings` 21.5 and 16.4 s on `dev`
+  against 16.6 and 16.2 s, `shell-layout` 12.3 and 12.8 s against 12.7 and 13.2 s. So the load is
+  the likely cause. `graph-canvas` was not compared.
+- **Pixal slows down when hot (2026-12-30).** After hours of test runs by several agents the CPU
+  reached 95 °C and the kernel throttled it (`x86_pkg_temp`, `intel_powerclamp`). In one full run,
+  `test_ask_creates_one_thread_per_segment_and_followup_joins_it` passed its 3 s wait (normally
+  0.05 s; no failure in 95 repeats, some under disk load, so the heat is likely but not proven), and
+  `chat-settings-proposal` gave **Apply** 5 s while it starts an MCP server and tests it, which took
+  6 to 8 s hot. That flow now waits for the answer, and is two tests, because one took 29 to 33 s
+  of its 30 s even at 77 °C. Check the temperature before reading a timeout
+  as a bug.
 - **Flaky pinned-session test (2026-12-30).**
   `pinning_keeps_the_original_row_and_allows_renaming_from_the_shortcut` ran out of time once in an
   `AREA=shell` run on Pixal at load 5.4 (16 s, then the **Rename** click got 137 ms). It passed

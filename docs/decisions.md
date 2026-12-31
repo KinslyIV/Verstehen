@@ -14,6 +14,55 @@ constraint. A new decision replaces the one it contradicts. History lives in git
 Orchestrator decisions made during implementation wait here, each with what was decided, the
 alternative, and the consequence, until the user reviews them at the end of the milestone.
 
+**Top bar and PDF Copy ([plan](plans/top-bar-and-pdf-copy.md)).**
+
+- The slim bar and auto-hide apply only to the desktop tier with a fine pointer, so touch laptops
+  keep the 48 px bar (its buttons are touch-sized) and cannot enable hiding (it needs hover).
+  Alternative: slim and hide on every desktop-tier window. Consequence: a touch-first desktop
+  window never gets the setting.
+- The pin button is hidden when the main bar is narrower than 24 rem (a wide right panel over a
+  Code session), where it overlapped the Code controls. The Settings switch always works.
+  Alternative: always show it. Consequence: a very narrow main area cannot be unpinned from the bar.
+- A revealed main bar floats below the notices (Reconnecting, plugin failure), never over them
+  (its slide is clipped to its own height, below the notices), and nothing in the layout moves on
+  reveal or hide. The right panel has no notices, so its bar
+  shows at the very top. Alternative: cover the notice, or push it down, which resizes the content.
+- The top edge is found from pointer coordinates (within 3 px of the window's top, over a bar's
+  width) instead of an element, so no click or drag meant for a terminal, a PDF or the panel
+  separator is swallowed. It never reveals while a button is held. A frame under the pointer
+  (an inline demo, a plugin view) gets the moves instead of the page, so the frame last entered is
+  remembered wherever it starts, and while its top is at the window's top a 3 px host-owned strip
+  over it reveals the bar (it covers the frame's top 3 px meanwhile). The strip is recomputed when a
+  pane scrolls or the frame or its parent resizes, so a frame scrolled up under a still pointer
+  gets it too. No script is injected into frames. An inline demo needs this: its `<dialog>` is
+  static in the transcript and only modal when zoomed.
+- The content area and each right-panel tab are their own stacking contexts below the bar, so a
+  full-width overlay such as the graph's Chains view (`z-40`) cannot cover it. Dialogs and menus
+  that portal to the page stay above; the plugin context menu is mounted under `document.body`, and
+  the text-selection toolbar now is too (bits-ui `Portal`), so neither is trapped under the bar.
+  Alternative: no stacking context and a bar above `z-40` but below `z-50`.
+- The text-selection toolbar hides when its selection's pane becomes hidden or inert (Side chat
+  taking a phone screen with Ctrl+J, a tool moved into the main pane), and a selection made in
+  such a pane offers nothing.
+- A failed session rename in the bar floats its reason under the field in a portaled popover, so
+  neither the 36 px clip box nor a narrow bar can cut it off; the sidebar still shows it inline.
+  Ending the edit clears it. Bar buttons are 28 px (`size-7`, plugin
+  actions and the session tools too) so their 3 px focus rings fit the 36 px bar.
+- Keyboard focus holds the bar open only for focus a keyboard or a text field gave; the focus a
+  mouse click leaves on a button does not. An open menu, a field being edited and an alert in the
+  bar also hold it. Alternative: any focus holds. Consequence: after clicking the pin the bar hides
+  at once instead of staying until focus moves.
+- Turning auto-hide on hides the bars at once, even with the pointer on them, unless keyboard
+  focus is in a bar (pressing the pin with Enter or Space), which then stays until focus leaves.
+  Focus that a mouse click or a script gives a control in a bar neither reveals nor holds it.
+- Copy hands the clipboard a promise of the PNG inside the click (`ClipboardItem` with a promise),
+  so no early write is needed. If the area changes while it renders, the write is refused and
+  nothing is copied. Alternative: render first, then write. Consequence: browsers that need the
+  gesture to be fresh would refuse a slow crop.
+- Copy shows **Copied** for 2 s on the button; the rectangle stays. A crop that cannot render shows
+  the Ask message, a write the browser refuses (`NotAllowedError`) says the browser or system did
+  not allow copying, and any other failure shows "The picture could not be copied. Try again."
+
 **Local agents ([plan](plans/external-agents.md)).** Native integrations use a narrower MCP
 tool list so an inactive native chat cannot submit itself through the generic import tool.
 For generic clients a reused conversation id with a different project or conflicting message
@@ -52,8 +101,8 @@ device wins over a mapping. The same path on both devices then means each device
   keeps the rectangle and shows why. Alternative: add the citation anyway.
 - **Side chat always goes to the current step's thread,** like text selection, even while an older
   thread is open.
-- **Code sessions and syllabus pages show Select area only while Drawing Pad is available,** with
-  only that action.
+- **Code sessions and syllabus pages show Select area wherever the browser can copy a picture,**
+  with only **Copy** (plus **Send to Drawing Pad** while it runs).
 - **A rectangle with a side under 8 px on screen counts as a click** and clears.
 - **Esc in the PDF search box still closes search;** elsewhere in the viewer it clears the
   rectangle, then leaves the mode, then closes search.
@@ -866,10 +915,11 @@ stale grade.
   rendered as read-only citation cards (they do not open the file); Code sessions keep `Files`
   viewer-only (explicit attachments plus inherited sidebar-folder roots, no Side chat, Ask/quote
   buttons, or Code agent prompt/MCP wiring, and hidden on remote clients and `code_session_not_local`
-  stubs). A PDF area can still go to the Drawing Pad there.
+  stubs). A PDF area can be copied or sent to the Drawing Pad there.
 - **PDF area selection.** **Select area** in the PDF toolbar draws a rectangle whose picture, cut
-  from the PDF itself, goes to **Ask** (with a page citation), **Side chat**, or **Send to Drawing
-  Pad**. LearnHarness has no in-app PDF viewer. Its snipping of tutor messages (Cite) is not built.
+  from the PDF itself, goes to **Ask** (with a page citation), **Side chat**, **Copy** (the
+  clipboard, as a PNG), or **Send to Drawing Pad**. LearnHarness has no in-app PDF viewer. Its
+  snipping of tutor messages (Cite) is not built.
 - **Manual Refresh files:** re-read roots, refresh the expanded tree, and reload the active viewer
   with saved reading positions; image/PDF URLs bypass browser caches. Automatic root refreshes stay
   lightweight. Disk changes appear on demand, without a filesystem watcher.
@@ -977,6 +1027,10 @@ stale grade.
 
 ### Frontend
 
+- **The desktop top bar is 36 px and can hide.** LearnHarness has a 48 px bar that always shows.
+  Auto-hide is off by default and device-local (`localStorage`, set by the pin button or the
+  Appearance switch); while on, both bars (main area and right panel) slide over the content when
+  the pointer reaches the top edge and never resize it.
 - **Archive** removes a session from the regular sidebar list and hides its local pin.
   LearnHarness has no equivalent sidebar archive. Stored on the `sessions` row (`archived`,
   migration `0032_session_archived.sql`) so archive and restore sync across devices via the

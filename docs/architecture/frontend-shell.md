@@ -14,6 +14,7 @@ LearnHarness spec: behavior from LH, look from T3 Code ([overview](../learnharne
 | Path | What it holds |
 |---|---|
 | `src/app.html`, `src/routes/+layout.svelte` | the page shell, theme, and initial saved model catalog. In remote mode the catalog starts after pairing and is reset on return to the pairing screen. |
+| `src/lib/components/top-bar.svelte`, `src/lib/layout/top-bar.svelte.ts` | the lesson layout's top bar, in the main area and the right panel: 36 px on the desktop tier, optional auto-hide ([Top bar](#top-bar)) |
 | `src/routes/(lesson)/+layout.svelte` | the lesson shell: sidebar (brand header with collapse trigger beside **Verstehen**, borderless continuous **New session** row whose main click opens the Chat form and whose arrow menu lists `sessionKindChoices` from `new-session-query.ts` (Code only on the desktop), session list, and footer holding the optional live sync badge from `sync-badge.svelte`, sidebar plugin actions, **Knowledge graph**, **Station Practice**, and **Settings**), top bar (collapse trigger when the sidebar is closed or in the drawer tier — phone or tablet — regardless of the desktop sidebar cookie, `session-header` with `RenameSession`, `phase-chip`, and `CoverageRing` on desktop/tablet; `phone-heading` single editable title on phone), for a Code session the page's own controls (`setCodeControls`) join the bar and local desktop Code sessions keep only the `Files` and `Notes` tabs in the right panel (no Plan, Jobs, Side chat, or Activity tabs; hidden on remote clients and `code_session_not_local` stubs); the resizable full-height right panel (up to 80% wide on desktop, 65% on tablet, with its tabs and panel toggle in the top bar) with Plan, Jobs, Side chat, and desktop Files and Notes, and the desktop/tablet `SettingsDialog` modal host; below 768 px a phone top bar, the right-panel tab screen, and the "Reconnecting…" line (see Layouts and touch) |
 | `src/lib/components/session-list.svelte`, `sidebar-folder-row.svelte`, `new-folder-row.svelte`, `sidebar-guides.svelte`, `lib/graph/source-directory.svelte.ts`, `source-drop.svelte.ts` | the sidebar folder tree: sticky lightweight **Search sessions** row that expands on focus/input, **Pinned** shortcuts, **Sessions** header with New folder and filter menu (Waiting for input + session types), one-line rows with nesting guides, folder menu, collapsible **Archived** section, drag and drop, and the shared directory reader |
 | `src/lib/session/session-list-model.ts`, `session-kind-filter.svelte.ts` | the list's pure rules (type filter, open folders, search folds, row time) and the shared type-filter state that a successful create clears |
@@ -347,6 +348,40 @@ browser-only runs are unrelated and have neither.
   outline stacks above the pages. A small image keeps room for its caption and a single-line
   path with the full path available on hover.
 
+## Top bar
+
+`TopBar` (`components/top-bar.svelte`) wraps the header of both halves of the lesson layout, the
+main area (with the pin button) and the right panel. The singleton `topBar`
+(`layout/top-bar.svelte.ts`) holds the device-local `autoHide` choice (`verstehen-top-bar-auto-hide`
+in `localStorage`, off by default; the pin button and the Appearance switch both call `set`) and
+whether the bars are `revealed`. `compact` (36 px) and `hides` apply only to the desktop tier with a
+fine pointer; phones, tablets and touch keep the 48 px bar.
+
+While hiding, the bar sits in a zero-height slot (`relative z-30 h-0`) and floats over the content
+with `absolute` and a `translate`, so revealing it never resizes the content (terminals get no
+resize). The pointer within 3 px of the window's top edge (found from `pointermove` coordinates
+in the capture phase, so the content under it still gets every event, and never while a button is
+held) reveals it after 150 ms; leaving hides it after 250 ms, so moving between the two halves does
+not flicker. Each `TopBar` releases its pointer keys when it unmounts (closing the right panel
+with the pointer on its bar). A frame under the pointer gets the moves instead of the page: on
+`pointerover` of an `<iframe>` whose top reaches the edge, a fixed `EDGE_PX` strip is shown over
+its top (`top-bar-frame-edge`) and reveals the bar; with no such frame nothing is intercepted.
+The hovered frame is remembered wherever it starts and measured again (a layout read, never on an
+ordinary pointer move) when any pane scrolls (capture on `document`) or it or its parent resizes.
+Keyboard focus entering the bar reveals it at once (mouse or script focus does not).
+It stays open while keyboard or text-field focus is inside, a menu it opened is open
+(`aria-haspopup` with `aria-expanded`), or an alert is shown; a `MutationObserver` re-checks when a
+menu closes. `TopBar` also renders the notices (`topNotices`) ordered above the bar's slot, so they
+stay in the layout and visible while the bar is hidden; the slot sits below them and the bar slides
+inside an `overflow-hidden` box of its own height there, so it never paints over a notice. The content area and each right-panel tab are `isolate`d,
+so nothing inside them (the Chains overlay is `z-40`) can stack above the bar. The pin button
+hides when the main bar is under 24 rem wide, and pressing it from the keyboard keeps the bar
+until focus leaves. The text-selection toolbar renders through a `Portal` under `document.body`,
+above the bar, and hides (a `MutationObserver` while it shows) when its selection's pane turns
+hidden or inert. Everything in a bar fits its 36 px, focus rings included: bar buttons are
+`size-7`, and the session title floats a rename failure under the field
+(`floatError`).
+
 ## PDF area selection
 
 **Select area** in the PDF toolbar lays a drawing surface over each page. `renderPage` replaces a
@@ -360,6 +395,14 @@ long side about 1600 px, at most 300 dpi, PNG on white, without the Invert filte
 closed file during the render drops the result. `FilesPanel` adds the page citation or Side chat
 source line and the reason an action is disabled; `SessionController.askWithImage` and
 `sideChatWithImage` attach the picture first and cite it only if it is accepted.
+
+**Copy** (`copyArea`) puts the same crop on the clipboard as a PNG. `navigator.clipboard.write` is
+called inside the click with a `ClipboardItem` holding the promise of the crop, because the render
+takes time and the browser wants the write to start with the gesture; the Qt shell lets the page
+write to the clipboard but not read it. The rectangle stays and the button shows **Copied** for 2 s.
+Where the browser has no image clipboard (a plain HTTP remote client) the button is hidden, and
+the toggle then needs Drawing Pad or Ask/Side chat. Code sessions and syllabus pages therefore
+offer **Select area** with Copy alone.
 
 ## Files refresh
 
