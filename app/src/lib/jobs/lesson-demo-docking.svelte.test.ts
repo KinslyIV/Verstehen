@@ -375,3 +375,60 @@ test('a_docked_demo_fills_the_full_height_of_a_tall_tab', async () => {
 		panel.getBoundingClientRect().bottom + 1
 	);
 });
+
+test('a_demo_above_load_previous_messages_opens_in_the_tab_and_moving_back_just_releases_it', async () => {
+	const { demos, entries } = lesson('d1', 'd2');
+	const screen = await render(Harness, {
+		demos,
+		entries: entries.slice(1),
+		open: false,
+		visible: false
+	});
+	await expect.poll(() => frames().length).toBe(1);
+	demos.showInPanel('d1');
+	await screen.rerender({ demos, entries: entries.slice(1), open: true, visible: true });
+	await expect.poll(() => demos.frames.running.sort()).toEqual(['d1', 'd2']);
+	await expect.poll(() => inPanel(screen, demos.frames.frameOf('d1')!)).toBe(true);
+	demos.moveBack('d1');
+	await expect.poll(() => demos.frames.running).toEqual(['d2']);
+	await expect.poll(() => frames().length).toBe(1);
+	await screen.rerender({ demos, entries, open: true, visible: true });
+	await expect.poll(() => screen.getByRole('button', { name: 'Move to panel' }).elements().length).toBe(2);
+	await screen.getByRole('button', { name: 'Move to panel' }).first().click();
+	await expect.poll(() => demos.tabItem?.id).toBe('d1');
+});
+
+test('on_a_phone_the_tab_screen_borrows_the_running_frame_and_gives_it_back_on_leaving', async () => {
+	await page.viewport(400, 800);
+	const { demos, entries } = lesson('d1');
+	const screen = await render(Harness, { demos, entries, open: false, visible: false });
+	await expect.poll(() => frames().length).toBe(1);
+	const frame = frames()[0]!;
+	const before = await probe(frame);
+	await screen.rerender({ demos, entries, open: true, visible: true });
+	await expect.poll(() => inPanel(screen, frame)).toBe(true);
+	expect(frames()).toEqual([frame]);
+	await screen.rerender({ demos, entries, open: false, visible: false });
+	await expect.poll(() => inConversation(screen, frame)).toBe(true);
+	expect(frames()).toEqual([frame]);
+	const after = await probe(frame);
+	expect(after.origin).toBe(before.origin);
+	expect(after.n).toBeGreaterThan(before.n);
+});
+
+test('a_docked_demo_keeps_its_state_when_its_tab_moves_to_the_main_pane', async () => {
+	const { demos, entries } = lesson('d1');
+	const screen = await render(Harness, { demos, entries, open: false, visible: false });
+	await expect.poll(() => frames().length).toBe(1);
+	const frame = frames()[0]!;
+	demos.showInPanel('d1');
+	await screen.rerender({ demos, entries, open: true, visible: true });
+	await expect.poll(() => inPanel(screen, frame)).toBe(true);
+	const before = await probe(frame);
+	await screen.rerender({ demos, entries, open: true, visible: true, main: true });
+	await expect.poll(() => screen.getByTestId('harness-main').element().contains(frame)).toBe(true);
+	expect(frames()).toEqual([frame]);
+	const after = await probe(frame);
+	expect(after.origin).toBe(before.origin);
+	expect(after.n).toBeGreaterThan(before.n);
+});

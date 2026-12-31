@@ -8,8 +8,16 @@
 		demos,
 		entries,
 		open,
-		visible
-	}: { demos: LessonDemos; entries: Entry[]; open: boolean; visible: boolean } = $props();
+		visible,
+		main = false
+	}: {
+		demos: LessonDemos;
+		entries: Entry[];
+		open: boolean;
+		visible: boolean;
+		/** The tab is shown in the main pane, which hides the conversation, instead of beside it. */
+		main?: boolean;
+	} = $props();
 
 	/** Plays the layout's part: tells the lesson where its Demos tab stands. */
 	$effect(() => demos.setView(open, visible));
@@ -20,6 +28,7 @@
 	<div
 		data-slot="message-scroller-viewport"
 		style="width:500px;height:600px;overflow-y:auto"
+		style:display={main ? 'none' : null}
 		data-testid="harness-viewport"
 	>
 		{#each entries as entry (entry.entry_id)}
@@ -28,7 +37,17 @@
 			</div>
 		{/each}
 	</div>
-	{#if open}
+	{#if main}
+		<div style="width:900px;height:600px" data-testid="harness-main">
+			<LessonDemosPanel
+				{demos}
+				active={visible}
+				inverted={false}
+				oninvert={() => {}}
+				onsenderror={() => {}}
+			/>
+		</div>
+	{:else if open}
 		<div style="width:400px;height:600px" data-testid="harness-panel">
 			<LessonDemosPanel
 				{demos}
