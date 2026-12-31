@@ -39,6 +39,7 @@ from verstehen.jobs.workers.headless import (
     LOAD_TIMEOUT_SECONDS,
     SETTLE_SECONDS,
     DemoRunResult,
+    sandboxed_host_page,
     scheme_allowed,
 )
 
@@ -230,6 +231,7 @@ class DemoCheck(QObject):
         html: str,
         probe: str | None,
         finished: Callable[[DemoRunResult], None],
+        sandboxed: bool = False,
     ) -> None:
         super().__init__()
         self._probe = probe
@@ -240,7 +242,10 @@ class DemoCheck(QObject):
         self.profile = QWebEngineProfile()
         self.profile.setHttpCacheType(QWebEngineProfile.HttpCacheType.NoCache)
         self.profile.installUrlSchemeHandler(
-            SCHEME, DemoPageHandler(html, self.profile)
+            SCHEME,
+            DemoPageHandler(
+                sandboxed_host_page(html) if sandboxed else html, self.profile
+            ),
         )
         self._guard = RequestGuard(self.result, self.profile)
         self.profile.setUrlRequestInterceptor(self._guard)
@@ -336,7 +341,7 @@ class DemoCheck(QObject):
 class DesktopDemoRunner(QObject):
     """Runs demo checks in hidden QtWebEngine pages; await it from the server thread."""
 
-    _requested = Signal(str, object, object)
+    _requested = Signal(str, object, bool, object)
     _cancelled = Signal(object)
 
     def __init__(self) -> None:
@@ -346,26 +351,34 @@ class DesktopDemoRunner(QObject):
         self._requested.connect(self._start, Qt.ConnectionType.QueuedConnection)
         self._cancelled.connect(self._cancel, Qt.ConnectionType.QueuedConnection)
 
-    async def __call__(self, html: str, probe: str | None = None) -> DemoRunResult:
+    async def __call__(
+        self, html: str, probe: str | None = None, sandboxed: bool = False
+    ) -> DemoRunResult:
+        if sandboxed and probe:
+            raise ValueError("A sandboxed demo cannot be probed.")
         outcome: asyncio.Future[DemoRunResult] = (
             asyncio.get_running_loop().create_future()
         )
-        self._requested.emit(html, probe, outcome)
+        self._requested.emit(html, probe, sandboxed, outcome)
         try:
             return await outcome
         except asyncio.CancelledError:
             self._cancelled.emit(outcome)
             raise
 
-    @Slot(str, object, object)
+    @Slot(str, object, bool, object)
     def _start(
-        self, html: str, probe: str | None, outcome: asyncio.Future[DemoRunResult]
+        self,
+        html: str,
+        probe: str | None,
+        sandboxed: bool,
+        outcome: asyncio.Future[DemoRunResult],
     ) -> None:
         if self._closed:
             call_in_loop(outcome, outcome.cancel)
             return
         self.checks[outcome] = DemoCheck(
-            html, probe, lambda result: self._finished(outcome, result)
+            html, probe, lambda result: self._finished(outcome, result), sandboxed
         )
 
     @Slot(object)

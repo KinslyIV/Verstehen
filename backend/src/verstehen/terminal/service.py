@@ -94,6 +94,7 @@ class TerminalService:
         self._max_scrollback_bytes = max_scrollback_bytes
         self._max_subscriber_bytes = max_subscriber_bytes
         self._code_agents = code_agents
+        self.api_port: int | None = None
         self._terminals: dict[str, PtyProcess] = {}
         self._launches: dict[str, CodeAgentLaunch] = {}
         # Counts `close_open` calls: a reconcile begun before one must start nothing after it.
@@ -104,8 +105,14 @@ class TerminalService:
         """Changes when the last window closes, invalidating pending layout requests."""
         return self._closings
 
+    @property
+    def api_url(self) -> str | None:
+        """The app's loopback address, once it listens."""
+        return None if self.api_port is None else f"http://127.0.0.1:{self.api_port}"
+
     def set_api_port(self, port: int) -> None:
         """Tell the Code agents the port the app listens on, once it does."""
+        self.api_port = port
         if self._code_agents is not None:
             self._code_agents.api_port = port
 

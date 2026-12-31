@@ -34,6 +34,7 @@ class Notification(BaseModel):
         "turn-started",
         "turn-settled",
         "chats-changed",
+        "code-demos-changed",
         "compaction-changed",
         "jobs-changed",
         "side-chats-changed",

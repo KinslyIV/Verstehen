@@ -214,11 +214,6 @@ export function demoLoadMargin(viewportHeight: number): string {
 	return `${Math.round(viewportHeight * 2)}px 0px`;
 }
 
-/** A demo frame's error ends with the frame; its measured height stays so the layout does not move. */
-export function resetDemoFrameError(state: DemoBridgeState): DemoBridgeState {
-	return state.error === null ? state : { ...state, error: null };
-}
-
 /** Whether a demo card keeps its iframe mounted: near the viewport, or zoomed (never unloaded). */
 export function demoFrameMounted(near: boolean, zoomed: boolean): boolean {
 	return near || zoomed;

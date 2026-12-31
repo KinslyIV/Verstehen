@@ -3,6 +3,7 @@ from starlette.requests import HTTPConnection
 
 from verstehen.graph.extraction_service import ExtractionService
 from verstehen.plugins.service import PluginService
+from verstehen.session.code_demos import CodeDemoService
 from verstehen.session.files import SessionFilesService
 from verstehen.session.folder_files import FolderFilesService
 from verstehen.session.note_edit import NoteEditService
@@ -106,3 +107,7 @@ def get_syllabus_service(request: Request) -> SyllabusService:
 
 def get_plugin_service(request: Request) -> PluginService:
     return request.app.state.plugin_service
+
+
+def get_code_demo_service(request: Request) -> CodeDemoService:
+    return request.app.state.code_demo_service

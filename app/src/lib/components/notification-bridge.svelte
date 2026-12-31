@@ -20,6 +20,8 @@
 		} else if (event.type === 'sync-changed') announce('verstehen:mappings-changed');
 		else if (event.type === 'graph-changed') announce('verstehen:graph-changed', event.revision);
 		else if (event.type === 'extractions-changed') announce('verstehen:extractions-changed');
+		else if (event.type === 'code-demos-changed')
+			announce('verstehen:code-demos-changed', event.session_id);
 		else if (event.type === 'syllabus-changed')
 			announce('verstehen:syllabus-changed', event.folder_id);
 		else if (event.type === 'side-chats-changed')
@@ -42,6 +44,7 @@
 		announce('verstehen:side-chats-changed', '');
 		announce('verstehen:graph-changed');
 		announce('verstehen:extractions-changed');
+		announce('verstehen:code-demos-changed', '');
 		announce('verstehen:syllabus-changed', '');
 		announce('verstehen:mappings-changed');
 		plugins.resync();

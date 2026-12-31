@@ -28,10 +28,15 @@ class Window:
         self.started = asyncio.Event()
         self.cancelled = False
         self.closing = False
+        self.answers_wait = False
 
-    async def demo_runner(self, html: str, probe: str | None = None) -> DemoRunResult:
+    async def demo_runner(
+        self, html: str, probe: str | None = None, sandboxed: bool = False
+    ) -> DemoRunResult:
         if html == "wait":
             self.started.set()
+            if self.answers_wait:
+                return DemoRunResult(probe_result={"html": html})
             try:
                 await asyncio.Event().wait()
             except asyncio.CancelledError:
@@ -184,6 +189,23 @@ def test_a_vanished_window_fails_what_it_was_asked_and_nothing_hangs_afterwards(
             await windows.folder_picker()
 
     asyncio.run(ask())
+
+
+def test_a_demo_run_interrupted_by_its_window_closing_runs_again_in_a_remaining_window():
+    older, newer, windows = Window(), Window(), Windows()
+    older.answers_wait = True
+    channels = [connect(older, windows, "a"), connect(newer, windows, "b")]
+
+    async def ask() -> None:
+        task = asyncio.create_task(windows.demo_runner("wait"))
+        await until(newer.started.is_set)
+        channels[1].close()
+        result = await task
+        assert result.probe_result == {"html": "wait"}
+        assert older.started.is_set() and windows.count == 1
+
+    asyncio.run(ask())
+    channels[0].close()
 
 
 def test_an_invalid_message_closes_the_channel_without_logging_it(caplog):

@@ -68,7 +68,8 @@ def test_integration_commands_are_local_only(monkeypatch: pytest.MonkeyPatch):
         parse_arguments(["--server", "mcp"])
 
 
-READ_ONLY_TOOLS = {
+NATIVE_TOOLS = {
+    "show_demo",
     "list_sessions_and_folders",
     "list_graph_nodes",
     "read_graph_node",
@@ -78,12 +79,12 @@ READ_ONLY_TOOLS = {
     "get_current_session",
     "list_attached_files",
 }
-GENERIC_TOOLS = READ_ONLY_TOOLS | {"get_teaching_instructions", "submit_conversation"}
+GENERIC_TOOLS = NATIVE_TOOLS | {"get_teaching_instructions", "submit_conversation"}
 
 
 @pytest.mark.slow
 @pytest.mark.parametrize(
-    ("flags", "expected"), [([], GENERIC_TOOLS), (["--native"], READ_ONLY_TOOLS)]
+    ("flags", "expected"), [([], GENERIC_TOOLS), (["--native"], NATIVE_TOOLS)]
 )
 def test_stdio_starts_private_backend_and_serves_mcp_from_a_project(
     tmp_path: Path, flags: list[str], expected: set[str]

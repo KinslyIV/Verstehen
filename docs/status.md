@@ -24,6 +24,13 @@ See [storage](architecture/store.md#learnharness-import-and-export).
 
 ## Where we are
 
+- **[Demos from Code agents](plans/code-demos.md), step 1 (HTML demos)** is built: Claude Code,
+  Codex and pi panes, and external agents, call `show_demo` and the demo appears in the Code
+  session's **Demos** tab after a check inside the same sandboxed frame it is shown in, with a
+  private browser link when no window can run it (the check then runs when a window attaches).
+  See [terminal](architecture/terminal.md#demos-from-code-agents). The plugin panel API and the
+  Marimo notebooks (step 2) are not started. Not yet checked with a real Claude Code, Codex or pi
+  or on the laptop's desktop window.
 - **[Custom endpoints](plans/custom-endpoints.md)** are available in desktop Settings → Accounts.
   Add multiple OpenAI-compatible servers, correct model metadata, and select their models in
   Main, Cheap, or Vision. Address edits keep model picks and rotate the reasoning identity. See [providers](architecture/providers.md#custom-endpoints).

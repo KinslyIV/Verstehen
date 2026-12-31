@@ -66,6 +66,7 @@ async def write_settings(
         )
         state.terminal_service.set_scrollback_lines(saved.terminal.scrollback_lines)
         await turn_service.delivery_service.pump_all()
+        state.code_demo_service.start_pending_checks()
         return saved
     except ResolutionError as error:
         return JSONResponse(error.envelope(), status_code=error.status)

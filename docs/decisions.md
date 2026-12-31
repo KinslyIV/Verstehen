@@ -173,6 +173,37 @@ syntax and requires the learner to trust the hooks. Other clients use `/verstehe
   unrelated conversation text out of the graph dialog. Generic clients must use unique
   conversation ids. Their prose and identifiers remain local, with opaque references in the graph.
 
+**Demos from Code agents ([plan](plans/code-demos.md), step 1).** Choices made where the plan was
+silent, each with the alternative:
+
+- The link page is complete and finishes loading. Its own script polls `GET /demos/{token}/status`
+  every 10 seconds, which keeps an idle backend alive without a held connection; the demo's own
+  frame has `connect-src https:` only and cannot reach it. A held request needed shutdown handling and
+  a connection per open page, and one never-ending response kept the tab's spinner running.
+- The served copy has a `revision` column (in migration 0039) that the page compares on
+  every poll. Comparing `updated_at` or the state missed a copy that passed and was followed by a failing
+  draft between two polls, and reloaded when the same content passed its check.
+- The desktop page's CSP carries a `media-src` equal to the demo policy's (plus `'self'`), because a
+  demo's frame inherits the page's policy; a test fails if the page policy is stricter than the demo
+  policy.
+- The link route is `GET /demos/{token}`, outside `/api`. Everything it refuses (unknown token,
+  non-loopback `Host`, server mode, no Code token) is the same plain 404.
+- Limits: 2 MiB per demo, 120 characters per title and 50 demos per session. The 51st is refused
+  until a title is reused.
+- Any error from the check engine, including no runner at all, saves the demo as unchecked. The
+  backend retries the waiting demos when it starts, when a window attaches, when settings are saved
+  and when the Chromium download finishes (not when the learner opens the session).
+- The check runs the demo in the same sandboxed frame and policy as the tab and link. Lesson demos
+  keep their top-level check (roadmap gap).
+- **External agents may name any project.** An external agent's `cwd` can create or reach any
+  project's Code session: one local-backend token serves them, and they can already read every
+  session. The consequence is that a misbehaving external agent can put a demo (or a Code session) in a
+  project it was not started in. No per-project authorization is added.
+- A rejected draft is stored beside the last working copy, so `before` and `after` edit the newest text.
+- The link is only returned for an unchecked demo.
+- A demo that arrives while the learner is on another page raises no signal; the tab shows it later.
+- On a phone the Demos tab only gets the dot and never opens by itself.
+
 **Cross-device jobs.** SSH setup authorizes mapping management on the existing laptop pairing
 instead of replacing its token. A laptop connected with a pairing code can still sync and list
 mappings. The phone lists mappings under its existing Connection section. Temporary uploads use
@@ -993,6 +1024,9 @@ stale grade.
   Code, Codex, and pi panes are Code agents (the appended `code/` prompt, 8 read-only MCP tools
   shared with external native integrations, end-of-turn hooks that retain prose locally in
   `code_agent_messages`, resumed conversations; [terminal](architecture/terminal.md)).
+- **Demos from Code agents ([plan](plans/code-demos.md)):** Verstehen-only. Code agents show HTML
+  demos with `show_demo` in a **Demos** tab. They stay on the device and are never synced, extracted
+  or put in transcripts ([terminal](architecture/terminal.md#demos-from-code-agents)).
 - **Code extraction has no mastery levels:** only ideas explained to or by the learner, with the
   Code extractor prompt; Code is treated like Teaching in the
   graph, and the Code session row syncs as a stub (id, title, kind) while everything else stays on

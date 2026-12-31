@@ -54,6 +54,16 @@ class Window:
         self.until(lambda: answer)
         return answer[0]
 
+    def evaluate_once(self, script: str, seconds: float = 1) -> object:
+        """The script's answer, or None when none comes in time: a page that is reloading drops it."""
+        answer: list[object] = []
+        self.shell.page.runJavaScript(script, answer.append)
+        deadline = time.monotonic() + seconds
+        while not answer and time.monotonic() < deadline:
+            self.app.processEvents()
+            time.sleep(0.01)
+        return answer[0] if answer else None
+
     def kill_renderer(self) -> None:
         ended: list[bool] = []
         self.shell.page.renderProcessTerminated.connect(lambda *_: ended.append(True))
@@ -98,7 +108,7 @@ def reload_then_sigterm(window: Window) -> dict[str, object]:
     said = str(window.evaluate("document.body.innerText"))
     window.evaluate("document.querySelector('a').click(); 0")
     window.until(lambda: window.loads == 3)
-    window.until(lambda: window.evaluate("window.health ?? 0"))
+    window.until(lambda: window.evaluate_once("window.health ?? 0"))
     result = {
         "said": said,
         "same_url": window.shell.page.url().toString() == before,
@@ -154,7 +164,7 @@ def server_dies(window: Window) -> dict[str, object]:
     result["starting_screen"] = overlay is not None and overlay.isVisible()
     window.until(lambda: window.starts == 2, START_TIMEOUT_SECONDS)
     window.until(lambda: page.url().toString() == before and window.loads > loads)
-    window.until(lambda: window.evaluate("window.health ?? 0"))
+    window.until(lambda: window.evaluate_once("window.health ?? 0"))
     second = shell.backend_link.pid
     result |= {
         "starting_screen_removed": shell.view.starting_overlay is None,
@@ -186,7 +196,7 @@ def client_restarts(window: Window) -> dict[str, object]:
     client = connect_backend()
     window.until(lambda: window.starts == 2, START_TIMEOUT_SECONDS)
     window.until(lambda: page.url().toString() == before)
-    window.until(lambda: window.evaluate("window.health ?? 0"))
+    window.until(lambda: window.evaluate_once("window.health ?? 0"))
     return {
         "reconnected_to_the_clients": shell.backend_link.pid == client.pid,
         "same_url": page.url().toString() == before,

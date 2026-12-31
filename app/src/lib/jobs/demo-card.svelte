@@ -2,17 +2,8 @@
 	import { Download, Maximize2, Minimize2 } from '@lucide/svelte';
 	import { downloadFile, slugFilename } from './download.js';
 	import InvertSwitch from './invert-switch.svelte';
-	import {
-		demoLoadMargin,
-		INITIAL_DEMO_BRIDGE_STATE,
-		demoFrameMounted,
-		demoSrcDoc,
-		isDemoEscape,
-		reduceDemoBridgeState,
-		resetDemoFrameError,
-		type DemoBridgeState,
-		type DemoResult
-	} from './jobs.js';
+	import DemoFrame from './demo-frame.svelte';
+	import { demoLoadMargin, demoFrameMounted, type DemoResult } from './jobs.js';
 
 	let {
 		result,
@@ -25,9 +16,7 @@
 		oninvert: (value: boolean) => void;
 		onsenderror?: (text: string) => void;
 	} = $props();
-	let frame = $state<HTMLIFrameElement>();
-	let bridge = $state<DemoBridgeState>(INITIAL_DEMO_BRIDGE_STATE);
-	const srcdoc = $derived(demoSrcDoc(result.html));
+	let frameHeight = $state<number | null>(null);
 
 	let card = $state<HTMLDialogElement>();
 	let zoomed = $state(false);
@@ -36,7 +25,7 @@
 	let unloadedAreaHeight = $state(0);
 	let near = $state(false);
 	const mounted = $derived(demoFrameMounted(near, zoomed));
-	const frameStyle = $derived(`height: ${bridge.height ?? 360}px`);
+	const placeholderStyle = $derived(`height: ${frameHeight ?? 360}px`);
 
 	$effect(() => {
 		if (!card) return;
@@ -65,10 +54,6 @@
 		};
 	});
 
-	function endFrameLife() {
-		return () => (bridge = resetDemoFrameError(bridge));
-	}
-
 	function toggleZoom() {
 		if (!card) return;
 		if (zoomed) return card.close();
@@ -76,15 +61,7 @@
 		zoomed = true;
 		card.showModal();
 	}
-
-	function receive(event: MessageEvent) {
-		if (!frame || event.source !== frame.contentWindow) return;
-		if (isDemoEscape(event.data)) card?.close();
-		else bridge = reduceDemoBridgeState(bridge, event.data);
-	}
 </script>
-
-<svelte:window onmessage={receive} />
 
 {#if result.html.length === 0}
 	<div class="rounded-xl border bg-card p-4 text-card-foreground" data-testid="demo-card-failed">
@@ -141,42 +118,19 @@
 				</div>
 			</div>
 			<div bind:this={area} style:min-height={mounted ? undefined : `${unloadedAreaHeight}px`}>
-				{#if mounted && bridge.error}
-					<div
-						class="mt-2 flex flex-wrap items-center gap-2 rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive"
-						data-testid="demo-error-chip"
-					>
-						<span class="font-medium">This demo threw an error</span>
-						<span class="min-w-0 flex-1 truncate font-mono text-xs" title={bridge.error}>
-							{bridge.error}
-						</span>
-						{#if onsenderror}<button
-								type="button"
-								class="rounded-md border border-destructive/40 px-2 py-1 text-xs font-medium hover:bg-destructive/15"
-								onclick={() =>
-									onsenderror(`The demo "${result.title}" threw an error: ${bridge.error}`)}
-							>
-								Send to teacher
-							</button>{/if}
-					</div>
-				{/if}
 				{#if mounted}
-					<iframe
-						bind:this={frame}
-						{@attach endFrameLife}
+					<DemoFrame
+						html={result.html}
 						title={result.title}
-						sandbox="allow-scripts"
-						{srcdoc}
-						scrolling="no"
-						class="mt-2 box-content w-full rounded-lg border bg-white"
-						style={frameStyle}
-						style:filter={inverted ? 'invert(1) hue-rotate(180deg)' : undefined}
-						data-testid="demo-iframe"
-					></iframe>
+						{inverted}
+						bind:height={frameHeight}
+						onescape={() => card?.close()}
+						{onsenderror}
+					/>
 				{:else}
 					<div
 						class="mt-2 box-content w-full rounded-lg border bg-white"
-						style={frameStyle}
+						style={placeholderStyle}
 						data-testid="demo-placeholder"
 					></div>
 				{/if}

@@ -1,7 +1,7 @@
 import asyncio
 import inspect
 import json
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass
 from functools import wraps
@@ -735,7 +735,9 @@ def knowledge_mcp_server(
     read_code_messages: Callable[[str], Awaitable[list[TranscriptMessage]]]
     | None = None,
     session_search: SessionSearch | None = None,
+    code_tools: Sequence[Tool[None]] = (),
 ) -> MCPServer:
+    """The Code agents' MCP server: the knowledge tools, then the tools only Code agents get."""
     from mcp.server.mcpserver import MCPServer
 
     server = MCPServer("verstehen")
@@ -763,7 +765,7 @@ def knowledge_mcp_server(
             list_syllabus_folder_ids=list_syllabus_folder_ids,
         ),
     )
-    for tool in tools:
+    for tool in (*tools, *code_tools):
         server.add_tool(
             mcp_tool_function(tool.function),
             name=tool.name,
