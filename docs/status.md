@@ -24,6 +24,12 @@ See [storage](architecture/store.md#learnharness-import-and-export).
 
 ## Where we are
 
+- **New demo notice** is built on top of Demos from Code agents: a demo that passes its check in a
+  Code session that is not on screen shows "New demo: <title>" with **Open** (lands on that demo,
+  also from a closed panel) and puts a dot on the session's sidebar row until its Demos tab is seen.
+  See [terminal](architecture/terminal.md#demos-from-code-agents) and
+  [frontend shell](architecture/frontend-shell.md#new-things-in-other-sessions). Its verify flow
+  `code-demos-new-demo-notice` is written but has not been run, and no screenshots exist yet.
 - **[Demos from Code agents](plans/code-demos.md), step 1 (HTML demos)** is built: Claude Code,
   Codex and pi panes, and external agents, call `show_demo` and the demo appears in the Code
   session's **Demos** tab after a check inside the same sandboxed frame it is shown in, with a

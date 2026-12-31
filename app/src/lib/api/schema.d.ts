@@ -4217,6 +4217,7 @@ export interface components {
 			/** Topic */
 			topic?: string | null;
 			data?: components['schemas']['JsonValue'];
+			demo?: components['schemas']['ShownDemo'] | null;
 		};
 		/** ObjectiveCoverage */
 		ObjectiveCoverage: {
@@ -5377,6 +5378,16 @@ export interface components {
 			compaction_limit?: number | null;
 			/** File Access Error */
 			file_access_error?: string | null;
+		};
+		/**
+		 * ShownDemo
+		 * @description A Code demo that has just passed its check, named so a window can tell the learner.
+		 */
+		ShownDemo: {
+			/** Id */
+			id: string;
+			/** Title */
+			title: string;
 		};
 		/** SideAnchor */
 		SideAnchor: {

@@ -30,6 +30,24 @@ agent -> marimo tool (from plugin) -> check -> saved copy -> Marimo tab
    never moves. A demo that fails its check never opens the panel: while it is closed, the control
    that opens it (and the header's Demos button) gets the dot until the learner opens Demos.
 
+## New demo notice
+
+Approved by the user on 2026-12-31. When a demo of a Code session that is **not on screen** passes
+its check (new, updated, or an unchecked demo that passes once a window opens), the app shows a small
+message, "New demo: <title>", with **Open** and a dismiss button, and the session's row in the
+sidebar gets a dot until the learner has seen its Demos tab (the same flag as the tab's dot).
+
+- **Open** goes to the session with the right panel open on Demos and that demo selected, from a
+  closed panel, another tab, or Demos in the main pane.
+- The session on screen behaves as before and shows no message. A demo that failed its check shows
+  no message and no dot. A reconnect or page load never replays old demos.
+- The message never takes keyboard focus, is announced politely, leaves after about 8 seconds
+  (paused while hovered or focused; the dot stays), never covers the composer, the question dock or
+  the terminal input, shows the latest per session (at most three), and fits compact mode and the
+  phone and tablet tiers. Remote clients get neither message nor dot.
+- The message and its state take a session, a label and a panel tab, with nothing demo-specific
+  inside, so the Marimo tab can show "New notebook" the same way.
+
 ## Behavior
 
 1. **HTML goes through the tool,** as one self-contained document, not a project file. The agent fixes
@@ -77,6 +95,9 @@ agent -> marimo tool (from plugin) -> check -> saved copy -> Marimo tab
 
 1. HTML demos: `show_demo`, storage and migration, Demos tab, Code prompt, both MCP servers.
 2. Plugin panel API and Code agent tools, then Marimo: project servers, file-based notebooks, tab.
+3. Demos tab in lessons (approved 2026-12-31): Teaching sessions list their HTML demos in the Demos
+   tab, shown once the lesson has one. The demos stay in the conversation as in LearnHarness. Chat and
+   Practice do not make demos.
 
 Both PRs need tests for their failure paths, verify flows with screenshots, feature-map entries,
 plugin-authoring docs for the new API, and a check in the installed app with a real project.

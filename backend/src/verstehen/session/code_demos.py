@@ -12,7 +12,7 @@ from verstehen.jobs.workers.headless import (
     failure_sections,
     failure_summary,
 )
-from verstehen.session.events import Notification, Notifications
+from verstehen.session.events import Notification, Notifications, ShownDemo
 from verstehen.store.code_demos import CodeDemo, CodeDemosStore, TooManyDemos
 from verstehen.teaching.chat.demo_tool import DemoRefused
 
@@ -146,9 +146,7 @@ class CodeDemoService:
                     draft=document,
                     draft_error=failure_summary(checked),
                 )
-        self.notifications.publish(
-            Notification(type="code-demos-changed", session_id=session_id)
-        )
+        self._announce(saved, passed=checked is not None and checked.ok)
         if checked is None:
             self.start_pending_checks()
             return self._unchecked_answer(saved)
@@ -198,16 +196,25 @@ class CodeDemoService:
             checked = await self._run_check(demo.draft)
             if checked is None:
                 return False
-            await self.store.settle(
+            settled = await self.store.settle(
                 demo.id,
                 html=demo.draft if checked.ok else demo.html,
                 draft=None if checked.ok else demo.draft,
                 draft_error=None if checked.ok else failure_summary(checked),
             )
-        self.notifications.publish(
-            Notification(type="code-demos-changed", session_id=session_id)
-        )
+        if settled is not None:
+            self._announce(settled, passed=checked.ok)
         return True
+
+    def _announce(self, demo: CodeDemo, *, passed: bool) -> None:
+        """Only a demo that passed names itself, so a failed one never reaches a message."""
+        self.notifications.publish(
+            Notification(
+                type="code-demos-changed",
+                session_id=demo.session_id,
+                demo=ShownDemo(id=demo.id, title=demo.title) if passed else None,
+            )
+        )
 
     async def _document(
         self,

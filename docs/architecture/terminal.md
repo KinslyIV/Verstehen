@@ -271,6 +271,15 @@ database.
   are gated, so a response that finishes late never replaces a newer demo. An arrival (a checked demo that is new or changed after the first read) selects the
   demo; the lesson layout opens a closed panel on **Demos** or, when the panel is open elsewhere, dots the tab
   (cleared when Demos is in front). It never moves keyboard focus.
+- **New demo notice.** `code-demos-changed` carries `demo` (`id`, `title`, `ShownDemo` in
+  `session/events.py`) only when the demo passed its check (`CodeDemoService._announce`, also after a
+  deferred check passes); a failed or unchecked save carries none. The bridge hands a notification with
+  `demo` to `demoArrived` (`code/demos.svelte.ts`). It does nothing for a remote client or a session whose
+  `CodeDemosController` exists (on screen); otherwise it sets that session's `DemoNotices.unseen` (the
+  dot on its sidebar row, read with `hasUnseenDemo`, the same flag as the tab dot) and shows a message
+  through `sidePanelNotices` ([frontend shell](frontend-shell.md#new-things-in-other-sessions)). Opening the
+  session removes the message; deleting it removes both. Notifications are never replayed, and the
+  refetch after a reconnect carries no `demo`, so nothing old shows as new.
 
 ## Routes and access
 

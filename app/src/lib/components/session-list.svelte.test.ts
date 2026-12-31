@@ -3,6 +3,7 @@ import { beforeEach, expect, test, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import { page, userEvent } from 'vitest/browser';
 import type { SessionItem, SourceDirectory } from '#lib/api/client.js';
+import { demoArrived, forgetDemoNotices } from '#lib/code/demos.svelte.js';
 import { sessionKindFilter } from '#lib/session/session-kind-filter.svelte.js';
 import SessionList from './session-list.svelte';
 
@@ -239,4 +240,22 @@ test('waiting_for_input_filter_narrows_to_pending_sessions_and_clears_via_chip',
 	await expect.element(page.getByTestId('status-chip-waiting')).not.toBeInTheDocument();
 	await expect.element(page.getByTestId('sidebar-row-tree:s2')).toBeVisible();
 	await expect.element(page.getByTestId('sidebar-row-tree:s3')).toBeVisible();
+});
+
+test('a_new_demo_mark_sits_beside_the_waiting_mark_and_goes_when_the_demos_are_seen', async () => {
+	mockApi.sessions = [
+		makeSession({ id: 's4', title: 'Code App', kind: 'code', pending_question: true })
+	];
+	render(SessionList);
+	const row = page.getByTestId('sidebar-row-tree:s4');
+	await expect.element(row.getByTestId('session-waiting')).toBeVisible();
+	await expect.element(row.getByTestId('session-demo-dot')).not.toBeInTheDocument();
+
+	demoArrived('s4', { id: 'd1', title: 'Slope' });
+	await expect.element(row.getByRole('img', { name: 'New demo' })).toBeVisible();
+	await expect.element(row.getByTestId('session-waiting')).toBeVisible();
+
+	forgetDemoNotices('s4');
+	await expect.element(row.getByTestId('session-demo-dot')).not.toBeInTheDocument();
+	await expect.element(row.getByTestId('session-waiting')).toBeVisible();
 });
