@@ -100,7 +100,8 @@
 </script>
 
 <div class="h-full overflow-y-auto" data-testid="plugin-panel">
-	<div bind:this={container} class="min-h-full"></div>
+	<!-- A real height, so a plugin can fill the panel with `height: 100%`; taller content scrolls. -->
+	<div bind:this={container} class={failure ? undefined : 'h-full *:h-full'}></div>
 	{#if failure}<p
 			class="p-4 text-xs text-destructive"
 			role="alert"

@@ -1,3 +1,4 @@
+import '../../routes/layout.css';
 import { expect, onTestFinished, test } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import { page } from 'vitest/browser';
@@ -5,6 +6,12 @@ import PluginPanel from './plugin-panel.svelte';
 import { plugins } from './plugins.svelte.js';
 import { PluginRuntime } from './runtime.svelte.js';
 import type { PanelMountContext } from './types.js';
+
+const marimo = '../../../../backend/src/verstehen/core_plugins/marimo-visualizer/dist';
+const marimoStyles = import.meta.glob<string>(
+	'../../../../backend/src/verstehen/core_plugins/marimo-visualizer/dist/styles.css',
+	{ query: '?inline', import: 'default' }
+);
 
 function install(mount: (container: HTMLElement, context: PanelMountContext) => unknown) {
 	const runtime = new PluginRuntime({ id: 'nb', name: 'Notebooks' } as never);
@@ -183,4 +190,51 @@ test('a_listener_registered_after_the_mount_ended_is_ignored_and_never_reaches_t
 	state.itemId = 'n9';
 	await new Promise((resolve) => setTimeout(resolve, 20));
 	expect(heard).toEqual([]);
+});
+
+const inTallPanel = async () => {
+	const screen = await render(PluginPanel, props());
+	(screen.container as HTMLElement).style.height = '700px';
+	return page.getByTestId('plugin-panel').element() as HTMLElement;
+};
+
+test('a_plugin_can_fill_the_whole_panel_height', async () => {
+	install((container) => {
+		container.innerHTML = '<div data-testid="filled" style="height: 100%"></div>';
+	});
+	const panel = await inTallPanel();
+	const filled = page.getByTestId('filled').element() as HTMLElement;
+	expect(filled.offsetHeight).toBe(700);
+	expect(panel.scrollHeight).toBe(700);
+});
+
+test('content_taller_than_the_panel_scrolls', async () => {
+	install((container) => {
+		container.innerHTML = '<div style="height: 1500px"></div>';
+	});
+	expect((await inTallPanel()).scrollHeight).toBe(1500);
+});
+
+test('a_failed_panel_shows_its_message_without_scrolling', async () => {
+	install(() => {
+		throw new Error('no notebook');
+	});
+	const panel = await inTallPanel();
+	await expect.element(page.getByTestId('plugin-panel-failure')).toBeVisible();
+	expect(panel.scrollHeight).toBe(700);
+});
+
+test('the_marimo_tab_gives_the_notebook_the_rest_of_the_panel', async () => {
+	const style = document.head.appendChild(document.createElement('style'));
+	style.textContent = await marimoStyles[`${marimo}/styles.css`]();
+	onTestFinished(() => style.remove());
+	install((container) => {
+		container.innerHTML =
+			'<div class="lh-marimo-code"><div class="lh-marimo-code-bar"><button>Reload</button></div>' +
+			'<div class="lh-marimo-code-stage"><iframe class="lh-marimo-code-frame" title="Notebook"></iframe></div></div>';
+	});
+	const panel = await inTallPanel();
+	const notebook = page.getByTitle('Notebook').element() as HTMLElement;
+	expect(notebook.offsetHeight).toBeGreaterThan(600);
+	expect(panel.scrollHeight).toBe(700);
 });

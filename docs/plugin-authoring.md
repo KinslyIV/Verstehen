@@ -180,6 +180,7 @@ ctx.registerToolRenderer({
   the mount ended is ignored. Return an optional cleanup. The signal aborts when the tab closes,
   moves, the session changes or the plugin is disabled, and the tab disappears with the plugin. A mount
   that throws shows its error inside the tab only.
+  The container has the panel's height: `height: 100%` fills it, and taller content scrolls.
 - `ctx.announceItem({ panelId, sessionId, itemId, label })` says item `itemId` arrived in the panel's
   tab of session `sessionId`, with the same rules as a new demo: in the session on screen the panel
   opens (only when closed) on the tab with `itemId` handed to the panel, otherwise the tab gets a dot;
