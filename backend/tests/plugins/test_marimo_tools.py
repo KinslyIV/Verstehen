@@ -44,6 +44,7 @@ class FakeRuntime:
         self.suspended = 0
         self.cancelled = 0
         self.validating = asyncio.Event()
+        self.ended: list[str] = []
 
     async def normalize(self, code: str, settings: dict[str, Any]) -> str:
         return code
@@ -66,6 +67,9 @@ class FakeRuntime:
     ) -> dict[str, Any]:
         self.status["installedPackages"] += packages
         return dict(self.status)
+
+    async def end_session(self, session: str) -> None:
+        self.ended.append(session)
 
     async def update_settings(self, settings: dict[str, Any]) -> None:
         pass
@@ -251,6 +255,19 @@ def test_nothing_runs_until_local_python_is_trusted(
                 "update-settings", {"patch": {"preferOverDemo": False}}
             )
             assert plugin.instructions().startswith("Prefer marimo_visualize")
+
+    asyncio.run(scenario())
+
+
+def test_ending_a_notebook_session_takes_a_plain_session_id_and_reaches_the_runtime(
+    backend: ModuleType, tmp_path: Path
+):
+    async def scenario():
+        async with _activated(backend, tmp_path) as plugin:
+            with pytest.raises(ValueError, match="Invalid session ID"):
+                await plugin.request("end-session", {"session": "../x"})
+            await plugin.request("end-session", {"session": "s_abc"})
+            assert plugin.runtime.ended == ["s_abc"]
 
     asyncio.run(scenario())
 

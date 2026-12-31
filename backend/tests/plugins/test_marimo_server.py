@@ -290,7 +290,9 @@ def with_open_page(server: Server, session: str, work: Any) -> Any:
     assert server.client.get(f"{server.base}/nb/ending/?embed=true").status_code == 200
 
     async def run() -> Any:
-        url = f"{server.base.replace('http', 'ws', 1)}/nb/ending/ws?session_id={session}"
+        url = (
+            f"{server.base.replace('http', 'ws', 1)}/nb/ending/ws?session_id={session}"
+        )
         async with websockets.connect(url, origin=server.origin):
             await asyncio.sleep(1)
             return await asyncio.to_thread(work)
@@ -317,7 +319,9 @@ def test_a_notebook_let_go_ends_its_kernel_at_once_instead_of_after_the_reconnec
 @pytest.mark.slow
 @needs_marimo
 def test_a_session_whose_page_is_still_open_is_left_running(server: Server) -> None:
-    during = with_open_page(server, "busy-page", lambda: end_session(server, "busy-page"))
+    during = with_open_page(
+        server, "busy-page", lambda: end_session(server, "busy-page")
+    )
 
     assert during.json() == {"closed": False}
     assert end_session(server, "busy-page").json() == {"closed": True}
