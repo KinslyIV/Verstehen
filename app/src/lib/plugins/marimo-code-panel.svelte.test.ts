@@ -42,7 +42,11 @@ function setup(initial: { notebooks?: Notebook[]; trusted?: boolean } = {}) {
 		},
 		updateSettings: vi.fn()
 	};
-	const world = { notebooks: initial.notebooks ?? [], reload: { ok: true } as Notebook };
+	const world = {
+		notebooks: initial.notebooks ?? [],
+		reload: { ok: true } as Notebook,
+		serving: true
+	};
 	const requests: { op: string; input: Record<string, unknown> }[] = [];
 	const backend = {
 		request: vi.fn(async ({ op, input }: { op: string; input: Record<string, unknown> }) => {
@@ -50,6 +54,7 @@ function setup(initial: { notebooks?: Notebook[]; trusted?: boolean } = {}) {
 			if (op === 'code-state')
 				return {
 					trusted: store.state.settings.trustLocalPython,
+					serving: world.serving,
 					notebooks: world.notebooks,
 					note: null
 				};
@@ -221,13 +226,82 @@ test('a_failed_reload_keeps_the_last_version_in_the_frame_and_shows_the_error', 
 	expect(frame(container)?.src).toBe(before?.src);
 });
 
-test('open_in_browser_uses_the_private_link_without_a_referrer', async () => {
-	const open = vi.spyOn(window, 'open').mockReturnValue(null);
+test('open_in_browser_asks_for_a_fresh_private_link_and_sends_no_referrer', async () => {
+	const open = vi.spyOn(window, 'open').mockReturnValue({} as Window);
+	const { mount, container, requests } = setup({ notebooks: [notebook('n1', 'Orbits')] });
+	mount();
+	await settle();
+	press(container, 'Open in browser');
+	await settle();
+	expect(requests.filter((request) => request.op === 'code-open')).toHaveLength(2);
+	expect(open).toHaveBeenCalledWith('http://127.0.0.2:9/n/n1/', '_blank', 'noopener,noreferrer');
+	expect(container.textContent).not.toContain('could not open');
+});
+
+test('a_browser_that_will_not_open_the_link_is_reported_in_the_tab', async () => {
+	vi.spyOn(window, 'open').mockReturnValue(null);
 	const { mount, container } = setup({ notebooks: [notebook('n1', 'Orbits')] });
 	mount();
 	await settle();
 	press(container, 'Open in browser');
-	expect(open).toHaveBeenCalledWith('http://127.0.0.2:9/n/n1/', '_blank', 'noopener,noreferrer');
+	await settle();
+	expect(container.textContent).toContain('Verstehen could not open the notebook in your browser.');
+});
+
+test('a_link_the_desktop_shell_refuses_is_reported_but_other_refused_links_are_not', async () => {
+	vi.spyOn(window, 'open').mockReturnValue({} as Window);
+	const { mount, container } = setup({ notebooks: [notebook('n1', 'Orbits')] });
+	mount();
+	await settle();
+	press(container, 'Open in browser');
+	await settle();
+	const refuse = (url: string) =>
+		window.dispatchEvent(new CustomEvent('verstehen:link-refused', { detail: url }));
+	refuse('https://example.com/');
+	expect(container.textContent).not.toContain('could not open');
+	refuse('http://127.0.0.2:9/n/n1/');
+	expect(container.textContent).toContain('Verstehen could not open the notebook in your browser.');
+});
+
+test('a_server_that_exited_removes_the_frame_and_link_and_is_started_again_only_when_asked', async () => {
+	const { mount, container, world, requests, notify } = setup({
+		notebooks: [notebook('n1', 'Orbits')]
+	});
+	mount();
+	await settle();
+	expect(frame(container)).not.toBeNull();
+	world.serving = false;
+	notify('servers-changed', {});
+	await settle();
+	expect(frame(container)).toBeNull();
+	expect(container.textContent).toContain('The notebook server stopped.');
+	notify('servers-changed', {});
+	await settle();
+	expect(requests.filter((request) => request.op === 'code-open')).toHaveLength(1);
+	expect(frame(container)).toBeNull();
+	world.serving = true;
+	press(container, 'Start again');
+	await settle();
+	expect(requests.filter((request) => request.op === 'code-open')).toHaveLength(2);
+	expect(frame(container)?.src).toContain('/n/n1/');
+	expect(container.textContent).not.toContain('The notebook server stopped.');
+});
+
+test('open_in_browser_after_the_server_exited_asks_for_a_new_link', async () => {
+	const open = vi.spyOn(window, 'open').mockReturnValue({} as Window);
+	const { mount, container, world, requests, notify } = setup({
+		notebooks: [notebook('n1', 'Orbits')]
+	});
+	mount();
+	await settle();
+	world.serving = false;
+	notify('servers-changed', {});
+	await settle();
+	world.serving = true;
+	press(container, 'Open in browser');
+	await settle();
+	expect(requests.filter((request) => request.op === 'code-open')).toHaveLength(2);
+	expect(open).toHaveBeenCalledTimes(1);
 });
 
 test('a_session_without_notebooks_says_how_one_arrives', async () => {

@@ -42,6 +42,23 @@ alternative, and the consequence, until the user reviews them at the end of the 
   without starting the lesson server.
 - `app/vite.config.ts` lets Vite serve `backend/src` (`server.fs.allow`) so Vitest can import plugin
   assets.
+- **Accepted limit: notebooks of one project share the files they generate.** Two notebooks of the
+  same project (and the user's own shell) can read and overwrite each other's files, because they run as
+  the same user in the same folder. Alternative: a private working directory per notebook, which would
+  break notebooks that read the project's own files. Consequence: none beyond what any script in the
+  project can already do; the links are loopback-only and unguessable.
+- **A notebook's server may be stopped under an open tab.** Adopting staged packages in the plugin's
+  own environment stops the servers that run in it (they would lose the environment they run from),
+  and the tab then offers **Start again**; it never restarts a server by itself. Alternative: keep the
+  old environment until the servers stop. Consequence: an open notebook of such a project closes once.
+- **A newer revision closes the old page's connection (code 1012) and its sessions** instead of keeping
+  it half working; the page reconnects to the new revision. Whether the page then reloads cleanly is
+  marimo's behavior and was not checked in a browser. The same revision published again changes nothing.
+- **"Open in browser" asks for the link each time** (and starts the server if needed) instead of
+  keeping the link from the frame, and the tab says when the browser or the desktop shell refused.
+- **Desktop link policy:** one more exact shape is opened in the system browser,
+  `http://127.0.0.2:<port>/n/<64 hex>/`; core does not know what serves it
+  ([plugin authoring](plugin-authoring.md#embedding-a-local-web-app)).
 
 **Compact mode ([plan](plans/compact-mode.md)).** <a id="compact-mode-plan"></a>
 

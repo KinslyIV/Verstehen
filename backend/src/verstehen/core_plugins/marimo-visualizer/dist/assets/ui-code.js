@@ -1,4 +1,4 @@
-import { CODE_PANEL, CODE_TOPICS, RPC_OPS } from "./contract.js";
+import { CODE_PANEL, CODE_TOPICS, LINK_REFUSED_EVENT, RPC_OPS } from "./contract.js";
 import { button, element, localExecutionChoice } from "./ui-frame.js";
 import { message } from "./ui-state.js";
 const ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg>';
@@ -10,8 +10,9 @@ export function registerCodePanel(ctx, store) {
         mount: (container, mount) => mountCodePanel(ctx, store, container, mount),
     });
 }
+/** Whether the browser opened the link; the desktop shell reports a refusal by event instead. */
 export function openInBrowser(url) {
-    window.open(url, "_blank", "noopener,noreferrer");
+    return window.open(url, "_blank", "noopener,noreferrer") !== null;
 }
 function mountCodePanel(ctx, store, container, { sessionId, itemId, signal, onSelectItem }) {
     const root = element(container, "div", "code");
@@ -23,14 +24,20 @@ function mountCodePanel(ctx, store, container, { sessionId, itemId, signal, onSe
     const bar = element(root, "div", "code-bar");
     const failure = element(root, "div", "error");
     failure.setAttribute("role", "status");
+    const refused = element(root, "div", "error");
+    refused.setAttribute("role", "status");
+    refused.hidden = true;
     const stage = element(root, "div", "code-stage");
-    let data = { trusted: false, notebooks: [], note: null, environment: null };
+    let data = { trusted: false, serving: false, notebooks: [], note: null, environment: null };
     let selected = itemId;
     let shown; // The notebook and revision the frame was loaded for.
+    let stopped; // The one whose server exited while it was shown; it starts again only when asked.
     let url = null;
     let loading = 0;
+    let refreshes = 0;
+    let opening = null; // The link last handed to the browser.
     const reload = button(bar, "Reload", signal, () => void reloadFile());
-    const browser = button(bar, "Open in browser", signal, () => url && openInBrowser(url));
+    const browser = button(bar, "Open in browser", signal, () => void openBrowser());
     const trusted = () => store.state.loaded ? store.state.settings.trustLocalPython : data.trusted;
     const current = () => data.notebooks.find(item => item.id === selected) ?? data.notebooks[0];
     function render() {
@@ -50,7 +57,7 @@ function mountCodePanel(ctx, store, container, { sessionId, itemId, signal, onSe
         }
         bar.hidden = !notebook;
         reload.disabled = !trusted() || loading > 0;
-        browser.disabled = !url;
+        browser.disabled = !trusted() || loading > 0;
         failure.textContent = notebook?.error ? `Reload failed, showing the last working version. ${notebook.error}` : "";
         failure.hidden = !failure.textContent;
         if (!notebook) {
@@ -66,7 +73,9 @@ function mountCodePanel(ctx, store, container, { sessionId, itemId, signal, onSe
             return render();
         }
         const key = `${notebook.id}:${notebook.revision}`;
-        if (shown === key) return render();
+        if (data.serving && stopped === key) stopped = undefined;
+        if (shown === key && !data.serving && loading === 0) return serverStopped(key);
+        if (shown === key || stopped === key) return render();
         shown = key;
         loading += 1;
         render();
@@ -93,18 +102,51 @@ function mountCodePanel(ctx, store, container, { sessionId, itemId, signal, onSe
             if (!signal.aborted) render();
         }
     }
+    function serverStopped(key) {
+        shown = undefined;
+        stopped = key;
+        url = null;
+        const offer = element(stage, "div", "code-stopped");
+        element(offer, "p", "caption", "The notebook server stopped.");
+        button(offer, "Start again", signal, () => {
+            stopped = undefined;
+            void show();
+        });
+        stage.replaceChildren(offer);
+        render();
+    }
+    async function openBrowser() {
+        const notebook = current();
+        if (!notebook) return;
+        refused.hidden = true;
+        try {
+            const opened = await call(RPC_OPS.codeOpen, { sessionId, id: notebook.id });
+            opening = opened.url;
+            if (!signal.aborted && !openInBrowser(opened.url)) refuse();
+        }
+        catch (error) {
+            if (!signal.aborted) failure.textContent = message(error);
+        }
+    }
+    function refuse() {
+        refused.textContent = "Verstehen could not open the notebook in your browser.";
+        refused.hidden = false;
+    }
     function call(op, input) {
         return ctx.backend.request({ op, input });
     }
     async function refresh() {
+        const turn = ++refreshes;
+        let latest;
         try {
-            data = await call(RPC_OPS.codeState, { sessionId });
+            latest = await call(RPC_OPS.codeState, { sessionId });
         }
         catch (error) {
             if (!signal.aborted) failure.textContent = message(error);
             return;
         }
-        if (signal.aborted) return;
+        if (signal.aborted || turn !== refreshes) return;
+        data = latest;
         if (selected && !data.notebooks.some(item => item.id === selected)) selected = undefined;
         await show();
     }
@@ -134,6 +176,9 @@ function mountCodePanel(ctx, store, container, { sessionId, itemId, signal, onSe
         ctx.onNotification(CODE_TOPICS.servers, () => void refresh()),
         onSelectItem(select),
     ];
+    const onRefused = (event) => { if (event.detail === opening) refuse(); };
+    window.addEventListener(LINK_REFUSED_EVENT, onRefused);
+    stops.push(() => window.removeEventListener(LINK_REFUSED_EVENT, onRefused));
     store.subscribe(signal, () => { if (data.notebooks.length) void show(); else render(); });
     void refresh();
     return () => {

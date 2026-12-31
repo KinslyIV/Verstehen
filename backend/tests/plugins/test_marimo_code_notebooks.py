@@ -1,8 +1,9 @@
 """The notebook tool for Code agents and the Marimo tab's calls, over fake servers."""
 
 import asyncio
+import importlib
 import secrets
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator, Callable, Iterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -41,14 +42,24 @@ class FakeServer:
         self.tokens: dict[str, str] = {}
         self.unpublished: list[str] = []
         self.validated: list[tuple[str, str]] = []
+        self.hold_check: asyncio.Event | None = None
+        self.hold_publish: asyncio.Event | None = None
+        self.failing_publishes = 0
 
     async def validate(self, code: str, filename: str) -> dict[str, Any]:
         self.validated.append((code, filename))
+        if self.hold_check:
+            await self.hold_check.wait()
         if self.answers:
             return self.answers.pop(0)
         return {"ok": True, "warnings": []}
 
     async def publish(self, notebook_id: str, copy: Path) -> str:
+        if self.hold_publish:
+            await self.hold_publish.wait()
+        if self.failing_publishes:
+            self.failing_publishes -= 1
+            raise RuntimeError("The notebook server did not answer.")
         assert copy.is_file()
         token = self.tokens.setdefault(notebook_id, secrets.token_hex(32))
         self.published[notebook_id] = copy
@@ -80,6 +91,10 @@ class FakeServers:
         if key not in self.by_folder:
             self.by_folder[key] = FakeServer(self.launch)
         return self.by_folder[key]
+
+    @asynccontextmanager
+    async def use(self, folder: Path) -> AsyncIterator[FakeServer]:
+        yield await self.ensure(folder)
 
     async def stop_all(self) -> None:
         self.stopped += 1
@@ -749,5 +764,155 @@ def test_lessons_keep_their_own_tools_and_the_code_tool_never_reaches_them(
         tools = item.create_tools(PluginTurnContext("chat", "teacher"))
         names = [tool.name for tool in tools if isinstance(tool, Tool)]
         assert "marimo_show_notebook" not in names and "marimo_visualize" in names
+
+    run(backend, tmp_path, scenario)
+
+
+async def until(condition: Callable[[], bool], seconds: float = 5) -> None:
+    async with asyncio.timeout(seconds):
+        while not condition():
+            await asyncio.sleep(0.01)
+
+
+async def delete_session(plugin: Plugin, session_id: str) -> None:
+    for observer in plugin.context.observers["session-deleted"]:
+        finished = observer(session_id)
+        assert finished is not None
+        await finished
+
+
+def test_a_session_deleted_during_its_check_saves_no_notebook(
+    backend: ModuleType, tmp_path: Path
+):
+    async def scenario(plugin: Plugin):
+        plugin.write()
+        await plugin.show("orbits.py")
+        plugin.session = "s2"
+        plugin.server.hold_check = asyncio.Event()
+        checking = asyncio.create_task(plugin.show("orbits.py", "Late"))
+        await until(lambda: bool(plugin.server.validated[1:]))
+        await delete_session(plugin, "s2")
+        plugin.server.hold_check.set()
+        with pytest.raises(ToolFailed, match="session was deleted"):
+            await checking
+        assert (await plugin.request("code-state", {"sessionId": "s2"}))[
+            "notebooks"
+        ] == []
+        assert len(plugin.copies()) == 1
+
+    run(backend, tmp_path, scenario)
+
+
+def test_a_session_deleted_during_a_reload_saves_nothing_and_the_reload_says_so(
+    backend: ModuleType, tmp_path: Path
+):
+    async def scenario(plugin: Plugin):
+        plugin.write()
+        await plugin.show("orbits.py")
+        [record] = (await plugin.request("code-state", {"sessionId": "s1"}))[
+            "notebooks"
+        ]
+        plugin.server.hold_check = asyncio.Event()
+        reloading = asyncio.create_task(
+            plugin.request("code-reload", {"sessionId": "s1", "id": record["id"]})
+        )
+        await until(lambda: len(plugin.server.validated) == 2)
+        await delete_session(plugin, "s1")
+        plugin.server.hold_check.set()
+        with pytest.raises(ValueError, match="no longer exists"):
+            await reloading
+        assert plugin.copies() == []
+        assert plugin.server.published == {}
+
+    run(backend, tmp_path, scenario)
+
+
+def test_a_session_deleted_while_its_notebook_is_being_served_waits_and_then_unserves_it(
+    backend: ModuleType, tmp_path: Path
+):
+    async def scenario(plugin: Plugin):
+        plugin.write()
+        await plugin.show("orbits.py")
+        plugin.server.hold_publish = asyncio.Event()
+        showing = asyncio.create_task(plugin.show("orbits.py", "Again"))
+        await until(lambda: plugin.server.validated[1:] != [])
+        await asyncio.sleep(0.05)
+        deleting = asyncio.create_task(delete_session(plugin, "s1"))
+        await asyncio.sleep(0.1)
+        assert not deleting.done()
+        plugin.server.hold_publish.set()
+        await showing
+        await deleting
+        assert plugin.copies() == []
+        assert plugin.server.published == {}
+        assert len(plugin.server.unpublished) == 1
+
+    run(backend, tmp_path, scenario)
+
+
+def test_a_failed_publish_keeps_the_previous_copy_and_a_first_one_leaves_nothing(
+    backend: ModuleType, tmp_path: Path
+):
+    async def scenario(plugin: Plugin):
+        plugin.write()
+        plugin.write("first.py")
+        await plugin.show("orbits.py")
+        [before] = plugin.copies()
+        plugin.server.failing_publishes = 2
+        plugin.write(code=NOTEBOOK + "# second\n")
+        with pytest.raises(ToolFailed, match="did not answer"):
+            await plugin.show("orbits.py")
+        assert plugin.copies() == [before]
+        [record] = (await plugin.request("code-state", {"sessionId": "s1"}))[
+            "notebooks"
+        ]
+        assert record["revision"] == 1
+        with pytest.raises(ToolFailed):
+            await plugin.show("first.py", "First")
+        plugin.server.failing_publishes = 0
+        assert plugin.copies() == [before]
+
+    run(backend, tmp_path, scenario)
+
+
+def test_a_failure_applies_to_the_current_record_and_never_to_a_deleted_one(
+    backend: ModuleType, tmp_path: Path
+):
+    async def scenario(plugin: Plugin):
+        plugin.write()
+        await plugin.show("orbits.py")
+        [old] = (await plugin.request("code-state", {"sessionId": "s1"}))["notebooks"]
+        plugin.write(code=NOTEBOOK + "# two\n")
+        await plugin.show("orbits.py")
+        notebooks = plugin.context.data_directory
+        store = importlib.import_module(f"{backend.__name__}.code_store")
+        records = store.CodeNotebooks(
+            importlib.import_module(f"{backend.__name__}.store").Store(notebooks),
+            notebooks,
+        )
+        failed = records.fail("s1", old["id"], "It broke.")
+        assert failed is not None
+        assert (failed.revision, failed.file) == (2, f"{old['id']}-v2.py")
+        assert records.copy_path(failed).is_file()
+        assert records.fail("s2", old["id"], "Other session") is None
+        assert records.fail("s1", "missing", "No such notebook") is None
+
+    run(backend, tmp_path, scenario)
+
+
+def test_the_state_says_whether_the_projects_server_is_running(
+    backend: ModuleType, tmp_path: Path
+):
+    async def scenario(plugin: Plugin):
+        plugin.write()
+        await plugin.show("orbits.py")
+        [record] = (await plugin.request("code-state", {"sessionId": "s1"}))[
+            "notebooks"
+        ]
+        assert (await plugin.request("code-state", {"sessionId": "s1"}))["serving"]
+        plugin.servers.by_folder.clear()
+        assert not (await plugin.request("code-state", {"sessionId": "s1"}))["serving"]
+        await plugin.request("code-open", {"sessionId": "s1", "id": record["id"]})
+        assert (await plugin.request("code-state", {"sessionId": "s1"}))["serving"]
 
     run(backend, tmp_path, scenario)

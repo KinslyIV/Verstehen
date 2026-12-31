@@ -319,3 +319,173 @@ def test_stopping_the_servers_leaves_no_process_behind(
     pids = asyncio.run(scenario())
 
     assert not any(group_exists(pid) for pid in pids)
+
+
+SPAWNING = """import marimo
+
+app = marimo.App()
+
+
+@app.cell
+def _():
+    import subprocess
+
+    import marimo as mo
+
+    child = subprocess.Popen(
+        ["sleep", "300"],
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    with open({pids!r}, "a") as file:
+        file.write(f"{{child.pid}}\\n")
+    mo.md(f"spawned {{21 * 2}}")
+    return
+
+
+if __name__ == "__main__":
+    app.run()
+"""
+
+
+def process_alive(pid: int) -> bool:
+    try:
+        state = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0]
+    except FileNotFoundError, ProcessLookupError:
+        return False
+    return state != "Z"
+
+
+async def receive_until(socket: Any, text: str, seconds: float = 30) -> None:
+    seen = ""
+    async with asyncio.timeout(seconds):
+        while text not in seen:
+            seen += str(await socket.recv())
+
+
+def socket_url(server: Any, url: str) -> str:
+    return f"ws://127.0.0.2:{server.port}/n/{url.rstrip('/').rsplit('/', 1)[1]}/ws?session_id=s1"
+
+
+def test_turning_trust_off_ends_a_child_a_notebook_started_with_redirected_streams(
+    projects: dict[str, Path], tmp_path: Path
+):
+    pids = tmp_path / "pids"
+
+    async def scenario() -> list[int]:
+        async with running(tmp_path / "data") as servers:
+            server = await servers.ensure(projects["uv"])
+            code = SPAWNING.format(pids=str(pids))
+            assert (await server.validate(code, "spawn.py"))["ok"]
+            (servers.copies / "a-v1.py").write_text(code)
+            url = await server.publish("a", servers.copies / "a-v1.py")
+            async with websockets.connect(
+                socket_url(server, url), origin=server.origin
+            ) as socket:
+                await receive_until(socket, "spawned 42")
+                found = [int(line) for line in pids.read_text().split()]
+                assert len(found) == 2 and all(process_alive(pid) for pid in found[1:])
+                await servers.stop_all()
+            assert server.process.returncode == 73
+            return found
+
+    found = asyncio.run(scenario())
+
+    assert not any(process_alive(pid) for pid in found)
+
+
+def test_an_unpublished_notebook_closes_its_open_page_and_stops_counting_it(
+    projects: dict[str, Path], tmp_path: Path
+):
+    async def scenario() -> None:
+        async with running(tmp_path / "data") as servers:
+            server = await servers.ensure(projects["uv"])
+            (servers.copies / "a-v1.py").write_text(NOTEBOOK)
+            url = await server.publish("a", servers.copies / "a-v1.py")
+            async with websockets.connect(
+                socket_url(server, url), origin=server.origin
+            ) as socket:
+                await receive_until(socket, "dep 3 local 7")
+                assert (await server.call("status"))["open"] == 1
+                await server.unpublish("a")
+                async with asyncio.timeout(10):
+                    await socket.wait_closed()
+                assert (await server.call("status"))["open"] == 0
+            async with httpx2.AsyncClient(trust_env=False) as client:
+                assert (await client.get(url)).status_code == 404
+
+    asyncio.run(scenario())
+
+
+def test_the_same_revision_changes_nothing_and_a_newer_one_replaces_the_old_page(
+    projects: dict[str, Path], tmp_path: Path
+):
+    async def scenario() -> None:
+        async with running(tmp_path / "data") as servers:
+            server = await servers.ensure(projects["uv"])
+            first, second = servers.copies / "a-v1.py", servers.copies / "a-v2.py"
+            first.write_text(NOTEBOOK)
+            second.write_text(NOTEBOOK.replace("dep ", "second "))
+            url = await server.publish("a", first)
+            async with websockets.connect(
+                socket_url(server, url), origin=server.origin
+            ) as old:
+                await receive_until(old, "dep 3 local 7")
+                assert await server.publish("a", first) == url
+                await asyncio.sleep(1.5)
+                assert old.close_code is None
+                assert (await server.call("status"))["open"] == 1
+                assert await server.publish("a", second) == url
+                async with asyncio.timeout(10):
+                    await old.wait_closed()
+                assert old.close_code == 1012
+            async with websockets.connect(
+                socket_url(server, url), origin=server.origin
+            ) as new:
+                await receive_until(new, "second 3 local 7")
+
+    asyncio.run(scenario())
+
+
+@pytest.fixture
+def plugin_environment_cache(
+    tmp_path_factory: pytest.TempPathFactory,
+) -> Iterator[Path]:
+    """A uv cache that already holds the plugin's packages, else the test is skipped."""
+    cache = os.environ.get("VERSTEHEN_TEST_UV_CACHE")
+    if not cache:
+        pytest.skip(
+            "Set VERSTEHEN_TEST_UV_CACHE to a uv cache that holds the plugin's packages"
+        )
+    patch = pytest.MonkeyPatch()
+    patch.setenv("UV_CACHE_DIR", cache)
+    patch.setenv("UV_OFFLINE", "1")
+    yield Path(cache)
+    patch.undo()
+
+
+def test_a_project_without_a_venv_runs_in_the_plugins_own_environment(
+    tmp_path: Path, plugin_environment_cache: Path
+):
+    folder = tmp_path / "bare"
+    folder.mkdir()
+    (folder / "helper.py").write_text("VALUE = 7\n")
+    (folder / "nb.py").write_text(NOTEBOOK)
+
+    async def scenario() -> tuple[str, dict[str, Any]]:
+        async with running(tmp_path / "data") as servers:
+            server = await servers.ensure(folder)
+            checked = await server.validate(
+                NOTEBOOK.replace("import depmod\n    ", "").replace(
+                    "dep {depmod.VALUE} ", ""
+                ),
+                "nb.py",
+            )
+            return server.launch.environment, checked
+
+    environment, checked = asyncio.run(scenario())
+
+    assert environment == "plugin"
+    assert checked["ok"], checked
+    assert not (folder / ".venv").exists()

@@ -28,6 +28,54 @@ def test_the_two_allowed_links_open_outside_the_window(url: str):
     assert navigation_for(url, ORIGIN, is_main_frame=True) == "open-externally"
 
 
+TOKEN = "ab12" * 16
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        f"http://127.0.0.2:8123/n/{TOKEN}/",
+        f"http://127.0.0.2:1/n/{TOKEN}/",
+        f"http://127.0.0.2:65535/n/{'0' * 64}/",
+    ],
+)
+def test_a_private_plugin_page_opens_outside_the_window(url: str):
+    assert navigation_for(url, ORIGIN, is_main_frame=True) == "open-externally"
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        f"http://127.0.0.1:8123/n/{TOKEN}/",
+        f"http://localhost:8123/n/{TOKEN}/",
+        f"http://127.0.0.2.evil.example:8123/n/{TOKEN}/",
+        f"http://127.0.0.2:8123@evil.example/n/{TOKEN}/",
+        f"http://user:pass@127.0.0.2:8123/n/{TOKEN}/",
+        f"http://evil.example@127.0.0.2:8123/n/{TOKEN}/",
+        f"http://127.0.0.2:8123\\@evil.example/n/{TOKEN}/",
+        f"https://127.0.0.2:8123/n/{TOKEN}/",
+        f"http://127.0.0.2/n/{TOKEN}/",
+        f"http://127.0.0.2:0/n/{TOKEN}/",
+        f"http://127.0.0.2:123456/n/{TOKEN}/",
+        f"http://127.0.0.2:8123/n/{TOKEN}",
+        f"http://127.0.0.2:8123/n/{TOKEN}/extra",
+        f"http://127.0.0.2:8123/n/{TOKEN}/?x=1",
+        f"http://127.0.0.2:8123/n/{TOKEN}/#x",
+        f"http://127.0.0.2:8123/n/{TOKEN[:-1]}/",
+        f"http://127.0.0.2:8123/n/{TOKEN}0/",
+        f"http://127.0.0.2:8123/n/{TOKEN.upper()}/",
+        f"http://127.0.0.2:8123/n/{'g' * 64}/",
+        f"http://127.0.0.2:8123/r/{TOKEN}/",
+        f"http://127.0.0.2:8123/x/../n/{TOKEN}/",
+        f"http://127.0.0.2:8123/n/{TOKEN}/\n",
+        f" http://127.0.0.2:8123/n/{TOKEN}/",
+        f"http://127.0.0.2:8123/n/{TOKEN}/ http://evil.example/",
+    ],
+)
+def test_only_the_exact_private_page_shape_is_ever_opened_outside_the_window(url: str):
+    assert navigation_for(url, ORIGIN, is_main_frame=True) == "block"
+
+
 @pytest.mark.parametrize(
     "url",
     [

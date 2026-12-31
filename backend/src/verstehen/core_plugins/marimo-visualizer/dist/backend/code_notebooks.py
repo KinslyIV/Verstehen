@@ -93,7 +93,9 @@ class CodeNotebookService:
         self.service = service
         self.notebooks = notebooks
         self.servers = servers
-        self.locks: dict[tuple[str, str], asyncio.Lock] = {}
+        self.file_locks: dict[tuple[str, str], asyncio.Lock] = {}
+        self.session_locks: dict[str, asyncio.Lock] = {}
+        self.deleted: set[str] = set()
 
     def tools(self, turn: Any) -> list[Callable[..., Awaitable[str]]]:
         return [self.show_notebook_tool()]
@@ -126,33 +128,61 @@ class CodeNotebookService:
         self.announce(shown, from_agent=True)
         return self.describe(shown)
 
+    def file_lock(self, session_id: str, relative: str) -> asyncio.Lock:
+        """One check of a notebook file at a time."""
+        return self.file_locks.setdefault((session_id, relative), asyncio.Lock())
+
+    def session_lock(self, session_id: str) -> asyncio.Lock:
+        """Saving, serving and deleting a session's notebooks never overlap."""
+        return self.session_locks.setdefault(session_id, asyncio.Lock())
+
     async def check_and_publish(
         self, session_id: str, folder: Path, relative: str, title: str, code: str
     ) -> Shown:
-        """Check the source, then save it as the file's newest copy and serve it. A failed check
-        changes nothing: the last good copy stays.
-        """
-        async with self.locks.setdefault((session_id, relative), asyncio.Lock()):
+        async with self.file_lock(session_id, relative):
+            return await self.check_and_save(session_id, folder, relative, title, code)
 
-            async def work() -> Shown:
-                server = await self.servers.ensure(folder)
+    async def check_and_save(
+        self, session_id: str, folder: Path, relative: str, title: str, code: str
+    ) -> Shown:
+        """Check the source, then serve it and keep it as the file's newest copy. A failed check
+        or publish changes nothing: the last good copy stays. Hold the file's lock.
+        """
+
+        async def work() -> Shown:
+            async with self.servers.use(folder) as server:
                 result = await server.validate(code, Path(relative).name)
                 if not result.get("ok"):
                     raise self.rejection(session_id, relative, title, server, result)
                 warnings = [str(item) for item in result.get("warnings") or []]
-                record, created = self.notebooks.save(
-                    session_id, str(folder), relative, title, code, warnings
-                )
-                url = await server.publish(record.id, self.notebooks.copy_path(record))
+                async with self.session_lock(session_id):
+                    if session_id in self.deleted:
+                        raise ValueError("This session was deleted.")
+                    record, previous = self.notebooks.stage(
+                        session_id, str(folder), relative, title, code, warnings
+                    )
+                    try:
+                        url = await server.publish(
+                            record.id, self.notebooks.copy_path(record)
+                        )
+                    except BaseException:
+                        self.notebooks.discard(record)
+                        raise
+                    self.notebooks.commit(record, previous)
                 launch = server.launch
                 return Shown(
-                    record, created, url, warnings, launch.note, launch.environment
+                    record,
+                    previous is None,
+                    url,
+                    warnings,
+                    launch.note,
+                    launch.environment,
                 )
 
-            try:
-                return await self.service.trusted(work)
-            except TooManyNotebooks as error:
-                raise ValueError(str(error)) from None
+        try:
+            return await self.service.trusted(work)
+        except TooManyNotebooks as error:
+            raise ValueError(str(error)) from None
 
     def rejection(
         self,
@@ -218,6 +248,7 @@ class CodeNotebookService:
         return {
             "trusted": self.service.settings.trust_local_python,
             "notebooks": [item.model_dump(by_alias=True) for item in records],
+            "serving": server is not None,
             "environment": server.launch.environment if server else None,
             "note": server.launch.note if server else None,
         }
@@ -233,13 +264,17 @@ class CodeNotebookService:
         record = self.record(args)
 
         async def work() -> dict[str, Any]:
-            server = await self.servers.ensure(Path(record.folder))
-            url = await server.publish(record.id, self.notebooks.copy_path(record))
-            return {
-                "url": url,
-                "environment": server.launch.environment,
-                "note": server.launch.note,
-            }
+            async with self.servers.use(Path(record.folder)) as server:
+                async with self.session_lock(record.session_id):
+                    current = self.record(args)
+                    url = await server.publish(
+                        current.id, self.notebooks.copy_path(current)
+                    )
+                return {
+                    "url": url,
+                    "environment": server.launch.environment,
+                    "note": server.launch.note,
+                }
 
         return await self.service.trusted(work)
 
@@ -247,23 +282,24 @@ class CodeNotebookService:
         """Reread the project file and check it. On failure the last good copy stays shown."""
         record = self.record(args)
         folder = Path(record.folder)
-        try:
-            relative, code = read_project_notebook(folder, record.path)
-            shown = await self.check_and_publish(
-                record.session_id, folder, relative, record.title, code
-            )
-        except Rejected as error:
-            failed = self.notebooks.fail(record, str(error))
-        except ValueError as error:
-            failed = self.notebooks.fail(record, str(error))
-        else:
-            self.announce(shown, from_agent=False)
-            return {
-                "ok": True,
-                "url": shown.url,
-                "notebook": shown.record.model_dump(by_alias=True),
-            }
+        async with self.file_lock(record.session_id, record.path):
+            try:
+                relative, code = read_project_notebook(folder, record.path)
+                shown = await self.check_and_save(
+                    record.session_id, folder, relative, record.title, code
+                )
+            except (Rejected, ValueError) as error:
+                failed = self.notebooks.fail(record.session_id, record.id, str(error))
+            else:
+                self.announce(shown, from_agent=False)
+                return {
+                    "ok": True,
+                    "url": shown.url,
+                    "notebook": shown.record.model_dump(by_alias=True),
+                }
         self.service.emit("code-notebooks-changed", {"sessionId": record.session_id})
+        if failed is None:
+            raise ValueError("This notebook no longer exists.")
         return {
             "ok": False,
             "error": failed.error,
@@ -271,14 +307,16 @@ class CodeNotebookService:
         }
 
     async def delete_session(self, session_id: str) -> None:
-        """Remove a deleted session's notebooks and end their links."""
-        for record in self.notebooks.delete_session(session_id):
-            server = self.servers.running(Path(record.folder))
-            if server is not None:
-                try:
-                    await server.unpublish(record.id)
-                except Exception:
-                    pass  # The server may be stopping; its links die with it.
+        """Remove a deleted session's notebooks and end their links, after work in flight."""
+        self.deleted.add(session_id)
+        async with self.session_lock(session_id):
+            for record in self.notebooks.delete_session(session_id):
+                server = self.servers.running(Path(record.folder))
+                if server is not None:
+                    try:
+                        await server.unpublish(record.id)
+                    except Exception:
+                        pass  # The server may be stopping; its links die with it.
 
     async def forget_deleted_sessions(self) -> None:
         """Drop the notebooks of sessions deleted while the plugin was off."""

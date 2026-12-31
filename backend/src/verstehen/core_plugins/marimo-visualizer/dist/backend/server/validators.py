@@ -11,10 +11,8 @@ import sys
 import tempfile
 import threading
 import time
-from contextlib import ExitStack
+from contextlib import ExitStack, nullcontext
 from pathlib import Path
-
-from .offline import allow_process
 
 RUNNER = Path(__file__).with_name("validator_runner.py")
 SENSITIVE = re.compile(
@@ -58,6 +56,15 @@ class LogTail:
         return self.tail.decode("utf-8", "replace")
 
 
+def launch_permission(project):
+    """The offline guard is only imported, so only installed, for lessons."""
+    if project is not None:
+        return nullcontext()
+    from .offline import allow_process
+
+    return allow_process()
+
+
 def spawn_validator(directory, log, args, standby, project=None):
     """A project's validator runs in the project folder, with no offline guard."""
     env = {k: v for k, v in os.environ.items() if not SENSITIVE.search(k)}
@@ -73,7 +80,7 @@ def spawn_validator(directory, log, args, standby, project=None):
         VECLIB_MAXIMUM_THREADS="1",
         BLIS_NUM_THREADS="1",
     )
-    with allow_process():
+    with launch_permission(project):
         return subprocess.Popen(
             [sys.executable, "-I", "-B", "-X", "utf8", str(RUNNER), *args],
             cwd=directory if project is None else project,
@@ -106,13 +113,23 @@ def kill_validator(proc):
         raise
 
 
+def forget_group(proc, listing):
+    """Unlist a validator group once its processes are gone."""
+    if proc.poll() is not None:
+        listing.unlink(missing_ok=True)
+
+
 class Validators:
     """Owns every validator process and its temporary directory until it exits.
-    With a `project`, notebooks run in that folder and no process is kept warm.
+    With a `project`, notebooks run in that folder and no process is kept warm, and the group
+    of each running validator is listed in `groups`, so its owner can end them if this server dies.
     """
 
-    def __init__(self, project=None):
+    def __init__(self, project=None, groups=None):
         self.project = project
+        self.groups = groups
+        if groups is not None:
+            groups.mkdir(parents=True, exist_ok=True)
         self.lock = threading.Lock()
         self.closed = False
         self.active = {}
@@ -139,6 +156,10 @@ class Validators:
                         directory, worker.log, args, path is None, self.project
                     )
                 )
+                if self.groups is not None:
+                    listing = self.groups / str(proc.pid)
+                    listing.touch()
+                    worker.callback(forget_group, proc, listing)
                 worker.callback(kill_validator, proc)
                 self.active[worker] = proc
                 return worker

@@ -209,8 +209,10 @@ cards in a preview dialog and displays source selection only when restart needs 
   page stopped working" with a **Reload** link to the same URL (`stopped_page`); the server keeps
   running. A backend that dies is covered in [Desktop processes](#desktop-processes).
 - **Links and windows:** the window stays on the app's origin. `acceptNavigationRequest` and
-  `newWindowRequested` open exactly the ChatGPT sign-in URLs (`auth.openai.com`) and the Claude
-  Code setup page in the system browser (`desktop/links.py`); every other navigation is refused.
+  `newWindowRequested` open exactly the ChatGPT sign-in URLs (`auth.openai.com`), the Claude
+  Code setup page and one private plugin page shape, `http://127.0.0.2:<port>/n/<64 hex>/` (no
+  credentials, query or other path), in the system browser (`desktop/links.py`); every other
+  navigation is refused.
   The client opens links with `window.open`, which cannot report a refusal, so the shell runs a
   script that dispatches `verstehen:link-refused` with the URL; Settings → Tools listens and
   shows "Verstehen can't open <url>. Open it in your browser." Files dropped on the window do not

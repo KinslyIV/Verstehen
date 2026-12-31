@@ -186,6 +186,29 @@ def _claim(data_dir: Path) -> int:
     return descriptor
 
 
+PRIVATE_ROUTE = re.compile(r"/(r|n)/[0-9a-f]{16,}", re.IGNORECASE)
+
+
+class HidePrivateRoutes(logging.Filter):
+    """httpx logs every request URL at INFO; these carry private capabilities."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        record.msg = PRIVATE_ROUTE.sub(r"/\1/<hidden>", record.getMessage())
+        record.args = None
+        return True
+
+
+def hide_private_routes() -> None:
+    """Keep capability URLs out of the log; a reloaded plugin replaces its earlier filter."""
+    logger = logging.getLogger("httpx2")
+    for old in [f for f in logger.filters if type(f).__name__ == "HidePrivateRoutes"]:
+        logger.removeFilter(old)
+    logger.addFilter(HidePrivateRoutes())
+
+
+hide_private_routes()
+
+
 def local_client() -> httpx.AsyncClient:
     return httpx.AsyncClient(trust_env=False, follow_redirects=False)
 
@@ -221,6 +244,7 @@ class Runtime:
         self._launched_with: tuple[bool, int] | None = None
         self._last_verified = 0.0
         self._secret = secrets.token_hex(32)
+        self.before_environment_removed: Callable[[], Awaitable[None]] | None = None
 
         self._status: Status = {
             "phase": "idle",
@@ -745,6 +769,8 @@ class Runtime:
             raise
         self._env = adopted
         self._publish(**(ready | {"pendingPackages": []}))
+        if self.before_environment_removed is not None:
+            await self.before_environment_removed()
         await self._remove_generation(previous.active)
         return self.status
 

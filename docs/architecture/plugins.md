@@ -116,11 +116,15 @@ core knows nothing about notebooks. Lessons and practice keep their venv, offlin
   inside the session's project folder (symlinks followed), be a UTF-8 `.py` file of at most 200 KB.
   The source is checked by the project server (syntax, marimo lint, layout rules as warnings, a real
   run of at most 60 s); on success a copy is saved for the session (`code_store.py`: `code-notebooks.json`
-  and `code-notebooks/<id>-v<revision>.py`, one record and one copy per project file, the older copy
-  deleted) and published on the server. A failed check changes nothing and the error names the stage,
+  and `code-notebooks/<id>-v<revision>.py`, one record and one copy per project file) and published
+  on the server. The order is stage the copy, publish it, then list it and delete the older copy, so a
+  failed publish changes nothing. A failed check changes nothing and the error names the stage,
   the line and, for `ModuleNotFoundError`, the package to install in the project. A session keeps at
   most 50 notebooks; updating one is always allowed. Copies are deleted with the session
-  (`session-deleted`, and at activation for sessions deleted while the plugin was off).
+  (`session-deleted`, and at activation for sessions deleted while the plugin was off). One lock per
+  file serializes its checks and Reloads; one lock per session serializes saving, serving and deleting,
+  and a deleted session saves nothing after its check. A failed Reload writes its error to the
+  notebook's current record (never an older copy of it), and nothing at all if it is gone.
 - **Project servers** (`project_servers.py`, `ProjectServers`). One `server/main.py project …` process per
   project folder, started on first use. With a working `<project>/.venv` and `uv`, the command is
   `uv run --no-project --python <project>/.venv/bin/python --with marimo==<pinned> -- python -I …`: uv
@@ -128,21 +132,35 @@ core knows nothing about notebooks. Lessons and practice keep their venv, offlin
   the project (a real test hashes a uv project and a plain `.venv` before and after). Without a venv
   or without uv, the server runs in the plugin's own venv (`Runtime.ensure_environment`) with its
   approved packages, and the tab and the tool result say so. The project folder is the working directory
-  and is put on the import path; the offline guard is off; children get the plugin's filtered
+  and is put on the import path; the offline guard is never imported, so live notebooks may use the
+  network and start processes; children get the plugin's filtered
   environment (no credentials, no `VERSTEHEN_*`). `server/project_app.py` serves each published copy
   at `/n/<token>/` (one 256-bit token per notebook and server run, constant-time lookup, an unknown token
   a bodiless 404, no cookie, `no-referrer`, `no-store`); its private API sits under `/r/<capability>/lh-api`
-  with the secret header. The validators run in the project folder without a warm standby.
+  with the secret header. The validators run in the project folder without a warm standby. Publishing
+  the revision that is already served changes nothing. A newer revision (or an unpublish) retires the
+  old app: its open websockets end with close code 1012 and its marimo sessions are closed, so a page
+  reconnects to what replaces it, and a retired page no longer counts as open. The host's httpx logs
+  every request URL at INFO, so `runtime.py` puts a filter on the `httpx2` logger that replaces
+  `/r/<hex>` and `/n/<hex>` with `<hidden>`; it covers the lesson server's private routes too.
 - **Lifetime.** `ProjectServers.supervise` polls each server's `/lh-api/status` every 10 s: open notebook
   connections (an idle websocket counts) and seconds since the last one closed. While a server is up and
-  below 15 idle minutes it calls `ctx.keep_alive()`; at 15 minutes it stops it. Turning trust off
+  below 15 idle minutes it calls `ctx.keep_alive()`; at 15 minutes it stops it, unless a check or an
+  open is in flight (`ProjectServers.use` counts them, and the server counts a running check as
+  activity). Turning trust off
   (`MarimoService.update_settings`), disabling the plugin and stopping the backend stop every project
   server by a `Q` on its stdin, then its process group; a force stop marks the runtime's descendants
-  uncertain, like a lesson server. The link is served only on `127.0.0.2` behind the fresh token, so it
+  uncertain, like a lesson server. After every stop or unexpected exit (`ProjectServers.watch`) the host
+  kills the server's process group and every validator group, which the server lists as files in
+  `project-servers/<key>/validator-groups/` because each validator has a group of its own. Adopting staged packages in the plugin's own environment stops
+  the servers that run in it before the old environment is removed (`Runtime.before_environment_removed`). The link is served only on `127.0.0.2` behind the fresh token, so it
   grants no app route, cookie or pane token.
 - **Tab** (`assets/ui-code.js`). Lists the session's notebooks (newest first), shows the selected one in a
   frame, **Reload** (the plugin rereads and checks the project file; on failure the last good copy
-  stays and the error shows) and **Open in browser**. There is no Remove action. A notebook an agent shows or updates announces
+  stays and the error shows) and **Open in browser** (it asks the plugin for the notebook's link, which
+  starts the server again if needed, and hands it to `window.open`; if the browser or the desktop
+  shell refuses, the tab says so). When the server exits while a notebook is shown, the frame goes
+  away and the tab offers **Start again**; it never restarts by itself. There is no Remove action. A notebook an agent shows or updates announces
   `New notebook: <title>` (`code-notebook-new` → `announceItem`). With trust off the tab shows the
   consent card of the lesson cards and **Open Settings**.
 

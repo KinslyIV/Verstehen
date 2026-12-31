@@ -97,8 +97,9 @@ Step 2's second half refines the plan above where a live server differs from a s
 
 - **Tool and tab.** `marimo_show_notebook(path, title)` and a **Marimo** tab with the list, the running
   notebook, **Reload** and **Open in browser**. Calling the tool again with the same project file, or
-  pressing **Reload**, updates that entry (one copy per file); a failed check or reload keeps the last
-  good copy and shows the error. There is no Remove action; deleting the session deletes the copies,
+  pressing **Reload**, updates that entry (one copy per file); a failed check, publish or reload keeps the
+  last good copy and shows the error; publishing the revision already served changes nothing, and a
+  newer revision ends the old page's connection so it reconnects to the new one. There is no Remove action; deleting the session deletes the copies,
   also when it happened while the plugin was off. A session keeps at most 50 notebooks.
 - **Browser link.** `http://127.0.0.2:<port>/n/<token>/`: a 256-bit token per notebook and per server run,
   opening only that notebook, with no cookie, no app route and no pane token, `Referrer-Policy:

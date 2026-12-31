@@ -74,7 +74,7 @@ class CodeNotebooks:
     def read_copy(self, record: CodeNotebook) -> str:
         return self.copy_path(record).read_text(encoding="utf-8")
 
-    def save(
+    def stage(
         self,
         session_id: str,
         folder: str,
@@ -82,54 +82,74 @@ class CodeNotebooks:
         title: str,
         code: str,
         warnings: list[str],
-    ) -> tuple[CodeNotebook, bool]:
-        """Commit a copy that passed its check; returns the record and whether it is new."""
+    ) -> tuple[CodeNotebook, CodeNotebook | None]:
+        """Write the copy of a revision that passed its check; nothing lists it until `commit`.
+        Returns the new record and the one it replaces.
+        """
+        records = self.list_all()
+        previous = next(
+            (r for r in records if r.session_id == session_id and r.path == path), None
+        )
+        if (
+            previous is None
+            and sum(r.session_id == session_id for r in records) >= MAX_CODE_NOTEBOOKS
+        ):
+            raise TooManyNotebooks(
+                f"This session already has {MAX_CODE_NOTEBOOKS} notebooks."
+            )
+        key = previous.id if previous else uuid.uuid4().hex[:16]
+        revision = previous.revision + 1 if previous else 1
+        now = timestamp()
+        record = CodeNotebook.model_validate(
+            {
+                "id": key,
+                "sessionId": session_id,
+                "folder": folder,
+                "path": path,
+                "title": title,
+                "revision": revision,
+                "file": f"{key}-v{revision}.py",
+                "warnings": warnings,
+                "error": None,
+                "createdAt": previous.created_at if previous else now,
+                "updatedAt": now,
+            }
+        )
+        atomic_write(self.copy_path(record), code.encode())
+        return record, previous
+
+    def commit(self, record: CodeNotebook, previous: CodeNotebook | None) -> None:
+        """List a staged record, now that it is served, and drop the copy it replaced."""
         with self.store.writing():
-            records = self.list_all()
-            previous = next(
-                (r for r in records if r.session_id == session_id and r.path == path),
-                None,
-            )
-            if previous is None:
-                if (
-                    sum(r.session_id == session_id for r in records)
-                    >= MAX_CODE_NOTEBOOKS
-                ):
-                    raise TooManyNotebooks(
-                        f"This session already has {MAX_CODE_NOTEBOOKS} notebooks."
-                    )
-            key = previous.id if previous else uuid.uuid4().hex[:16]
-            revision = previous.revision + 1 if previous else 1
-            now = timestamp()
-            record = CodeNotebook.model_validate(
-                {
-                    "id": key,
-                    "sessionId": session_id,
-                    "folder": folder,
-                    "path": path,
-                    "title": title,
-                    "revision": revision,
-                    "file": f"{key}-v{revision}.py",
-                    "warnings": warnings,
-                    "error": None,
-                    "createdAt": previous.created_at if previous else now,
-                    "updatedAt": now,
-                }
-            )
-            atomic_write(self.copy_path(record), code.encode())
-            self.write([record, *[r for r in records if r is not previous]])
+            others = [r for r in self.list_all() if r.id != record.id]
+            self.write([record, *others])
             if previous:
                 self.copy_path(previous).unlink(missing_ok=True)
-            return record, previous is None
 
-    def fail(self, record: CodeNotebook, error: str) -> CodeNotebook:
-        """Remember why the last Reload failed; the last good copy stays."""
+    def discard(self, record: CodeNotebook) -> None:
+        """Drop a staged copy that was not served."""
+        self.copy_path(record).unlink(missing_ok=True)
+
+    def fail(
+        self, session_id: str, notebook_id: str, error: str
+    ) -> CodeNotebook | None:
+        """Remember why the last Reload failed on the notebook's current record, if it still exists."""
         with self.store.writing():
             records = self.list_all()
-            failed = record.model_copy(
+            current = next(
+                (
+                    r
+                    for r in records
+                    if r.id == notebook_id and r.session_id == session_id
+                ),
+                None,
+            )
+            if current is None:
+                return None
+            failed = current.model_copy(
                 update={"error": error, "updated_at": timestamp()}
             )
-            self.write([failed if r.id == record.id else r for r in records])
+            self.write([failed if r.id == notebook_id else r for r in records])
             return failed
 
     def delete_session(self, session_id: str) -> list[CodeNotebook]:

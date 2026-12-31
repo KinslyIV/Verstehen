@@ -14,6 +14,14 @@ Authenticate your server separately, for example with an unpredictable per-run U
 stop it on plugin cleanup. The frame policy applies to the whole window and does not
 check which plugin owns the server.
 
+**Opening a private page in the system browser.** The desktop window opens links outside the app
+only when they match a fixed list (`desktop/links.py`). One shape on that list is for private
+plugin pages: exactly `http://127.0.0.2:<port>/n/<64 lowercase hex>/`, no credentials, query, fragment
+or other path. Serve the page you want opened at that path (the 64 hex characters are your
+unguessable token), then call `window.open(url, "_blank", "noopener,noreferrer")`. Any other link is
+refused: `window.open` still returns a window, so listen for the `verstehen:link-refused` window
+event (its `detail` is the URL) and tell the learner. A plain browser may return `null` instead.
+
 ## Package
 
 Install a plugin by putting its built folder at `<data dir>/plugins/<id>/dist/` (the Plugins
@@ -94,7 +102,9 @@ def activate(ctx):
         ctx.emit("notebook", {"sessionId": call.session_id, "title": title})
         return f"Notebook {title} is open"
 
-    ctx.register_tools(["code"], lambda turn: [open_notebook])  # turn.session_id is None
+    ctx.register_tools(
+        ["code"], lambda turn: [open_notebook]
+    )  # turn.session_id is None
     ctx.register_instructions(["code"], "Show notebooks with open_notebook.")
     ctx.on("session-deleted", lambda session_id: ...)
 ```

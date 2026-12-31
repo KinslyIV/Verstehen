@@ -5,8 +5,9 @@ import importlib
 import importlib.util
 import json
 import os
+import re
 import sys
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -55,6 +56,22 @@ if (control / "broken").exists():
 if (control / "child").exists():
     child = subprocess.Popen(["sleep", "60"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     (control / "child.pid").write_text(str(child.pid))
+
+
+def start_validator():
+    # A validator has a group of its own, listed where the plugin looks after a forced stop.
+    validator = subprocess.Popen(
+        ["sleep", "60"], start_new_session=True,
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+    )
+    listing = Path(args[6]) / "validator-groups"
+    listing.mkdir(parents=True, exist_ok=True)
+    (listing / str(validator.pid)).touch()
+    (control / "validator.pid").write_text(str(validator.pid))
+
+
+if (control / "validator").exists():
+    start_validator()
 with (control / "launches.jsonl").open("a") as file:
     lock = os.readlink("/proc/self/fd/" + os.environ["LH_MARIMO_LOCK_FD"])
     launch = dict(argv=args, env=dict(os.environ), cwd=os.getcwd(), lock=lock, pid=os.getpid())
@@ -91,6 +108,9 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(200, json.loads(file.read_text()) if file.exists() else dict(open=0, idleSeconds=0))
         if route == "validate":
             record("validated.jsonl", body)
+            if (control / "hang-check").exists():
+                start_validator()
+                threading.Event().wait()
             file = control / "validate.json"
             return self.reply(200, json.loads(file.read_text()) if file.exists() else dict(ok=True, warnings=[]))
         record(route + ".jsonl", body)
@@ -109,7 +129,7 @@ threading.Thread(target=server.serve_forever, daemon=True).start()
 command = sys.stdin.buffer.read(1)
 if (control / "ignore-q").exists():
     threading.Event().wait()
-if (control / "child").exists():
+if (control / "child").exists() and not (control / "leave-child").exists():
     child.kill()
     child.wait()
 os._exit(73 if command == b"Q" else 1)
@@ -124,6 +144,7 @@ class FakeRuntime:
         self.uncertain = False
         self.environments = 0
         self.own_python = own_python
+        self.before_environment_removed: Callable[[], Awaitable[None]] | None = None
 
     def note_uncertain_descendants(self) -> None:
         self.uncertain = True
@@ -463,3 +484,121 @@ def test_the_check_and_the_status_carry_the_private_secret(harness: Harness):
         assert (failed["ok"], failed["stage"]) == (False, "server")
 
     run(harness, scenario)
+
+
+def test_a_clean_stop_still_ends_what_the_server_left_in_its_group(harness: Harness):
+    async def scenario():
+        for name in ("child", "leave-child"):
+            (harness.control / name).touch()
+        server = await harness.servers.ensure(harness.project())
+        child = int((harness.control / "child.pid").read_text())
+        await harness.servers.stop_all()
+        assert server.process.returncode == 73
+        assert not alive(child)
+        assert not harness.runtime.uncertain
+
+    run(harness, scenario)
+
+
+def test_a_forced_stop_also_ends_a_validator_that_has_a_group_of_its_own(
+    harness: Harness, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr(servers_module, "STOP_SECONDS", 0.3)
+
+    async def scenario():
+        for name in ("ignore-q", "validator"):
+            (harness.control / name).touch()
+        server = await harness.servers.ensure(harness.project())
+        validator = int((harness.control / "validator.pid").read_text())
+        assert alive(validator)
+        await harness.servers.stop_all()
+        await until(lambda: not alive(validator))
+        assert not list((server.scratch / servers_module.VALIDATOR_GROUPS).iterdir())
+
+    asyncio.run(scenario())
+
+
+def test_a_server_that_dies_by_itself_leaves_neither_children_nor_validators(
+    harness: Harness,
+):
+    async def scenario():
+        for name in ("child", "leave-child", "validator"):
+            (harness.control / name).touch()
+        folder = harness.project()
+        server = await harness.servers.ensure(folder)
+        child = int((harness.control / "child.pid").read_text())
+        validator = int((harness.control / "validator.pid").read_text())
+        os.kill(server.process.pid, 9)
+        await until(lambda: harness.servers.running(folder) is None)
+        await until(lambda: not alive(child) and not alive(validator))
+
+    run(harness, scenario)
+
+
+def test_a_stop_during_a_check_ends_the_validator_the_check_started(
+    harness: Harness, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr(servers_module, "STOP_SECONDS", 0.3)
+
+    async def scenario():
+        for name in ("hang-check", "ignore-q"):
+            (harness.control / name).touch()
+        server = await harness.servers.ensure(harness.project())
+        checking = asyncio.create_task(server.validate("x = 1", "nb.py"))
+        await until(lambda: (harness.control / "validator.pid").exists())
+        validator = int((harness.control / "validator.pid").read_text())
+        await harness.servers.stop_all()
+        await until(lambda: not alive(validator))
+        assert (await checking)["ok"] is False
+
+    asyncio.run(scenario())
+
+
+def test_a_check_or_an_open_in_flight_keeps_an_idle_server_running(harness: Harness):
+    async def scenario():
+        harness.set_status(open=0, idleSeconds=1000)
+        folder = harness.project()
+        async with harness.servers.use(folder) as server:
+            await asyncio.sleep(0.6)
+            assert server.alive
+        await until(lambda: not server.alive)
+
+    run(harness, scenario)
+
+
+def test_the_servers_in_the_plugins_own_environment_stop_before_it_is_replaced(
+    harness: Harness,
+):
+    async def scenario():
+        fallback = await harness.servers.ensure(harness.project("plain", venv=False))
+        project = await harness.servers.ensure(harness.project("venv"))
+        assert fallback.launch.environment == "plugin"
+        assert harness.runtime.before_environment_removed is not None
+        await harness.runtime.before_environment_removed()
+        assert not fallback.alive
+        assert project.alive
+
+    run(harness, scenario)
+
+
+def test_the_plugins_requests_to_its_own_servers_leave_no_private_route_in_the_log(
+    harness: Harness, caplog: pytest.LogCaptureFixture
+):
+    caplog.set_level("INFO")
+
+    async def scenario():
+        server = await harness.servers.ensure(harness.project())
+        await server.call("status")
+        await server.validate("x = 1", "nb.py")
+        health = servers_module.local_client()
+        async with health:
+            await health.get(f"{server.origin}/n/{'ab' * 32}/")
+
+    run(harness, scenario)
+
+    text = caplog.text
+    assert "HTTP Request" in text
+    assert "/lh-api/" in text
+    for private in (harness.servers.directory.name, "ab" * 32):
+        assert private not in text
+    assert not re.search(r"/(r|n)/[0-9a-f]{16,}", text)

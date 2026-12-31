@@ -3,14 +3,17 @@ Nothing here syncs, locks or creates a project's venv: uv only layers marimo on 
 
 import asyncio
 import atexit
+import contextlib
 import hashlib
 import logging
 import os
 import re
 import secrets
 import shutil
+import signal
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import AsyncIterator, Callable, Mapping
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -35,6 +38,7 @@ POLL_SECONDS = 10.0
 START_SECONDS = 120.0
 STOP_SECONDS = 5.0
 REQUEST_SECONDS = 90.0
+VALIDATOR_GROUPS = "validator-groups"
 TRUST_OFF = "Trusted local Python is disabled"
 UNVERIFIED = (
     "A project notebook server could not be verified as stopped, so the notebook "
@@ -84,8 +88,11 @@ class ProjectServer:
         port: int,
         capability: str,
         secret: str,
+        scratch: Path,
     ) -> None:
         self.folder = folder
+        self.scratch = scratch
+        self.busy = 0
         self.launch = launch
         self.process = process
         self.port = port
@@ -186,6 +193,7 @@ class ProjectServers:
         self.epoch = 0
         self.closed = False
         self.unverified = False
+        runtime.before_environment_removed = self.stop_fallbacks
         atexit.register(self.kill_all)
 
     def running(self, folder: Path) -> ProjectServer | None:
@@ -209,6 +217,16 @@ class ProjectServers:
             server.supervisor = asyncio.create_task(self.supervise(server))
             self.notify()
             return server
+
+    @asynccontextmanager
+    async def use(self, folder: Path) -> AsyncIterator[ProjectServer]:
+        """The project's server, kept from the idle stop while the caller checks or opens."""
+        server = await self.ensure(folder)
+        server.busy += 1
+        try:
+            yield server
+        finally:
+            server.busy -= 1
 
     def check_open(self, epoch: int) -> None:
         if self.closed or epoch != self.epoch:
@@ -235,6 +253,7 @@ class ProjectServers:
         include_code = bool(self.settings().get("includeCode", True))
         ttl = int(self.settings().get("sessionTtlSeconds", 300))
         scratch = self.directory / key_for(folder)
+        shutil.rmtree(scratch / VALIDATOR_GROUPS, ignore_errors=True)
         scratch.mkdir(parents=True, exist_ok=True)
         descriptor = self.runtime.lock_descriptor
         process = await asyncio.create_subprocess_exec(
@@ -266,7 +285,7 @@ class ProjectServers:
             start_new_session=True,
             pass_fds=() if descriptor is None else (descriptor,),
         )
-        server = ProjectServer(folder, plan, process, port, capability, secret)
+        server = ProjectServer(folder, plan, process, port, capability, secret, scratch)
         server.watcher = asyncio.create_task(self.watch(server))
         self.starting.add(server)
         try:
@@ -302,20 +321,37 @@ class ProjectServers:
         )
 
     async def watch(self, server: ProjectServer) -> None:
-        """Drain stderr, with the secrets and notebook links hidden, and record the exit."""
+        """Record the exit and end whatever the server left behind; the log drains meanwhile."""
         process = server.process
-        hidden = re.compile(f"{server.capability}|{server.secret}", re.IGNORECASE)
-        assert process.stderr is not None
-        while chunk := await process.stderr.read(4096):
-            text = server.log[0] + chunk.decode(errors="replace")
-            text = re.sub(r"/(?:r|n)/[a-f0-9]{16,}", "/<hidden>", text, flags=re.I)
-            server.log[0] = hidden.sub("<redacted>", text)[-1800:]
+        drain = asyncio.create_task(self.drain(server))
         code = await process.wait()
+        self.reap(server)
         if not (server.stopping and code == 73):
             self.runtime.note_uncertain_descendants()
         if self.servers.get(server.folder) is server:
             del self.servers[server.folder]
             self.notify()
+        await asyncio.wait({drain}, timeout=2)
+        drain.cancel()
+
+    async def drain(self, server: ProjectServer) -> None:
+        """Keep the server's stderr, with the secrets and notebook links hidden."""
+        hidden = re.compile(f"{server.capability}|{server.secret}", re.IGNORECASE)
+        assert server.process.stderr is not None
+        while chunk := await server.process.stderr.read(4096):
+            text = server.log[0] + chunk.decode(errors="replace")
+            text = re.sub(r"/(?:r|n)/[a-f0-9]{16,}", "/<hidden>", text, flags=re.I)
+            server.log[0] = hidden.sub("<redacted>", text)[-1800:]
+
+    def reap(self, server: ProjectServer) -> None:
+        """Kill what a stopped server left: its own group, and the group of each validator."""
+        kill_group(server.process)
+        listing = server.scratch / VALIDATOR_GROUPS
+        for entry in listing.glob("*") if listing.is_dir() else ():
+            if entry.name.isdigit():
+                with contextlib.suppress(ProcessLookupError):
+                    os.killpg(int(entry.name), signal.SIGKILL)
+            entry.unlink(missing_ok=True)
 
     async def supervise(self, server: ProjectServer) -> None:
         """Keep the backend up while a notebook is open or recently was; stop the idle server."""
@@ -325,13 +361,14 @@ class ProjectServers:
                 status = await server.call("status")
             except Exception:
                 continue
-            if status["idleSeconds"] >= self.idle_seconds:
+            if status["idleSeconds"] >= self.idle_seconds and not server.busy:
                 await self.stop(server)
                 return
             self.keep_alive()
 
     async def stop(self, server: ProjectServer) -> None:
         """Ask the server to stop, then force its whole process group; never half done."""
+        server.stopping = True
         await asyncio.shield(asyncio.create_task(self.stop_now(server)))
 
     async def stop_now(self, server: ProjectServer) -> None:
@@ -349,8 +386,9 @@ class ProjectServers:
                 if not done:
                     self.runtime.note_uncertain_descendants()
                     self.unverified = True
-                    kill_group(process)
+                    self.reap(server)
                     await asyncio.wait({watcher}, timeout=3)
+        self.reap(server)
         if self.servers.get(server.folder) is server:
             del self.servers[server.folder]
             self.notify()
@@ -361,11 +399,17 @@ class ProjectServers:
         for server in [*self.servers.values(), *self.starting]:
             await self.stop(server)
 
+    async def stop_fallbacks(self) -> None:
+        """Stop the servers that run in the plugin's own environment, which is about to change."""
+        for server in [*self.servers.values(), *self.starting]:
+            if server.launch.environment == "plugin":
+                await self.stop(server)
+
     def kill_all(self) -> None:
         """The last resort when the backend exits without having stopped them."""
         for server in [*self.servers.values(), *self.starting]:
             if server.process.returncode is None:
-                kill_group(server.process)
+                self.reap(server)
 
     async def close(self) -> None:
         self.closed = True
