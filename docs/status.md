@@ -24,6 +24,9 @@ See [storage](architecture/store.md#learnharness-import-and-export).
 
 ## Where we are
 
+- Code terminals render inline images (SIXEL, iTerm2 IIP, and alpha Kitty direct graphics) via
+  `@xterm/addon-image` with no new setting; `DESKTOP_CSP` adds `'wasm-unsafe-eval'` for its
+  WebAssembly Base64 and QOI decoders ([terminal](architecture/terminal.md)).
 - **[Agent session context and tools](plans/agent-session-tools.md)** are built: `list_attached_files`
   replaces prompt-injected attached files and mid-session deltas across Teaching, Practice, Chat,
   embedded Code panes, and external agents so system prompts stay static when attachments change;
