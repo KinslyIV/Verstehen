@@ -24,6 +24,10 @@ See [storage](architecture/store.md#learnharness-import-and-export).
 
 ## Where we are
 
+- **[Custom endpoints](plans/custom-endpoints.md)** are available in desktop Settings → Accounts.
+  Add multiple OpenAI-compatible servers, correct model metadata, and select their models in
+  Main, Cheap, or Vision. See [providers](architecture/providers.md#custom-endpoints).
+
 - **[Agent session context and tools](plans/agent-session-tools.md)** are built: `list_attached_files`
   replaces prompt-injected attached files and mid-session deltas across Teaching, Practice, Chat,
   embedded Code panes, and external agents so system prompts stay static when attachments change;

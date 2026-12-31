@@ -79,9 +79,10 @@ All of this is merged into `main` (`v0.3.7`), except where marked.
 1. **Release `dev` → `main`** with green CI, then tag the next version.
 2. **M11b Smaller features and later providers.** Remaining items from the
    [LH catch-up list](#lh-catch-up); the activity dock, including a working Activity tab,
-   themes as shadcn theme variables, API keys, a custom endpoint, Copilot
+   themes as shadcn theme variables, API keys, Copilot
    (Pydantic AI has a device-code flow), and Grok (Pydantic AI's `xai` is API-key only, so a
-   subscription login would be our own code).
+   subscription login would be our own code). Multiple desktop [custom endpoints](plans/custom-endpoints.md)
+   are implemented.
 3. **Session terminal** ([plan](plans/session-terminal.md), approved): a shell tab in Teaching,
    Practice, and Chat sessions.
 4. **Code follow-ups:** *suggest a lesson* (a Launch Card from coding) and marking code-born ideas
@@ -155,11 +156,18 @@ are known gaps until a milestone ports them or a decision records the difference
 
 ## Known gaps
 
+- **Codex lesson verification under CPU contention.** While the scoped pytest run was active on
+  Pixal, `codex-lessons` spent 14.3 seconds in fixture startup and hit Playwright's 30-second test
+  limit after reaching the final research screenshot. Run the browser flows and scoped checks
+  sequentially on Pixal to avoid this contention.
+
 - **Side chat checks under load (2026-12-31).** During Live voice verification,
   `side-chat-share` reached the 30-second flow limit before checking delivery markers.
   `touching_a_mermaid_diagram_quotes_its_fenced_source` timed out waiting for lazy
-  diagram rendering. The diagram appeared in the failure screenshot. The new Live
-  tests and flow passed in those runs.
+  diagram rendering. The diagram appeared in the failure screenshot. The same test timed out
+  during custom endpoint verification while the scoped pytest run was active, alongside a
+  timeout in `code_is_colored_for_both_themes_where_webassembly_is_refused`. The new Live
+  tests and flow passed in the original runs.
 
 - **Desktop startup under load (2026-12-31).** During Live voice verification on Pixal,
   four parallel pytest workers and a concurrent frontend build exceeded the handshake

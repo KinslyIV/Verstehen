@@ -49,9 +49,9 @@ from verstehen.store.side_chats import (
     SideThread,
 )
 from verstehen.teaching.compaction import (
-    COMPACTION_RESERVE_TOKENS,
     IMAGE_TOKEN_ESTIMATE,
     active_compaction,
+    context_budget,
     text_chars,
 )
 from verstehen.teaching.files.read import image_blobs_exist
@@ -437,8 +437,8 @@ class SideChatService:
                 exchange_extras=snapshot.exchange_extras,
             )
             tokens = request_tokens(helper_instructions, turns)
-            if resolved.context_limit is not None and tokens > max(
-                1, resolved.context_limit - COMPACTION_RESERVE_TOKENS
+            if resolved.context_limit is not None and tokens > context_budget(
+                resolved.context_limit
             ):
                 return SideChatRefused(400, {"error": SIZE_ERROR})
             async with self.images_lock if input.images else nullcontext():

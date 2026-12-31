@@ -1,0 +1,27 @@
+{
+	"models": {
+		"data": [{ "id": "local-teacher" }, { "id": "local-small", "context_length": 32768 }]
+	},
+	"replies": [
+		{
+			"when": "Where does slope come from?",
+			"after_tool": false,
+			"text": "Let’s start with a straight line.",
+			"calls": [
+				{
+					"id": "probe-1",
+					"name": "probe",
+					"args": {
+						"question": "What is the slope of a horizontal line?",
+						"options": [
+							{ "label": "Zero", "value": "zero" },
+							{ "label": "One", "value": "one" }
+						],
+						"correctAnswer": "zero",
+						"explanation": "Its height does not change."
+					}
+				}
+			]
+		}
+	]
+}

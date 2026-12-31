@@ -1,6 +1,6 @@
 # Providers and models
 
-Owns where model calls go: accounts (Claude Code, Google Antigravity, Codex, and any number of ChatGPT accounts), the model
+Owns where model calls go: accounts (Claude Code, Google Antigravity, Codex, ChatGPT accounts, and desktop custom endpoints), the model
 catalog, the three slots and the role map, model resolution, background consent, per-call usage,
 and the fake model used by tests and verify flows.
 
@@ -23,7 +23,7 @@ Backend, `backend/src/verstehen/providers/`:
 | `chatgpt/` | `ChatGPTAccountAdapter` (with each account's model list cached for the process's lifetime), the lazily loaded provider/model wrappers (`client.py`: `AccountProvider`, `AccountModel`, `catalog_model`), the browser sign-in (`ChatGPTSignInService`), the credential source |
 | `antigravity/` | `AntigravityAccountAdapter` (account states, the catalog grouped from `agy`'s model list), `binary.py` (`agy` on `PATH` or `~/.local/bin`), `client.py` (`AgyProcess`: one `agy acp` process over ACP stdio, the only place that imports the `acp` package), `model.py` (`AntigravityModel`, requests without tools), `render.py` (history as a labelled transcript) |
 | `codex/` | `CodexAccountAdapter` & `CodexSignInService` (private `<data dir>/codex/` `CODEX_HOME`, single `codex` account, device-code sign-in, all three slots), `binary.py` (`codex` discovery and version states), `catalog.py` (patched `verstehen-models.json` with unpatched context limits), `client.py` (one multiplexed `codex app-server` process, generation-tracked restarts), `model.py` (`CodexModel`, stateful held-call model in Pydantic AI's normal loop), `conversations.py` (explicit session-owned thread pool), `render.py` (structured Responses items & fingerprints), `errors.py` |
-| `images.py` | `trim_images_to_budget` (30 MiB newest-first image budget, shared by ChatGPT and Codex) |
+| `images.py` | `trim_images_to_budget` (30 MiB newest-first image budget, shared by ChatGPT, Codex and custom endpoints) |
 | `credentials.py` | `CredentialsStore`: the private atomic `<data dir>/credentials.json` (0600) for ChatGPT tokens and search keys |
 | `search_keys.py` | Tavily and Brave key status and storage |
 | `fake.py` | `FakeAccountAdapter` and the scripted streaming model, enabled only by `VERSTEHEN_FAKE_MODEL_SCRIPT` |
@@ -194,6 +194,26 @@ manual refresh), `components/settings-accounts.svelte`, `components/codex-accoun
 - File: `model-catalog.json` (0600, atomic) holds the saved catalog; it syncs nowhere.
 - Credentials: `credentials.json` only; never in SQLite, never returned unmasked.
 
+## Custom endpoints
+
+`providers/custom/` adapts each saved endpoint to a separate `custom:<uuid>` account. The
+desktop `/api/accounts/custom` routes edit a private atomic record in `credentials.json`
+containing the address, optional key, typed model IDs, discovery snapshot, and corrections.
+The settings component receives only the key's presence. The routes refuse server mode.
+
+Adding or saving probes `GET <base>/models` with a 15-second, 8 MiB, 10,000-row limit.
+Authentication failures, redirects, and limit violations prevent saving. Other failures
+can fall back to typed IDs and, at the same address, the last discovery snapshot. A change
+of address drops the saved key and corrections. Corrections can be saved offline.
+
+All listed models are unpriced and can serve Main, Cheap and Vision. Context comes from a
+correction, reported metadata, or the 8,192 default. Small contexts reserve at most half
+for compaction. Thinking support comes from reported metadata or a correction. Dispatch uses
+a conservative Chat Completions profile and identifies responses by endpoint account and
+model, so stored thinking stays with its originating account. There is one background
+consent switch and no native web search. Changes invalidate the saved catalog and the UI
+refreshes it. Dispatch always resolves against the current endpoint record.
+
 ## Traps found in M1–M9
 
 - **Passing `sdk_options` replaces the vendored adapter's lockdown defaults.** Always pass all of
@@ -208,7 +228,8 @@ manual refresh), `components/settings-accounts.svelte`, `components/codex-accoun
 - **Claude Code has no native web search through the adapter.** With the search engine set to
   Native, Claude Code research uses Tavily, then Brave; an explicitly chosen keyed engine is used
   as chosen.
-- **Fake-script mode exposes only the fake adapter**, so offline runs never probe the host CLI.
+- **Fake-script mode exposes the fake and desktop custom adapters**, with Antigravity and Codex
+  available only when explicitly configured for the run.
 - **ChatGPT reasoning needs its Responses item id and encrypted signature** to be replayed as
   reasoning. Both are saved and resent only to the same provider and model ([session](session.md)).
 - **The real sign-in and Claude Code discovery were never checked on the laptop.** Open; see the

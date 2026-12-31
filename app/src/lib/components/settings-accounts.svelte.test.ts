@@ -13,6 +13,9 @@ vi.mock('#lib/api/client.js', async (original) => ({
 	getSettings: vi.fn(),
 	updateSettings: vi.fn(),
 	listChatGPTAccounts: vi.fn(),
+	listCustomEndpoints: vi.fn(),
+	saveCustomEndpoint: vi.fn(),
+	updateCustomModel: vi.fn(),
 	getClaudeCode: vi.fn(),
 	getCodexStatus: vi.fn(),
 	startCodexSignIn: vi.fn(),
@@ -62,6 +65,7 @@ beforeEach(() => {
 	vi.mocked(api.refreshModels).mockResolvedValue(undefined);
 	vi.mocked(api.getCodexStatus).mockResolvedValue(codexStatus());
 	vi.mocked(api.listChatGPTAccounts).mockResolvedValue([]);
+	vi.mocked(api.listCustomEndpoints).mockResolvedValue([]);
 	vi.mocked(api.getClaudeCode).mockResolvedValue({
 		state: 'tested',
 		minimum_version: '2.1.259',
@@ -106,14 +110,15 @@ test('the_antigravity_background_switch_saves_only_its_own_flag', async () => {
 		chatgpt: true,
 		claude_code: true,
 		antigravity: false,
-		codex: true
+		codex: true,
+		custom: true
 	});
 });
 
 test('switching_another_provider_keeps_a_disabled_codex', async () => {
 	const stored = {
 		...structuredClone(testSettings),
-		background: { chatgpt: true, claude_code: true, antigravity: true, codex: false }
+		background: { chatgpt: true, claude_code: true, antigravity: true, codex: false, custom: true }
 	};
 	vi.mocked(api.getSettings).mockResolvedValue(stored);
 	vi.mocked(api.updateSettings).mockImplementation(async (update) => update(stored));
@@ -129,7 +134,8 @@ test('switching_another_provider_keeps_a_disabled_codex', async () => {
 		chatgpt: false,
 		claude_code: true,
 		antigravity: true,
-		codex: false
+		codex: false,
+		custom: true
 	});
 	await expect.element(codexSwitch).not.toBeChecked();
 });
@@ -247,4 +253,98 @@ test('a_codex_sign_in_lost_by_the_backend_stops_waiting', async () => {
 		.element(page.getByRole('alert'))
 		.toHaveTextContent('The Codex sign-in was lost. Start again.');
 	await expect.element(signIn).toBeEnabled();
+});
+
+test('adding_a_custom_endpoint_submits_the_form_and_shows_context_sources', async () => {
+	const endpoint: api.CustomEndpoint = {
+		id: 'custom:local',
+		name: 'Local',
+		base_url: 'http://localhost:8000/v1',
+		has_key: true,
+		model_ids: ['typed'],
+		models: [
+			{
+				id: 'typed',
+				context_limit: 8192,
+				context_source: 'default',
+				context_override: null,
+				thinking: false,
+				thinking_override: null,
+				reported_thinking: false
+			},
+			{
+				id: 'reported',
+				context_limit: 32768,
+				context_source: 'reported',
+				context_override: null,
+				thinking: true,
+				thinking_override: null,
+				reported_thinking: true
+			}
+		]
+	};
+	let submitted: { input: api.EndpointInput; id?: string } | undefined;
+	vi.mocked(api.saveCustomEndpoint).mockImplementation(async (input, id) => {
+		submitted = { input: { ...input }, id };
+		return endpoint;
+	});
+	await render(SettingsAccounts);
+	const section = page.getByRole('region', { name: 'Custom endpoints' });
+	await section.getByRole('button', { name: 'Add endpoint' }).click();
+	const form = section.getByRole('form', { name: 'Add endpoint' });
+	await form.getByLabelText('Name', { exact: true }).fill('Local');
+	await form.getByLabelText('Address').fill(endpoint.base_url);
+	const key = form.getByLabelText('API key (optional)');
+	await expect.element(key).toHaveAttribute('type', 'password');
+	await key.fill('fake-key');
+	await form.getByLabelText('Model IDs (optional)').fill('typed');
+	await form.getByRole('button', { name: 'Save endpoint' }).click();
+	expect(submitted).toEqual({
+		input: {
+			name: 'Local',
+			base_url: endpoint.base_url,
+			api_key: 'fake-key',
+			remove_key: false,
+			model_ids: 'typed'
+		},
+		id: undefined
+	});
+	await expect.element(section.getByText('Context size unknown, using 8,192')).toBeVisible();
+	await expect.element(section.getByText('Context size 32,768 (reported)')).toBeVisible();
+});
+
+test('a_blank_context_correction_restores_the_reported_size_and_keeps_thinking', async () => {
+	const model: api.CustomEndpoint['models'][number] = {
+		id: 'local-model',
+		context_limit: 64000,
+		context_source: 'set',
+		context_override: 64000,
+		thinking: true,
+		thinking_override: true,
+		reported_thinking: false
+	};
+	const endpoint: api.CustomEndpoint = {
+		id: 'custom:local',
+		name: 'Local',
+		base_url: 'http://localhost:8000/v1',
+		has_key: false,
+		model_ids: [],
+		models: [model]
+	};
+	vi.mocked(api.listCustomEndpoints).mockResolvedValue([endpoint]);
+	vi.mocked(api.updateCustomModel).mockResolvedValue({
+		...endpoint,
+		models: [{ ...model, context_limit: 32768, context_source: 'reported', context_override: null }]
+	});
+	await render(SettingsAccounts);
+	const section = page.getByRole('region', { name: 'Custom endpoints' });
+	await expect.element(section.getByText('Context size 64,000 (set by you)')).toBeVisible();
+	await section.getByRole('spinbutton', { name: 'Context correction' }).fill('');
+	await section.getByRole('button', { name: 'Save context' }).click();
+	expect(api.updateCustomModel).toHaveBeenCalledWith(endpoint.id, {
+		model: model.id,
+		context_limit: null,
+		thinking: true
+	});
+	await expect.element(section.getByText('Context size 32,768 (reported)')).toBeVisible();
 });

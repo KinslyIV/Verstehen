@@ -14,6 +14,22 @@ constraint. A new decision replaces the one it contradicts. History lives in git
 Orchestrator decisions made during implementation wait here, each with what was decided, the
 alternative, and the consequence, until the user reviews them at the end of the milestone.
 
+**Custom endpoints ([plan](plans/custom-endpoints.md)).**
+
+- **The edit form can remove a saved key at the same address.** Alternative: require
+  removing and re-adding the account to go keyless. Consequence: switching to keyless
+  keeps existing picks and corrections if discovery or its typed-ID fallback succeeds.
+- **Model ordering ignores advertised image support.** Alternative: order reported image
+  support first, as LearnHarness does. Consequence: every model uses the same ordering
+  and remains selectable for Vision.
+- **Custom Chat Completions sends no OpenAI organization or project headers and shares no HTTP cookies.**
+  Alternative: inherit the SDK's OpenAI environment defaults and browser-style cookie behavior.
+  Consequence: endpoint requests use that endpoint's address and configured bearer only.
+
+- **A thinking switch that matches reported support clears the thinking correction.**
+  Alternative: always pin the switch's value. Consequence: after a later discovery, a model
+  follows its new reported support unless the learner has corrected it to the opposite value.
+
 **Agent session context and tools ([plan](plans/agent-session-tools.md)).**
 
 - **Redact `local_only` Code tool results in `_log_upsert` and `EntriesStore`.** When Chat calls
@@ -992,6 +1008,14 @@ stale grade.
   Consequence: a few unused rows can stay; deleting a folder locally removes its row at once.
 
 ### Providers and models
+
+- **Desktop custom endpoints** ([plan](plans/custom-endpoints.md)). LearnHarness has one
+  endpoint with a separate credential binding. Verstehen supports several accounts and keeps
+  address and key in one atomic private record. Every listed model is vision-selectable,
+  requests omit an output cap, and corrections cover runtime context and thinking support.
+  Context falls back to 8,192 when unreported. Compaction, side chat, and note edits reserve
+  at most half of a small context. The server has no custom endpoint accounts or keys.
+
 
 - **Accounts are first class:** any number of ChatGPT accounts at once; every pick names an account
   and a model. LH has one active ChatGPT account.

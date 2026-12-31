@@ -315,8 +315,10 @@ The summarizer checks the complete lesson for assessment corrections even when t
 before the cut and its withdrawal falls after it. The summary input omits the withdrawn key and
 grade. Replay includes corrections when restoring the summary or skipping an aborted tool batch.
 
-LH's compaction, ported with its constants (`teaching/compaction.py`): keep about 20,000 recent
-tokens, reserve 16,384 tokens below the model's limit, default limit 150,000, floor 32,000.
+Compaction (`teaching/compaction.py`) keeps about 20,000 recent tokens. The default limit is
+150,000 and the setting has a 32,000 floor. For a known model context, `context_budget`
+reserves up to 16,384 tokens, capped at half the context, and leaves at least one token.
+Note edits use the same budget when the model reports a context limit.
 
 - **The estimate** anchors on the newest assistant entry with non-zero usage that is neither
   aborted nor failed (the scan stops at a compaction marker), and adds a characters ÷ 4 estimate

@@ -36,7 +36,6 @@ from verstehen.store.entries import UserEntry, UserImage
 from verstehen.store.settings import Settings
 from verstehen.store.side_chats import SideAnchor, SideExchange, SideThread
 from verstehen.teaching.compaction import (
-    COMPACTION_RESERVE_TOKENS,
     IMAGE_TOKEN_ESTIMATE,
 )
 
@@ -202,7 +201,7 @@ def test_each_image_counts_1200_tokens_against_the_helper_budget(tmp_path: Path)
 
             async def limited(role, session=None):
                 resolved = await resolve(role, session)
-                resolved.context_limit = COMPACTION_RESERVE_TOKENS + base + 600
+                resolved.context_limit = 2 * (base + 600)
                 return resolved
 
             service.resolver_service.resolve = limited

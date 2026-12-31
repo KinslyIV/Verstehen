@@ -763,6 +763,35 @@ export async function setModelSlot(
 export async function setSessionModel(id: string, model: ModelPick): Promise<void> {
 	await requestSettled(sessionPath(id), { method: 'PATCH', json: { model } });
 }
+export type CustomEndpoint = components['schemas']['CustomEndpoint'];
+export type EndpointInput = components['schemas']['EndpointInput'];
+export type OverrideInput = components['schemas']['OverrideInput'];
+
+export function listCustomEndpoints(): Promise<CustomEndpoint[]> {
+	return requestJson('/api/accounts/custom');
+}
+
+export function saveCustomEndpoint(body: EndpointInput, id?: string): Promise<CustomEndpoint> {
+	return requestJson(
+		id ? `/api/accounts/custom/${encodeURIComponent(id)}` : '/api/accounts/custom',
+		{
+			method: id ? 'PUT' : 'POST',
+			json: body
+		}
+	);
+}
+
+export function updateCustomModel(id: string, body: OverrideInput): Promise<CustomEndpoint> {
+	return requestJson(`/api/accounts/custom/${encodeURIComponent(id)}/model`, {
+		method: 'PUT',
+		json: body
+	});
+}
+
+export async function removeCustomEndpoint(id: string): Promise<void> {
+	await requestSettled(`/api/accounts/custom/${encodeURIComponent(id)}`, { method: 'DELETE' });
+}
+
 export async function listChatGPTAccounts(): Promise<Account[]> {
 	return requestJson('/api/accounts/chatgpt');
 }

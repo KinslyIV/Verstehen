@@ -47,6 +47,31 @@ class StoredAccount(BaseModel):
         return None
 
 
+class ReportedModel(BaseModel):
+    id: str
+    context_limit: int | None = None
+    reasoning: bool = False
+
+
+class ModelOverride(BaseModel):
+    """The learner's corrections for one model of a custom endpoint."""
+
+    context_limit: int | None = None
+    thinking: bool | None = None
+
+
+class StoredEndpoint(BaseModel):
+    """A custom endpoint with its key; `models` holds what discovery last reported."""
+
+    id: str
+    name: str
+    base_url: str
+    api_key: str | None = Field(default=None, repr=False)
+    manual_models: list[str] = Field(default_factory=list)
+    overrides: dict[str, ModelOverride] = Field(default_factory=dict)
+    models: list[ReportedModel] = Field(default_factory=list)
+
+
 SearchKeyEngine = Literal["tavily", "brave"]
 SEARCH_ENV = {"tavily": "TAVILY_API_KEY", "brave": "BRAVE_API_KEY"}
 _lock = RLock()
@@ -57,6 +82,7 @@ class CredentialFile(BaseModel):
     accounts: list[StoredAccount] = Field(default_factory=list)
     search_keys: dict[str, str] = Field(default_factory=dict, repr=False)
     sync_token: str | None = Field(default=None, repr=False)
+    custom_endpoints: list[StoredEndpoint] = Field(default_factory=list)
 
 
 def identity(credentials: OpenAIChatGPTCredentials) -> tuple[str, str | None]:
@@ -76,7 +102,7 @@ def identity(credentials: OpenAIChatGPTCredentials) -> tuple[str, str | None]:
 
 
 class CredentialsStore:
-    """Own ChatGPT accounts and search keys in one atomic private file.
+    """Own ChatGPT accounts, custom endpoints and search keys in one atomic private file.
     A shared lock serializes reads and updates across all store instances.
     """
 
@@ -154,6 +180,29 @@ class CredentialsStore:
             self.get(account_id)
             data = self.read()
             data.accounts = [a for a in data.accounts if a.id != account_id]
+            self.write(data)
+
+    def endpoints(self) -> list[StoredEndpoint]:
+        return self.read().custom_endpoints
+
+    def save_endpoint(self, endpoint: StoredEndpoint) -> None:
+        with _lock:
+            data = self.read()
+            if any(e.id == endpoint.id for e in data.custom_endpoints):
+                data.custom_endpoints = [
+                    endpoint if e.id == endpoint.id else e
+                    for e in data.custom_endpoints
+                ]
+            else:
+                data.custom_endpoints.append(endpoint)
+            self.write(data)
+
+    def remove_endpoint(self, endpoint_id: str) -> None:
+        with _lock:
+            data = self.read()
+            data.custom_endpoints = [
+                e for e in data.custom_endpoints if e.id != endpoint_id
+            ]
             self.write(data)
 
     def search_keys(self) -> dict[str, str | None]:

@@ -218,7 +218,7 @@ def test_output_floor_needs_every_condition(changes: dict[str, object]):
         (90_000, 50_000, 33_616),
         (90_000, 120_000, 90_000),
         (90_000, None, 90_000),
-        (None, 16_384, 1),
+        (None, 16_384, 8_192),
     ],
 )
 def test_effective_limit_caps_the_setting_only_when_model_context_is_known(

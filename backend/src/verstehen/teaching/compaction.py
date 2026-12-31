@@ -106,13 +106,14 @@ def estimate_context_tokens(
     ), index
 
 
+def context_budget(context_limit: int) -> int:
+    """The window left for input: the reserve never takes more than half a small one."""
+    return max(1, context_limit - min(COMPACTION_RESERVE_TOKENS, context_limit // 2))
+
+
 def effective_limit(setting: int | None, context_limit: int | None) -> int:
     limit = DEFAULT_COMPACTION_LIMIT if setting is None else setting
-    return (
-        limit
-        if context_limit is None
-        else min(limit, max(1, context_limit - COMPACTION_RESERVE_TOKENS))
-    )
+    return limit if context_limit is None else min(limit, context_budget(context_limit))
 
 
 def has_model_content(entry: Entry) -> bool:
