@@ -93,10 +93,7 @@ test('a_plugin_watching_saved_calls_sees_every_one_of_the_open_lesson_including_
 		seen.push([sessionId, calls.map((call) => call.toolCallId)])
 	);
 	expect(seen).toEqual([['lesson', ['c1', 'c3']]]);
-	sidePanelHost.entries = [
-		...sidePanelHost.entries,
-		assistant([['c4', 'book_show', '{}']])
-	];
+	sidePanelHost.entries = [...sidePanelHost.entries, assistant([['c4', 'book_show', '{}']])];
 	await Promise.resolve();
 	expect(seen).toHaveLength(1);
 	sidePanelHost.entries = [...sidePanelHost.entries, toolResult('c4', 'book_show', { n: 4 })];

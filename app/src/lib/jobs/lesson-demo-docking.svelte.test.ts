@@ -393,7 +393,9 @@ test('a_demo_above_load_previous_messages_opens_in_the_tab_and_moving_back_just_
 	await expect.poll(() => demos.frames.running).toEqual(['d2']);
 	await expect.poll(() => frames().length).toBe(1);
 	await screen.rerender({ demos, entries, open: true, visible: true });
-	await expect.poll(() => screen.getByRole('button', { name: 'Move to panel' }).elements().length).toBe(2);
+	await expect
+		.poll(() => screen.getByRole('button', { name: 'Move to panel' }).elements().length)
+		.toBe(2);
 	await screen.getByRole('button', { name: 'Move to panel' }).first().click();
 	await expect.poll(() => demos.tabItem?.id).toBe('d1');
 });
