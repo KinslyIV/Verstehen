@@ -40,9 +40,11 @@ and the xterm cache), `live-xterm.svelte.ts` (xterm.js and its socket), `reconne
   Code source on other devices; the folder, layout, terminals, conversation records, entries, and usage never
   do ([store](store.md)).
 - The typed `terminal` setting stays local. It stores `font_family`, `font_size` (8 to 32),
-  `ligatures`, `gpu_rendering`, `screen_reader` (false by default), and `colors`. `colors` is `None`
+  `bold_weight` (500, 600, or 700, the default), `bright_bold` (true by default), `ligatures`,
+  `gpu_rendering`, `scrollback_lines` (1,000 to 50,000, default 10,000), `screen_reader` (false by
+  default), and `colors`. `colors` is `None`
   (Verstehen's theme) or a `TerminalColors` with `background`, `foreground`, `cursor`,
-  `selection_background`, and a `palette` of
+  `selection_background`, an optional `selection_foreground`, and a `palette` of
   exactly 16 entries (ANSI 0 to 15), each a strict `#rrggbb` stored lowercase.
 
 ## Processes
@@ -56,7 +58,9 @@ and the xterm cache), `live-xterm.svelte.ts` (xterm.js and its socket), `reconne
 - **`terminate`** is idempotent: SIGHUP to the shell's process group and the PTY's foreground group
   (`tcgetpgrp`, never the app's own), then SIGKILL after a 0.5 s grace. Closing a terminal ends its
   foreground job too.
-- **Scrollback** is raw output kept as lines, capped at 10,000 lines and 2 MiB, in memory only. A
+- **Scrollback** is raw output kept as lines, capped at the `scrollback_lines` setting and 2 MiB per
+  10,000 lines (at least 2 MiB), in memory only. `TerminalService.set_scrollback_lines` applies the
+  setting at startup and after each settings save, to open terminals too; xterm uses the same number. A
   subscriber gets the scrollback on attach, split by a **delivered offset** (the stream position up to
   which some attached client has been sent output): `scrollback` is what a client already got (a
   replay), `undelivered` what none did (sent as live output after `replay-end`), then live output.
@@ -211,9 +215,9 @@ All under `/api/code`, `/api/terminal`, `/api/terminals`:
 - **Fonts.** macOS uses the default monospace font when Fontconfig is absent. One `fc-list` call per lookup
   lists monospace families and files for both the regular face and the requested style. `font-file` resolves the family with `fc-match`
   and serves only a `.ttf`, `.otf`, or `.ttc` that fontconfig itself lists as monospace. `style`
-  (`regular`, `bold`, `italic`, `bold-italic`) maps to `weight`/`slant` patterns; the match must
+  (`regular`, `italic`, and `medium`, `semibold` or `bold`, each also with `-italic`) maps to `weight`/`slant` patterns; the match must
   report the requested family, and `fc-query` on the matched file and face index must show the file
-  has exactly the weight (bold at 180 or more) and slant asked for (a bold file is upright, an italic
+  has the weight (`STYLE_RANGES`; bold at 180 or more) and slant asked for (a bold file is upright, an italic
   one not bold, bold-italic both; fc-match may report a synthesized slant), or the style answers **204** (as
   does a match that is the regular file). `VERSTEHEN_FAKE_FOLDER_PICKER` gives browser-only
   runs a fixed picker.
@@ -297,17 +301,21 @@ All under `/api/code`, `/api/terminal`, `/api/terminals`:
   in `@xterm/addon-webgl` 0.20 betas. Every `@xterm` package is pinned to an exact beta until 0.20
   is stable. The pane's `data-terminal-renderer` says which one runs.
 - **Settings → Terminal** (desktop only): a native select listing installed monospace fonts or the
-  system default, a size field clamped 8 to 32, **Ligatures**, **GPU rendering**, and **Screen
-  reader support** (all off by default). **Colors** shows "Verstehen theme" or a swatch strip
-  of the background, foreground, and 16 palette colors. **Reset colors** saves `colors: null`. Saves send only the `terminal` group.
-  Theme, colors, font, ligatures, and xterm's `screenReaderMode` update on every live xterm,
-  including hidden ones. The Chat agent can propose font family, font size, ligatures, and colors
+  system default, a size field clamped 8 to 32, **Bold weight** (xterm's `fontWeightBold`), **Bright
+  colors for bold text** (`drawBoldTextInBrightColors`; kitty does not do this), **Ligatures**,
+  **GPU rendering**, **Stored lines**, and **Screen reader support**. **Colors** picks the Verstehen
+  theme (`colors: null`), a scheme from `terminal-schemes.ts`, or the custom colors saved when the
+  page opened, with a swatch strip. A scheme is saved as its full colors and recognized by all of
+  them except the background, which **Background** replaces. Saves send only the `terminal` group.
+  Theme, colors, font, bold style, stored lines, ligatures, and xterm's `screenReaderMode` update on every live xterm,
+  including hidden ones. The Chat agent can propose font family, font size, bold style, ligatures, and colors
   ([teaching](teaching.md)).
 - **Ligatures** (`ligatures.ts`): the official xterm ligatures addon needs Node, so the app fetches
   the font file once per family, parses it with `font-ligatures` (`loadBuffer`; `vite.config.ts` stubs
   its Node-only lookup), and registers xterm's character joiner with the found ranges (code points
   converted to UTF-16 offsets). The same buffer is registered as a `FontFace` under an alias, with
-  the real bold, italic, and bold-italic files as variants (a 204 skips one). A font whose parsed
+  the real italic file and the files of the chosen bold weight as variants (a 204 skips one; a family
+  without the chosen weight uses its bold file). A font whose parsed
   tables have no `calt` lookup rules gets no alias and no joiner and renders unchanged.
   Turning the switch off removes the joiner. The DOM renderer sets a fractional `letter-spacing`
   on scaled displays, which makes Chromium drop ligatures, so ligatures on also sets

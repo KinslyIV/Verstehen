@@ -1,3 +1,4 @@
+import math
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
@@ -13,12 +14,31 @@ FONT_STYLE_PATTERNS: dict[str, str] = {
     "bold": ":weight=bold",
     "italic": ":slant=italic",
     "bold-italic": ":weight=bold:slant=italic",
+    "medium": ":weight=medium",
+    "medium-italic": ":weight=medium:slant=italic",
+    "semibold": ":weight=semibold",
+    "semibold-italic": ":weight=semibold:slant=italic",
 }
 BOLD_WEIGHT = 180
-STYLE_FLAGS = {
-    "bold": (True, False),
-    "italic": (False, True),
-    "bold-italic": (True, True),
+
+
+@dataclass(frozen=True)
+class StyleRange:
+    """The fontconfig weights (`minimum` up to, not including, `below`) and slant of a style."""
+
+    minimum: float
+    below: float
+    italic: bool
+
+
+STYLE_RANGES = {
+    "bold": StyleRange(BOLD_WEIGHT, math.inf, italic=False),
+    "italic": StyleRange(0, BOLD_WEIGHT, italic=True),
+    "bold-italic": StyleRange(BOLD_WEIGHT, math.inf, italic=True),
+    "medium": StyleRange(90, 140, italic=False),
+    "medium-italic": StyleRange(90, 140, italic=True),
+    "semibold": StyleRange(140, 190, italic=False),
+    "semibold-italic": StyleRange(140, 190, italic=True),
 }
 LIST_FORMAT = "%{file}|%{family}\n"
 MATCH_FORMAT = "%{family}|%{index}|%{file}"
@@ -77,7 +97,7 @@ def list_monospace_fonts() -> list[str]:
 
 
 def _file_has_style(file: Path, index: str, style: str) -> bool:
-    """Whether the face inside the file is itself bold or italic, not just matched as such."""
+    """Whether the face inside the file itself has the style, not just matched as such."""
     output = _run_fontconfig(["fc-query", "-i", index, "-f", QUERY_FORMAT, str(file)])
     first = output.splitlines()[0].split("|") if output and output.strip() else []
     if len(first) != 2:
@@ -86,7 +106,8 @@ def _file_has_style(file: Path, index: str, style: str) -> bool:
         weight, slant = float(first[0]), float(first[1])
     except ValueError:
         return False
-    return (weight >= BOLD_WEIGHT, slant > 0) == STYLE_FLAGS[style]
+    wanted = STYLE_RANGES[style]
+    return wanted.minimum <= weight < wanted.below and (slant > 0) == wanted.italic
 
 
 def _match_font_file(

@@ -745,6 +745,13 @@ def test_a_missing_style_request_lists_fonts_once_and_matches_regular_once(
         ("bold-italic", "200|100", True),
         ("bold-italic", "200|0", False),
         ("bold-italic", "80|100", False),
+        ("semibold", "180|0", True),
+        ("semibold", "200|0", False),
+        ("semibold-italic", "180|100", True),
+        ("semibold-italic", "180|0", False),
+        ("medium", "100|0", True),
+        ("medium", "180|0", False),
+        ("medium-italic", "100|100", True),
     ],
 )
 def test_a_styled_file_must_be_exactly_that_style_in_both_weight_and_slant(
@@ -764,6 +771,10 @@ def test_a_styled_file_must_be_exactly_that_style_in_both_weight_and_slant(
             "bold": ":weight=bold",
             "italic": ":slant=italic",
             "bold-italic": ":weight=bold:slant=italic",
+            "semibold": ":weight=semibold",
+            "semibold-italic": ":weight=semibold:slant=italic",
+            "medium": ":weight=medium",
+            "medium-italic": ":weight=medium:slant=italic",
         }[style]
     )
     matches = {

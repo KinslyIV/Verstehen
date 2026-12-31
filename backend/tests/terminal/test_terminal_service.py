@@ -430,6 +430,40 @@ def test_scrollback_buffer_enforces_line_and_byte_caps():
     assert oversized.snapshot() == b"cdef"
 
 
+def test_changing_the_scrollback_limit_trims_the_oldest_lines_and_keeps_later_ones():
+    buffer = ScrollbackBuffer(max_lines=4, max_bytes=1024)
+    buffer.append(b"a\nb\nc\npart")
+    buffer.set_limits(2, 1024)
+    assert buffer.snapshot() == b"c\npart"
+    buffer.append(b"ial\nd\n")
+    assert buffer.snapshot() == b"partial\nd\n"
+    buffer.set_limits(3, 1024)
+    buffer.append(b"e\n")
+    assert buffer.snapshot() == b"partial\nd\ne\n"
+
+
+def test_the_stored_lines_setting_reaches_open_and_new_terminals(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    _configure_clean_shell(monkeypatch, tmp_path)
+
+    async def scenario() -> None:
+        service = TerminalService()
+        try:
+            already_open = service.open("session-1", "shell", tmp_path)
+            service.set_scrollback_lines(50_000)
+            for terminal in (already_open, service.open("s2", "shell", tmp_path)):
+                assert terminal._scrollback.max_lines == 50_000
+                assert terminal._scrollback.max_bytes == 5 * DEFAULT_SCROLLBACK_BYTES
+            service.set_scrollback_lines(1_000)
+            assert already_open._scrollback.max_lines == 1_000
+            assert already_open._scrollback.max_bytes == DEFAULT_SCROLLBACK_BYTES
+        finally:
+            await service.close_all()
+
+    asyncio.run(scenario())
+
+
 def _wait_until_gone(pid: int, timeout: float = 5.0) -> bool:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:

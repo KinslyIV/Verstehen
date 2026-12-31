@@ -14,6 +14,17 @@ constraint. A new decision replaces the one it contradicts. History lives in git
 Orchestrator decisions made during implementation wait here, each with what was decided, the
 alternative, and the consequence, until the user reviews them at the end of the milestone.
 
+**Terminal look.**
+
+- Stored lines stop at 50,000: the page needs about 12 bytes per character cell, so 50,000 full
+  lines at 200 columns take about 120 MB per terminal. Alternative: a higher cap or none.
+  Consequence: longer output needs a file or a pager.
+- The background is a color the learner picks, not "match the app": in the light app theme a dark
+  scheme's text would be unreadable on white. Alternative: follow the app theme. Consequence: it
+  does not change with the app theme.
+- Chat cannot propose the stored lines, like GPU rendering. Alternative: add it to the proposal.
+  Consequence: the learner changes it in Settings.
+
 **Top bar and PDF Copy ([plan](plans/top-bar-and-pdf-copy.md)).**
 
 - The slim bar and auto-hide apply only to the desktop tier with a fine pointer, so touch laptops

@@ -64,6 +64,7 @@ async def write_settings(
         saved = await provider_service.save_settings(
             body, partial=restricted or request.method == "PATCH"
         )
+        state.terminal_service.set_scrollback_lines(saved.terminal.scrollback_lines)
         await turn_service.delivery_service.pump_all()
         return saved
     except ResolutionError as error:

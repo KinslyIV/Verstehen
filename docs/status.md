@@ -17,6 +17,9 @@ See [storage](architecture/store.md#learnharness-import-and-export).
 
 ## Where we are
 
+- Code terminals can look like the learner's own: Settings → Terminal has ready-made color schemes
+  (Kitty default and others), a background color, the bold weight, bright colors for bold text on
+  or off, and the number of stored lines ([terminal](architecture/terminal.md)).
 - Claude Code lessons no longer load the `anthropic` SDK
   ([providers](architecture/providers.md)): `ClaudeCodeModel` is a plain Pydantic AI `Model`.
 - A lesson that was left is freed (a bare `abort()` kept its DOM), memory is collected after a side

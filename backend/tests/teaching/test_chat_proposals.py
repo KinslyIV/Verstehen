@@ -974,7 +974,8 @@ def test_terminal_appearance_snapshots_current_look_and_previews_the_merge(
         "font_size": 15,
         "colors": COLORS
         | {"background": "#1a1b26", "foreground": "#c0caf5"}
-        | {"cursor": "#c0caf5", "selection_background": "#33467c"},
+        | {"cursor": "#c0caf5", "selection_background": "#33467c"}
+        | {"selection_foreground": None},
     }
     assert item["snapshot"] == {"kind": "terminal", "look": current}
     assert item["preview"] == {
@@ -991,6 +992,7 @@ def test_terminal_appearance_snapshots_current_look_and_previews_the_merge(
         (terminal_change(font_family="  "), "font_family cannot be blank"),
         (terminal_change(font_size=13), "already look like this"),
         (terminal_change(ligatures=False), "already look like this"),
+        (terminal_change(bold_weight=700, bright_bold=True), "already look like this"),
     ],
 )
 def test_terminal_appearance_refuses_empty_blank_and_no_op_changes(
@@ -1005,6 +1007,7 @@ def test_terminal_appearance_refuses_empty_blank_and_no_op_changes(
     [
         terminal_change(font_size=7),
         terminal_change(font_size=33),
+        terminal_change(bold_weight=650),
         terminal_change(colors=COLORS | {"cursor": "#fff"}),
         terminal_change(colors=COLORS | {"background": "red"}),
         terminal_change(colors=COLORS | {"palette": PALETTE[:15]}),

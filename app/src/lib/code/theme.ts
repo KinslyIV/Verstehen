@@ -85,6 +85,7 @@ function customTheme(colors: TerminalColors): ITheme {
 		cursorAccent: colors.background,
 		selectionBackground: colors.selection_background,
 		selectionInactiveBackground: colors.selection_background,
+		selectionForeground: colors.selection_foreground ?? undefined,
 		...Object.fromEntries(ANSI_NAMES.map((name, index) => [name, colors.palette[index]]))
 	};
 }

@@ -17,6 +17,16 @@
 				before: `${current.font_size} px`,
 				after: `${proposed.font_size} px`
 			},
+			'bold_weight' in proposed && {
+				label: 'Bold weight',
+				before: String(current.bold_weight),
+				after: String(proposed.bold_weight)
+			},
+			'bright_bold' in proposed && {
+				label: 'Bright colors for bold text',
+				before: onOff(current.bright_bold),
+				after: onOff(proposed.bright_bold)
+			},
 			'ligatures' in proposed && {
 				label: 'Ligatures',
 				before: onOff(current.ligatures),

@@ -109,6 +109,16 @@ class TerminalService:
         if self._code_agents is not None:
             self._code_agents.api_port = port
 
+    def set_scrollback_lines(self, lines: int) -> None:
+        """Keep this many lines in open and new terminals; the byte cap grows with the lines."""
+        self._max_scrollback_lines = lines
+        self._max_scrollback_bytes = max(
+            DEFAULT_SCROLLBACK_BYTES,
+            DEFAULT_SCROLLBACK_BYTES * lines // DEFAULT_SCROLLBACK_LINES,
+        )
+        for terminal in self._terminals.values():
+            terminal.set_scrollback_limits(lines, self._max_scrollback_bytes)
+
     def available_agents(self) -> list[TerminalAgent]:
         return available_agents(which=self._which)
 

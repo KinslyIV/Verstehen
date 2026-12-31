@@ -1265,9 +1265,12 @@ export function terminalWebSocketUrl(
 	return size ? `${path}?cols=${size.cols}&rows=${size.rows}` : path;
 }
 
+export type TerminalFontStyle =
+	'regular' | 'italic' | `${'medium' | 'semibold' | 'bold'}${'' | '-italic'}`;
+
 export async function getTerminalFontFile(
 	family: string,
-	style: 'bold' | 'italic' | 'bold-italic' | 'regular' = 'regular'
+	style: TerminalFontStyle = 'regular'
 ): Promise<ArrayBuffer> {
 	const query = `family=${encodeURIComponent(family)}&style=${style}`;
 	const response = await request(`/api/terminal/font-file?${query}`);

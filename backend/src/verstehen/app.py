@@ -434,6 +434,9 @@ def create_app(
                     code_agent_conversations_store,
                 )
             )
+            terminal_service.set_scrollback_lines(
+                (await settings_store.read()).terminal.scrollback_lines
+            )
             state.upload_pins = upload_pins = UploadPins()
             async with images_lock:
                 await asyncio.to_thread(

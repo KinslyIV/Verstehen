@@ -1,8 +1,12 @@
 import { getSettings, type Settings } from '#lib/api/client.js';
 import type { TerminalColors } from './theme.js';
 
+export type BoldWeight = NonNullable<Settings['terminal']>['bold_weight'];
+
 export const MIN_FONT_SIZE = 8;
 export const MAX_FONT_SIZE = 32;
+export const MIN_SCROLLBACK_LINES = 1_000;
+export const MAX_SCROLLBACK_LINES = 50_000;
 const MONOSPACE_FALLBACK =
 	'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace';
 
@@ -10,8 +14,11 @@ const MONOSPACE_FALLBACK =
 export const terminalSettings = $state({
 	fontFamily: null as string | null,
 	fontSize: 13,
+	boldWeight: 700 as BoldWeight,
+	brightBold: true,
 	ligatures: false,
 	gpuRendering: false,
+	scrollbackLines: 10_000,
 	screenReader: false,
 	colors: null as TerminalColors | null
 });
@@ -29,8 +36,11 @@ export function terminalFontStack(
 function apply(settings: Settings) {
 	terminalSettings.fontFamily = settings.terminal?.font_family ?? null;
 	terminalSettings.fontSize = settings.terminal?.font_size ?? 13;
+	terminalSettings.boldWeight = settings.terminal?.bold_weight ?? 700;
+	terminalSettings.brightBold = settings.terminal?.bright_bold ?? true;
 	terminalSettings.ligatures = settings.terminal?.ligatures ?? false;
 	terminalSettings.gpuRendering = settings.terminal?.gpu_rendering ?? false;
+	terminalSettings.scrollbackLines = settings.terminal?.scrollback_lines ?? 10_000;
 	terminalSettings.screenReader = settings.terminal?.screen_reader ?? false;
 	terminalSettings.colors = settings.terminal?.colors ?? null;
 }
