@@ -134,7 +134,7 @@ def offered_tool(
         call = CodeToolCall(plugin_id, cwd)
         token = code_tool_call.set(call)
         try:
-            result = await context.operate(partial(call_tool, tool, validated))
+            result = await context.operate(partial(call_tool, tool, validated, call))
         except Stopped:
             raise ToolFailed(
                 f"Plugin {plugin_id} is no longer running: {tool.name}"
@@ -153,7 +153,6 @@ def offered_tool(
             )
             raise failure(plugin_id, tool.name, failure_text(error), report) from error
         finally:
-            call.running = False
             code_tool_call.reset(token)
         return as_text(result)
 
@@ -163,8 +162,12 @@ def offered_tool(
     return OfferedTool(definition, run)
 
 
-async def call_tool(tool: Tool[None], validated: Any) -> Any:
-    return await tool.function_schema.call(validated, cast(RunContext[None], None))
+async def call_tool(tool: Tool[None], validated: Any, call: CodeToolCall) -> Any:
+    """Run the tool, ending the call before any task it started can run again."""
+    try:
+        return await tool.function_schema.call(validated, cast(RunContext[None], None))
+    finally:
+        call.running = False
 
 
 def failure(plugin_id: str, name: str, text: str, report: ReportWarnings) -> ToolFailed:

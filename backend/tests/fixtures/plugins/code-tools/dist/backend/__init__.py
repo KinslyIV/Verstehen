@@ -38,7 +38,6 @@ def activate(ctx):
             """Start a task that asks for the calling session after this call ends."""
 
             async def later():
-                await asyncio.sleep(0.05)
                 try:
                     await ctx.code_call()
                     log(ctx, "late call resolved")

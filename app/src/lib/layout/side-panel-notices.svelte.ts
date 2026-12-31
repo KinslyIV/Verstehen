@@ -38,8 +38,9 @@ class SidePanelNotices {
 		this.screens.set(sessionId, (this.screens.get(sessionId) ?? 0) + 1);
 		return () => {
 			const left = (this.screens.get(sessionId) ?? 1) - 1;
-			if (left > 0) this.screens.set(sessionId, left);
-			else this.screens.delete(sessionId);
+			if (left > 0) return void this.screens.set(sessionId, left);
+			this.screens.delete(sessionId);
+			this.leaveArrivals(sessionId);
 		};
 	}
 
@@ -55,6 +56,14 @@ class SidePanelNotices {
 		if (!this.onScreen(notice.sessionId)) return this.arrivedOffScreen(notice);
 		this.arrivals = [...this.arrivals, notice];
 		setTimeout(() => this.takeArrival(notice), PENDING_ARRIVAL_MS);
+	}
+
+	/** The learner left before the layout settled these: they are now arrivals in another session. */
+	private leaveArrivals(sessionId: string): void {
+		const left = this.arrivals.filter((item) => item.sessionId === sessionId);
+		if (left.length === 0) return;
+		this.arrivals = this.arrivals.filter((item) => item.sessionId !== sessionId);
+		for (const notice of left) this.arrivedOffScreen(notice);
 	}
 
 	/** The message and the dot for a session that is not on screen. */
