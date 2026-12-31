@@ -40,8 +40,9 @@ choices, waiting for review:
   chooser.
 - The invert switch is the card's saved setting, shared by both copies. Alternative: independent. The
   frames, playback state and scroll stay independent.
-- The demo on show stays while the tab is in front and when the learner chose it; a demo that arrived
-  while the learner was elsewhere is the one shown on return (it replaces an earlier choice).
+- The demo on show stays while the tab is in front and when the learner chose it. A demo that arrives while
+  the learner is elsewhere is only added to the list and dots the tab; one docked in the tab stays docked,
+  and with nothing docked the newest is on show on return.
 - A Demos choice left from another session is reset when a lesson's first demo arrives, so the panel
   never switches to it unasked. This touches only lessons.
 - The tab's controls row has zoom like the card; zoom opens the tab's own dialog in place.
@@ -65,6 +66,15 @@ Approved difference from LearnHarness (see its entry below). Implementer's choic
   panel whether or not the panel container has a fixed height.
 - When a notebook's revision changes while it is docked, the new card starts in the conversation.
 - A move that cannot keep the frame (a notebook that never finished) rebuilds it in the new place.
+- Move to panel and the Side panel setting apply only where the session's kind has the tab and not on the
+  phone (`lessonItems.canMove(panelId, sessionId)`): a Practice session's notebooks stay in the conversation
+  and wait for Load notebook. Move back from a tab shown in the main pane first brings the conversation back.
+- Every frame a card lets go of for good ends its kernel (a reset, a reload, a revision change, a rewind),
+  also one waiting in the parking lot: the lot holds one entry per frame and the item that owns it drops it.
+- The Marimo tab lists every notebook the lesson saved, also those above **Load previous messages**, read
+  from the saved results of the plugin's own tools (`lessonItems.watchSaved`); opening one runs it in the
+  tab without a card, and Move back or closing the tab just ends it. A card that mounts later takes over.
+- Move back from a tab starts a notebook that was running or opening at its card, also without `moveBefore`.
 - The lesson server's `end-session` endpoint waits up to 3 s for the page's connection to be gone before
   closing; a page still connected keeps its session (the normal reconnect wait ends it later).
 

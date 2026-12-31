@@ -195,8 +195,12 @@ ctx.registerToolRenderer({
   the same across remounts) and `tool.arrived` (the result came in while the session was on screen, not from
   the saved lesson).
 - Plugins that show live content in the conversation and in a tab (an iframe that must not restart) use
-  `ctx.app`: `lessonItems` (`placement()` is `'conversation'` or `'panel'`, the learner's device setting, always
-  `'conversation'` on the phone; `canMove()` is false on the phone; `onChange(fn)`),
+  `ctx.app`: `lessonItems` (`placement(panelId, sessionId)` is `'conversation'` or `'panel'`, the learner's device
+  setting, always `'conversation'` where `canMove(panelId, sessionId)` is false: on the phone, or in a session
+  whose kind does not have the panel; `onChange(fn)`; `watchSaved(toolNames, fn)` calls `fn(sessionId, calls)`
+  now and on every change with the open lesson's saved calls to those tools that have a result, oldest first,
+  also those above the messages the thread shows),
+  `showConversation()` (brings the conversation back from a tab shown in the main pane),
   `panelHosted(panelId)` and `onPanelHostChange(panelId, fn)` (whether the panel's tab can be on screen:
   the side panel is open, or the tab was moved to the main pane), `openPanel(panelId, sessionId, itemId?)`,
   and `onBeforeRemoval(element, fn)`, which runs just before the app removes the element or an ancestor

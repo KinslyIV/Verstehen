@@ -107,8 +107,12 @@ Neither provides an OS sandbox.
 
 The same plugin lists the lesson's notebooks in a **Marimo** tab of Teaching sessions (`assets/ui-lesson.js`),
 built only on the public API: an `onDemand` panel (`setPanelAvailable` once a card has a saved notebook),
-`ctx.app.lessonItems`, `panelHosted`/`onPanelHostChange`, `onBeforeRemoval`, `openPanel` and the tool
-renderer's `sessionId`, `toolCallId` and `arrived`. A notebook has one running frame: in its card
+`ctx.app.lessonItems` (`placement`/`canMove` by panel and session, `watchSaved`), `panelHosted`/
+`onPanelHostChange`, `onBeforeRemoval`, `showConversation`, `openPanel` and the tool renderer's `sessionId`,
+`toolCallId` and `arrived`. The tab lists every notebook the lesson saved (`watchSaved` reads the saved
+results of the plugin's own tools, also those above **Load previous messages**); a `LessonItem` per notebook
+outlives its card, which attaches to and detaches from it, and without a card it only runs in the tab.
+An item owns its parked frame (`owner`), and every frame it lets go of ends its kernel. A notebook has one running frame: in its card
 (`mountNotebook`) or in the tab, moved with the parking lot (`keep("move")`, then the new instance resumes
 the parked frame) so state survives where `moveBefore` exists and a move reloads where it does not, never a
 second copy. A card starts a notebook by itself only when it arrived while the lesson was watched; others

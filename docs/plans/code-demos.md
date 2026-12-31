@@ -153,7 +153,10 @@ Step 2's second half refines the plan above where a live server differs from a s
   **Move back**) and a new one opens a closed panel on its tab; **Move back** keeps that item in the
   conversation for this visit; an old lesson opens nothing. Placement is not saved across reloads.
 - **Marimo tab.** Teaching sessions get a **Marimo** tab once a lesson notebook is saved: chooser (newest
-  first), the running notebook, **Move back to conversation**. Built only on the public plugin API.
+  first), the running notebook, **Move back to conversation**. Built only on the public plugin API. It lists
+  every saved notebook (`lessonItems.watchSaved`), also those above **Load previous messages**; one without
+  a card on screen opens in the tab, and Move back or closing the tab ends it. A session whose kind has no
+  tab (Practice) keeps notebooks in the conversation (`canMove`).
 - **Load notebook.** A notebook card starts only on click, except one that arrived while the lesson was
   watched, or one opened by Move to panel, Show or the tab. A never-loaded card is compact. A loaded
   notebook scrolled far away is parked (one, 60 s) and then stopped ("Stopped to save memory. Changes you
