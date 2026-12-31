@@ -64,6 +64,7 @@ async function setup(
 	const available: [string, string, boolean][] = [];
 	const requests: string[] = [];
 	const ended: string[] = [];
+	const appEvents = new Map<string, Set<() => void>>();
 	const snapshot = {
 		settings: {
 			version: 1,
@@ -126,7 +127,12 @@ async function setup(
 		},
 		onNotification: () => () => {},
 		onResync: () => () => {},
-		onAppEvent: () => () => {},
+		onAppEvent(name: string, handler: () => void) {
+			const set = appEvents.get(name) ?? new Set();
+			appEvents.set(name, set);
+			set.add(handler);
+			return () => set.delete(handler);
+		},
 		announceItem: (item: Record<string, unknown>) => announced.push(item),
 		setPanelAvailable: (panel: string, session: string, on: boolean) =>
 			available.push([panel, session, on]),
@@ -195,6 +201,7 @@ async function setup(
 			canMove = next;
 			placementListeners.forEach((listener) => listener());
 		},
+		emit: (name: string) => appEvents.get(name)?.forEach((handler) => handler()),
 		host: (hosted: boolean) => hostListeners.forEach((listener) => listener(hosted)),
 		beforeRemoval: () => removals.forEach((listener) => listener())
 	};
@@ -626,4 +633,74 @@ test('a_notebook_whose_wait_ran_out_ends_its_kernel_at_once', async () => {
 	vi.useRealTimers();
 	await tick(50);
 	expect(ended).toEqual(['s_page']);
+});
+
+test('leaving_the_session_after_a_scroll_park_leaves_one_owner_for_the_frame', async () => {
+	const { card, emit, ended } = await setup();
+	const { cards, scroller } = page();
+	const [first] = cards(2);
+	card(first, 'nb-1', true);
+	await tick(300);
+	await finish();
+	const frame = iframes()[0];
+	vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+	scroller.scrollTop = 2400;
+	await painted();
+	emit('session-leaving');
+	scroller.scrollTop = 0;
+	await painted();
+	expect(first.contains(frame)).toBe(true);
+	await vi.advanceTimersByTimeAsync(400_000);
+	expect(first.contains(frame)).toBe(true);
+	expect(ended).toEqual([]);
+});
+
+test('a_reset_ends_the_old_kernel_when_the_new_picture_is_ready', async () => {
+	const { card, ended } = await setup();
+	const { cards } = page();
+	const [first] = cards(1);
+	card(first, 'nb-1', true);
+	await tick(300);
+	await finish(iframes()[0], 's_old');
+	press(first, 'Reset all controls');
+	await tick(100);
+	expect(iframes()).toHaveLength(2);
+	expect(ended).toEqual([]);
+	await finish(iframes()[1], 's_new');
+	await tick(50);
+	expect(iframes()).toHaveLength(1);
+	expect(ended).toEqual(['s_old']);
+});
+
+test('a_reset_that_fails_or_is_cancelled_still_ends_the_old_kernel', async () => {
+	const failing = await setup();
+	const one = page();
+	const [first] = one.cards(1);
+	failing.card(first, 'nb-1', true);
+	await tick(300);
+	await finish(iframes()[0], 's_old');
+	press(first, 'Reset all controls');
+	await tick(100);
+	window.dispatchEvent(
+		new MessageEvent('message', {
+			data: { type: 'lh-marimo-error', message: 'broken' },
+			origin: 'http://127.0.0.2:9',
+			source: iframes()[1].contentWindow
+		})
+	);
+	await tick(50);
+	expect(failing.ended).toEqual(['s_old']);
+	document.body.replaceChildren();
+
+	const cancelled = await setup();
+	const two = page();
+	const [second] = two.cards(1);
+	cancelled.card(second, 'nb-2', true);
+	await tick(300);
+	await finish(iframes()[0], 's_first');
+	press(second, 'Reset all controls');
+	await tick(100);
+	cancelled.stopCard('nb-2');
+	await tick(50);
+	expect(cancelled.ended).toContain('s_first');
 });

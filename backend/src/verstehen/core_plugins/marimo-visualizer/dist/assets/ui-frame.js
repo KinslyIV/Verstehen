@@ -324,10 +324,19 @@ export function mountMarimoFrame(container, options) {
     // A notebook let go for good ends its kernel now instead of after the server's reconnect wait.
     const endKernel = node => { if (node?.dataset.marimoSession)
         void store.endSession(node.dataset.marimoSession); };
+    // Every frame this card lets go of for good ends its kernel with it, whatever replaced it.
+    function discard(node) {
+        node.remove();
+        endKernel(node);
+    }
     let queued = false, admitted = false;
     // The old lesson stays on screen until its reset copy is ready to replace it.
     let previous;
-    function dropPrevious() { previous?.remove(); previous = undefined; }
+    function dropPrevious() {
+        if (previous)
+            discard(previous);
+        previous = undefined;
+    }
     let loadedRoute;
     let navigation;
     let starting = false;
@@ -428,7 +437,8 @@ export function mountMarimoFrame(container, options) {
         postLayout = undefined;
         keep = undefined;
         navigation?.abort();
-        frame?.remove();
+        if (frame)
+            discard(frame);
         frame = undefined;
         loadedRoute = undefined;
         connection = "waiting";
@@ -844,10 +854,8 @@ export function mountMarimoFrame(container, options) {
         win.clearTimeout(settling);
         io?.disconnect();
         dropPrevious();
-        if (frame) {
-            endKernel(frame);
+        if (frame)
             options.onEvicted?.();
-        }
         clearFrame();
         root.remove();
     }, { once: true });

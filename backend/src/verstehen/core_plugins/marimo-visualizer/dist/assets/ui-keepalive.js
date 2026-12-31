@@ -62,6 +62,9 @@ export function parkFrame(key, frame, origin, height, ttlSeconds, { away = false
     frame.style.height = `${tall}px`;
     frame.style.maxWidth = "none";
     frame.contentWindow?.postMessage({ type: "lh-marimo-parked" }, origin);
+    // A frame waits under one entry only: parking it again replaces the first, so one timer owns it.
+    for (const earlier of parked.filter(item => item.frame === frame))
+        release(earlier);
     const events = new AbortController();
     const timer = win.setTimeout(() => drop(entry), ttlSeconds * 1000);
     const entry = { key, frame, height, away, onDrop, stop() { win.clearTimeout(timer); events.abort(); } };
