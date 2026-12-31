@@ -123,7 +123,8 @@ native MuPDF errors to their built-in Python base type without importing the lib
   run inline scripts, the size bridge too; a `srcdoc` frame inherits that CSP. The sandbox and the
   API token (an HttpOnly cookie the sandboxed frame cannot reach) still protect the app. Demos are
   never delivered untested.
-- **Demo checks.** `run_demo_builder` takes a `DemoRunner` (`async (html, probe) -> DemoRunResult`)
+- **Demo checks.** `run_demo_builder` takes a `DemoRunner`
+  (`async (html, probe, sandboxed, screenshot) -> DemoRunResult`)
   from `DemoRunnerProvider`, which `create_app` wires by mode; no runner means the no-browser
   failure. Server mode and the browser-only backend use `PlaywrightDemoRunner`: Chromium found by
   `find_demo_browser`, configured in Settings → Tools → Demo browser. The desktop injects
@@ -132,14 +133,24 @@ native MuPDF errors to their built-in Python base type without importing the lib
   `backend/tests/fixtures/workers/demo_runs.json` (a clean demo, console and uncaught errors,
   blocked schemes, failed requests including fetch and XHR in any frame, HTTP error statuses, probe
   values, a demo over 2 MB, and more); `test_demo_runners.py` runs every fixture against both.
+- **Screenshots.** With `screenshot=True` the result carries a base64 PNG, taken after the probe whenever
+  the page loaded, errors or not: 1280 px wide and as tall as the demo, from 720 up to 1600 px
+  (`screenshot_cut` when the demo is taller). It has 10 s and never fails the check, so a busy-looping page
+  simply has none. `run_demo` asks for it when the model's profile accepts images
+  (`supports_image_input`), returns it with the run's text, and the builder's instructions then say to look
+  at it before finishing; otherwise the worker is text only.
 - **Code demos reuse the runner, in a frame.** `CodeDemoService` ([terminal](terminal.md#demos-from-code-agents))
-  checks an agent's `show_demo` with the same `DemoRunnerProvider` and `sandboxed=True` (`DemoRunner`,
-  `DemoRun.sandboxed` on the window channel). The runner loads `demo_frame_document(html)` (meta CSP from
+  tests and checks an agent's demo with the same `DemoRunnerProvider` and `sandboxed=True` (`DemoRunner`,
+  `DemoRun.sandboxed` and `.screenshot` on the window channel). Only `test_demo` asks for a screenshot. The runner loads `demo_frame_document(html)` (meta CSP from
   `DEMO_FRAME_POLICY`) inside `<iframe sandbox="allow-scripts">`, the same frame and policy the Demos tab and the
   browser link use, so `new Function`, `http:` resources and `localStorage` fail the check; errors and failed
   requests inside the frame are reported by both runners (`demo_frame_runs.json`, run against both). Playwright
   launches with `SANDBOXED_FRAME_ARGS` (full Chromium aborts on sandboxed frames when site isolation is off).
-  The probe is not available in this mode. A runner that cannot run, such as the desktop with no window open,
+  A probe runs inside the sandboxed frame, under its CSP, and must be one expression, a function or an
+  async function: Playwright evaluates it in the child frame; Qt puts its source into the script it runs
+  with `QWebEngineFrame.runJavaScript`, because the frame refuses `eval`, after compiling that script
+  without running it in the unrestricted host page, so a syntax error is reported at once. Both give up on a
+  probe after 30 s. A runner that cannot run, such as the desktop with no window open,
   leaves the demo unchecked until the service retries it. **Lesson demos are still checked as top-level pages**
   (see the roadmap gap).
 - **The Qt demo runner** (`desktop/demo_runner.py`) runs on the window process's Qt thread while
@@ -155,7 +166,8 @@ native MuPDF errors to their built-in Python base type without importing the lib
   frame reports failed resource loads, failed `fetch` and XHR requests, and HTTP error statuses
   without touching the page's globals; console errors and uncaught errors come from
   `javaScriptConsoleMessage`. The check waits 2 s after load, runs the probe (a function, an
-  async function, or an expression, with BigInt results converted), and gives up after 30 s.
+  async function, or an expression, with BigInt results converted), and gives up after 30 s. A screenshot
+  resizes the view to the demo's height and grabs it, scaled to 1280 px on a scaled display.
 - **Loading.** An `IntersectionObserver` on the card (root: the transcript viewport, margin
   `demoLoadMargin`, twice the viewport's height, recomputed on resize) mounts the `<iframe srcdoc>` only when the card is near
   and replaces it with a placeholder of the last measured height when it is far (`demoFrameMounted`).

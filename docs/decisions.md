@@ -14,6 +14,21 @@ constraint. A new decision replaces the one it contradicts. History lives in git
 Orchestrator decisions made during implementation wait here, each with what was decided, the
 alternative, and the consequence, until the user reviews them at the end of the milestone.
 
+**Demo testing ([plan](plans/demo-testing.md)).** Choices made where the plan was silent:
+
+- After a restart, `test_demo` with no document, or with `before` and `after`, starts from the saved
+  demo's newest copy, which may be older than the lost draft. Only `show_demo` with the title alone is
+  refused. Alternative: refuse `test_demo` too; as it is, an agent may test an older copy than it thinks.
+- A sandboxed probe gets 30 s in Playwright too (it had no limit); lesson probes keep none there.
+- Qt drops a probe's trailing semicolons. Several statements are a syntax error in Qt and would run in
+  Playwright, which only the browser-only verification backend uses for Code demos.
+- The demo's height is measured once, at 1280x720, and the screenshot is taken 0.5 s after resizing.
+  A layout sized in `vh` is photographed at the new height.
+- Only MCP requests through the stdio bridge wait 180 s; hooks keep 60 s. Embedded panes connect
+  directly, with their agent's own tool timeout, which Verstehen does not set. A test passes 60 s only
+  when a demo nearly uses up both 30 s limits.
+- The builder's final verification asks for no screenshot: its model never sees that run.
+
 **Compact mode ([plan](plans/compact-mode.md)).** <a id="compact-mode-plan"></a>
 
 - The top-left corner belongs to the top edge: the top row of the window reveals the bars, and the

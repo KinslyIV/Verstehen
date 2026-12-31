@@ -28,6 +28,8 @@ See [storage](architecture/store.md#learnharness-import-and-export).
   Codex and pi panes, and external agents, call `show_demo` and the demo appears in the Code
   session's **Demos** tab after a check inside the same sandboxed frame it is shown in, with a
   private browser link when no window can run it (the check then runs when a window attaches).
+  Agents [test a demo first](plans/demo-testing.md) with `test_demo`, which answers with the errors,
+  a probe's result and a screenshot, and the lesson demo builder sees a screenshot too.
   See [terminal](architecture/terminal.md#demos-from-code-agents). The plugin panel API and the
   Marimo notebooks (step 2) are not started. Not yet checked with a real Claude Code, Codex or pi
   or on the laptop's desktop window.

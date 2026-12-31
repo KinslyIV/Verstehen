@@ -20,7 +20,7 @@ Backend, `backend/src/verstehen/`:
 | [`api/code.py`](../../backend/src/verstehen/api/code.py), [`api/terminal_ws.py`](../../backend/src/verstehen/api/terminal_ws.py) | Code and terminal routes; the WebSocket |
 | [`api/mcp.py`](../../backend/src/verstehen/api/mcp.py), [`api/code_agent.py`](../../backend/src/verstehen/api/code_agent.py) | the agents' routes: `/api/code/mcp` (stateless streamable-HTTP MCP exposing the 8 read-only tools from [`teaching/chat/knowledge_tools.py`](../../backend/src/verstehen/teaching/chat/knowledge_tools.py), `syllabus_tools.py`, and `session_search.py`, with pane `session_id` context) and `POST /api/code/agent-turn` (the end-of-turn hook that also retains prose in `code_agent_messages`); both take the pane's bearer token instead of the window cookie |
 | [`store/code_sessions.py`](../../backend/src/verstehen/store/code_sessions.py) | `CodeSessionsStore`, `CodeAgentConversationsStore` |
-| [`teaching/chat/demo_tool.py`](../../backend/src/verstehen/teaching/chat/demo_tool.py), [`session/code_demos.py`](../../backend/src/verstehen/session/code_demos.py), [`store/code_demos.py`](../../backend/src/verstehen/store/code_demos.py), [`api/code_demos.py`](../../backend/src/verstehen/api/code_demos.py) | the `show_demo` tool and its contract, `CodeDemoService` (resolve the session, build, check, save), `CodeDemosStore`, and the demo routes and browser link page (see Demos from Code agents) |
+| [`teaching/chat/demo_tool.py`](../../backend/src/verstehen/teaching/chat/demo_tool.py), [`session/code_demos.py`](../../backend/src/verstehen/session/code_demos.py), [`store/code_demos.py`](../../backend/src/verstehen/store/code_demos.py), [`api/code_demos.py`](../../backend/src/verstehen/api/code_demos.py) | the `test_demo` and `show_demo` tools and their contract, `CodeDemoService` (resolve the session, build, test, check, save), `CodeDemosStore`, and the demo routes and browser link page (see Demos from Code agents) |
 
 Frontend, `app/src/lib/code/`: `code-page.svelte` (tabs, split, one top bar), `terminal-pane.svelte`
 (the pane view), `layout.ts` (tab and pane reducer), `live-terminals.svelte.ts` (session layouts
@@ -146,7 +146,8 @@ the pause. Before activation the agent can already read sessions and the knowled
 The saved transcript remains on the laptop. Extraction can send its prose to the configured
 model and resulting knowledge can sync.
 
-Register `verstehen mcp` as a local stdio server in a generic client. It exposes 10 tools: the 8
+Register `verstehen mcp` as a local stdio server in a generic client. It exposes 12 tools:
+[`test_demo` and `show_demo`](#demos-from-code-agents), the 8
 read-only tools shared with embedded panes (`list_sessions_and_folders`, `list_graph_nodes`,
 `read_graph_node`, `read_session` including Code prose, `grep_sessions` across `teach`, `practice`,
 `chat`, and `code`, `read_folder_syllabus`, `get_current_session`, and `list_attached_files`), plus
@@ -157,11 +158,11 @@ reconstruct omitted messages or verify that text a client labels as assistant pr
 prose.
 
 Installed integrations run `verstehen mcp --native`. They see only the 8 read-only tools and
-[`show_demo`](#demos-from-code-agents). The
+the two [demo tools](#demos-from-code-agents). The
 stdio bridge sends `os.getcwd()` as raw bytes in `X-Verstehen-Cwd` on `mcp` requests so
 `get_current_session` and `list_attached_files` work without arguments (embedded panes supply their
 `session_id` via their bearer token); both set `current_mcp_context` per request and never create
-sessions (`show_demo` may). The separate hook path activates teaching in one conversation and reports subsequent turns.
+sessions (`show_demo` may; `test_demo` never does). The separate hook path activates teaching in one conversation and reports subsequent turns.
 An embedded pane already has its own integration. The global registration hides its tools
 there and its hooks ignore the pane. No local client needs a window cookie or a fixed port.
 The [stdio bridge](../../backend/src/verstehen/agent_client.py) discovers the backend on each
@@ -202,14 +203,26 @@ database.
 
 ### Demos from Code agents
 
-- **`show_demo`** is a tool on both Code MCP servers (`/api/code/mcp` and `/api/code/external/mcp`),
-  added by `knowledge_mcp_server(code_tools=...)` and never offered to the Chat agent. Its description is the
-  runtime contract copied from the lesson demo builder (sandbox, no storage, auto height, labelled controls)
-  plus the failed-check and edit rules. Arguments: `title` (up to 120 characters), `html` (a whole document,
-  up to 2 MiB), or `before` and `after` for one exact edit of the newest copy (`before` must occur exactly
-  once), and `cwd` for external agents (default: the folder their bridge reports). A refusal (bad edit, too large, 50 demos in the session, no project)
-  reaches the agent as its own text (`DemoRefused` becomes a `ToolFailed`, which `mcp_tool_function` turns into the MCP `ToolError`; any other exception message is
-  masked by the MCP server).
+- **`test_demo` and `show_demo`** are tools on both Code MCP servers (`/api/code/mcp` and
+  `/api/code/external/mcp`), added by `knowledge_mcp_server(code_tools=demo_tools(...))` and never offered to
+  the Chat agent. `show_demo`'s description is the runtime contract copied from the lesson demo builder
+  (sandbox, no storage, auto height, labelled controls) plus the failed-check and edit rules; both, and the
+  Code prompt, say to test first. Shared arguments: `title` (up to 120 characters), `html` (a whole document,
+  up to 2 MiB), or `before` and `after` for one exact edit (`before` must occur exactly once), and `cwd` for
+  external agents (default: the folder their bridge reports). A refusal (bad edit, too large, 50 demos in the
+  session, no project, no draft) reaches the agent as its own text (`DemoRefused` becomes a `ToolFailed`, which
+  `mcp_tool_function` turns into the MCP `ToolError`; any other exception message is masked by the MCP server).
+- **Testing.** `test_demo` runs a draft in the check's sandboxed frame and answers with the verdict or the
+  error lists, the value of the optional `probe` (cut at 4,000 characters) and a screenshot as an MCP image
+  (`mcp_tool_function` passes text and images for a tool annotated `list[str | BinaryContent]`; such a result
+  has no structured content). With no document argument it runs the newest copy again. It creates no Code
+  session, saves nothing and publishes nothing. With no window it says the demo could not be tested.
+- **Tested drafts** live in the service's memory, keyed by (embedded session or external project, title),
+  at most 50, the longest untested dropped first. An edit starts from the tested draft, else the saved demo's
+  newest copy. `show_demo` with the title alone shows the tested draft (refused without one, asking for the
+  complete `html`, as after a restart) and still runs its own check; a saved `show_demo` drops the draft.
+- **Timeouts.** The stdio bridge waits 180 s for an MCP answer (`MCP_TIMEOUT_SECONDS`): a test can take a
+  30 s load, a 30 s probe and a screenshot.
 - **Which session.** An embedded pane's token names its Code session (`current_mcp_context`, set by
   `StatelessMcpEndpoint`); `cwd` is ignored there. An external agent's `cwd`, or else the bridge's `X-Verstehen-Cwd`, goes through
   `ExternalConversationService.project_session`, the project grouping of the external activation flow, which
