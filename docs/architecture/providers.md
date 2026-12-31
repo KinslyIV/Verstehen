@@ -204,7 +204,9 @@ Requests use direct HTTP connections and omit OpenAI environment headers.
 
 Adding or saving probes `GET <base>/models` with a 15-second, 8 MiB, 10,000-row limit.
 Authentication failures, redirects, and limit violations prevent saving. Other failures
-can fall back to typed IDs and, at the same address, the last discovery snapshot. A change
+can fall back to typed IDs and, at the same address, the last discovery snapshot. A list
+without any context size is completed from `GET <base>/models?client_version=1`, the
+Codex-format list where CLIProxyAPI reports sizes; its failure is ignored. A change
 of address drops the saved key and corrections. Corrections can be saved offline.
 
 All listed models are unpriced and can serve Main, Cheap and Vision. Context comes from a

@@ -16,6 +16,7 @@ class Fake:
 
     models: object = field(default_factory=lambda: {"data": [{"id": "small"}]})
     replies: list[dict] = field(default_factory=list)
+    codex_models: dict | None = None
     models_status: int = 200
     chat_status: int = 200
     error_message: str = "Scripted failure"
@@ -94,10 +95,11 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         self.record(None)
         time.sleep(self.fake.models_delay)
-        if self.path != "/v1/models":
+        path, _, query = self.path.partition("?")
+        if path != "/v1/models" or (query and self.fake.codex_models is None):
             self.send(404, b"{}", "application/json")
         elif not self.refused(self.fake.models_status):
-            models = self.fake.models
+            models = self.fake.codex_models if query else self.fake.models
             content = (
                 models if isinstance(models, bytes) else json.dumps(models).encode()
             )

@@ -48,7 +48,8 @@ needs one for chat; discovery sends no `Authorization`.
 
 **Discovery.** Port LH `discoverModels`, `extractModels`, `detectReasoning`, and `mergeManualModels`:
 `{data}`, `{models}`, or a bare array; LH's context keys, then `meta.n_ctx`, then `limit.context`;
-never `n_ctx_train`. Limits: 15 s, 8 MiB, 10,000 models. 401/403, redirects, and limit violations
+never `n_ctx_train`. When the list has no context size at all, one more request asks for the
+Codex-format list (`?client_version=1`, where CLIProxyAPI reports `context_window`); its failure is ignored. Limits: 15 s, 8 MiB, 10,000 models. 401/403, redirects, and limit violations
 fail even with typed models; another failure falls back to typed models plus, at the same address,
 the last discovered ones. A failed add or edit without a fallback saves nothing.
 

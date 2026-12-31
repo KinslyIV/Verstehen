@@ -135,6 +135,31 @@ def test_reasoning_comes_from_metadata_only():
     assert [m.reasoning for m in extract_models(rows)] == [True, True, True, False]
 
 
+async def test_missing_context_sizes_come_from_the_codex_format_list(
+    tmp_path: Path, fake: Fake
+):
+    fake.models = {"data": [{"id": "vendor/a"}, {"id": "b"}]}
+    fake.codex_models = {
+        "models": [
+            {"slug": "vendor/a", "context_window": 272_000},
+            {"slug": "unlisted", "context_window": 9},
+            {"slug": 1, "context_window": 9},
+            "junk",
+        ]
+    }
+    added = await adapter_for(tmp_path).add(form(fake))
+    assert [(m.id, m.context_limit, m.context_source) for m in added.models] == [
+        ("b", 8192, "default"),
+        ("vendor/a", 272_000, "reported"),
+    ]
+
+
+async def test_a_list_with_sizes_is_never_asked_again(tmp_path: Path, fake: Fake):
+    fake.models = {"data": [{"id": "a", "context_length": 5_000}, {"id": "b"}]}
+    await adapter_for(tmp_path).add(form(fake))
+    assert [request["path"] for request in fake.requests] == ["/v1/models"]
+
+
 async def test_a_keyless_probe_sends_no_authorization(tmp_path: Path, fake: Fake):
     await adapter_for(tmp_path).add(form(fake))
     assert "authorization" not in {k.lower() for k in fake.requests[0]["headers"]}
@@ -369,10 +394,12 @@ async def test_openai_environment_never_sets_the_endpoint_address_or_auth(
     added = await adapter.add(form(fake, api_key=key))
     used = await resolved(adapter, ModelPick(account=added.id, model="small"))
     await run_streamed(Agent(used.model), "Hello")
-    probe, chat = (request["headers"] for request in fake.requests)
-    assert probe.get("authorization") == (f"Bearer {key}" if key else None)
+    *probes, chat = (request["headers"] for request in fake.requests)
+    assert len(probes) == 2
+    for probe in probes:
+        assert probe.get("authorization") == (f"Bearer {key}" if key else None)
     assert chat["authorization"] == f"Bearer {key or 'not-needed'}"
-    for headers in (probe, chat):
+    for headers in (*probes, chat):
         headers = {name.lower(): value for name, value in headers.items()}
         assert headers["host"] == fake.base_url.split("/")[2]
         assert (
@@ -475,7 +502,7 @@ async def test_failures_name_the_endpoint_and_never_the_key(
         await Agent(used.model).run("Hello")
     assert message in error.value.reason and "Local" in error.value.reason
     assert KEY not in error.value.reason
-    assert len({r["path"] for r in fake.requests}) == 2
+    assert "/elsewhere" not in {r["path"] for r in fake.requests}
 
 
 async def test_an_unreachable_endpoint_says_so(tmp_path: Path):
