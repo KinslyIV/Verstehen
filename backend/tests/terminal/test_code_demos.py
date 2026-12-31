@@ -321,6 +321,30 @@ def test_an_unchecked_demo_names_itself_only_when_its_check_passes_later(
     ]
 
 
+def test_a_session_deleted_while_its_demo_is_checked_announces_nothing(
+    client: Backend, tmp_path: Path, window: Window
+):
+    session_id, _ = open_pane(client, tmp_path)
+    window.open = False
+    show(client, html=GOOD)
+    service = client.app.state.code_demo_service
+    check = service.check
+
+    async def deleted_meanwhile(html: str):
+        async with service.store.database.transaction() as connection:
+            await connection.execute(
+                "DELETE FROM code_demos WHERE session_id = ?", (session_id,)
+            )
+        return await check(html)
+
+    service.check = deleted_meanwhile
+    published = []
+    client.app.state.notifications.publish = published.append
+    window.open = True
+    run_waiting_checks(client)
+    assert published == []
+
+
 def test_a_new_notification_stream_never_replays_a_shown_demo():
     async def scenario() -> list[Notification | None]:
         notifications = Notifications()

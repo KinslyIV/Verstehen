@@ -196,13 +196,14 @@ class CodeDemoService:
             checked = await self._run_check(demo.draft)
             if checked is None:
                 return False
-            await self.store.settle(
+            settled = await self.store.settle(
                 demo.id,
                 html=demo.draft if checked.ok else demo.html,
                 draft=None if checked.ok else demo.draft,
                 draft_error=None if checked.ok else failure_summary(checked),
             )
-        self._announce(demo, passed=checked.ok)
+        if settled is not None:
+            self._announce(settled, passed=checked.ok)
         return True
 
     def _announce(self, demo: CodeDemo, *, passed: bool) -> None:

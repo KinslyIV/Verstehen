@@ -95,6 +95,9 @@ sidebar gets a dot until the learner has seen its Demos tab (the same flag as th
 
 1. HTML demos: `show_demo`, storage and migration, Demos tab, Code prompt, both MCP servers.
 2. Plugin panel API and Code agent tools, then Marimo: project servers, file-based notebooks, tab.
+3. Demos tab in lessons (approved 2026-12-31): Teaching sessions list their HTML demos in the Demos
+   tab, shown once the lesson has one. The demos stay in the conversation as in LearnHarness. Chat and
+   Practice do not make demos.
 
 Both PRs need tests for their failure paths, verify flows with screenshots, feature-map entries,
 plugin-authoring docs for the new API, and a check in the installed app with a real project.
