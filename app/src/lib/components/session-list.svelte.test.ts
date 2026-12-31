@@ -270,3 +270,14 @@ test('a_plugin_tabs_unseen_item_marks_the_row_with_its_own_words_until_it_is_see
 	sidePanelNotices.markSeen('s5', 'plugin:nb:book');
 	await expect.element(row.getByTestId('session-demo-dot')).not.toBeInTheDocument();
 });
+
+test('a_lessons_new_demo_dot_never_marks_its_sidebar_row', async () => {
+	mockApi.sessions = [makeSession({ id: 's6', title: 'Algebra' })];
+	render(SessionList);
+	const row = page.getByTestId('sidebar-row-tree:s6');
+	await expect.element(row).toBeVisible();
+	sidePanelNotices.markUnseen('s6', 'demos', 'New demo', false);
+	expect(sidePanelNotices.hasUnseen('s6', 'demos')).toBe(true);
+	await expect.element(row.getByTestId('session-demo-dot')).not.toBeInTheDocument();
+	sidePanelNotices.markSeen('s6', 'demos');
+});

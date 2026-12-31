@@ -63,6 +63,7 @@ import type { AttachImagesResult } from '#lib/plugins/types.js';
 import { MAX_REFERENCES, sameReference } from '#lib/references/reference.js';
 import { runPolledRead } from '#lib/graph/serial-read.js';
 import { JobsFeed } from '#lib/jobs/feed.svelte.js';
+import { LessonDemos } from '#lib/jobs/lesson-demos.svelte.js';
 import { SideChatFeed } from '#lib/sidechat/feed.svelte.js';
 import { failedResponseAtEnd } from './compaction.js';
 import { unsentLoss, type Unsent } from './revert-losses.js';
@@ -220,6 +221,8 @@ export class SessionController {
 	notes = $state.raw<SessionNotesController | null>(null);
 	/** A Code session's demos from its agents; desktop clients only. */
 	demos = $state.raw<CodeDemosController | null>(null);
+	/** A teaching session's demos, read from its entries for the Demos tab. */
+	lessonDemos = $state.raw<LessonDemos | null>(null);
 	/** The open question's unsubmitted text, mirrored by the dock for side asks. */
 	working = '';
 	/** The open question's live draft, shared with its dock and kept until the question closes. */
@@ -395,6 +398,8 @@ export class SessionController {
 			(entry) => !ids.has(entry.entry_id) && (record.turn_in_flight || entry.kind !== 'tool_result')
 		);
 		this.entries = [...this.saved, ...this.live];
+		if (!this.lessonDemos && record.kind === 'teach')
+			this.lessonDemos = new LessonDemos(this.id, () => this.entries);
 		this.updatePlan(watched);
 		const pending = pendingQuestionOf(record.entries);
 		if (pending?.key !== this.questionArrival.key) {
@@ -973,6 +978,12 @@ export class SessionController {
 		this.notice = null;
 	}
 
+	/** Sends a demo's error to the teacher, as the card's Send to teacher does. */
+	sendDemoError(text: string): void {
+		this.draft = text;
+		void this.send();
+	}
+
 	setInverted(entryId: string, inverted: boolean): void {
 		this.patchRecord({ artifact_views: { ...this.record?.artifact_views, [entryId]: inverted } });
 		void setArtifactView(this.id, entryId, inverted).catch(() => {});
@@ -1308,6 +1319,7 @@ export class SessionController {
 		this.files?.dispose();
 		this.notes?.dispose();
 		this.demos?.dispose();
+		this.lessonDemos?.dispose();
 		this.images.clear();
 		for (const images of Object.values(this.dockImages)) images.clear();
 		this.lifetime.abort(ABORTED);

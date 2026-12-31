@@ -28,8 +28,10 @@ class SidePanelNotices {
 	 * One stays until its tab exists, or until `PENDING_ARRIVAL_MS` passes.
 	 */
 	arrivals = $state.raw<SidePanelNotice[]>([]);
-	/** For each session, the tabs holding something the learner has not seen, with the dot's words. */
-	private unseen = new SvelteMap<string, SvelteMap<string, string>>();
+	/** For each session, the tabs holding something the learner has not seen, with the dot's words.
+	 * A tab that is not `onRow` dots only itself, never the session's sidebar row.
+	 */
+	private unseen = new SvelteMap<string, SvelteMap<string, { label: string; onRow: boolean }>>();
 	/** The sessions on screen, counted: a session shows its own arrivals. */
 	private screens = new SvelteMap<string, number>();
 
@@ -88,13 +90,27 @@ class SidePanelNotices {
 	/** The words of a dot: the tab's own, or the first unseen tab's. */
 	unseenLabel(sessionId: string, tab?: string): string {
 		const tabs = this.unseen.get(sessionId);
-		return (tab === undefined ? tabs?.values().next().value : tabs?.get(tab)) ?? '';
+		return (tab === undefined ? tabs?.values().next().value : tabs?.get(tab))?.label ?? '';
 	}
 
-	markUnseen(sessionId: string, tab: string, label: string): void {
+	/** Whether the session's sidebar row shows a dot. */
+	hasRowDot(sessionId: string): boolean {
+		return this.rowDot(sessionId) !== undefined;
+	}
+
+	/** The words of the session's sidebar row dot. */
+	rowDotLabel(sessionId: string): string {
+		return this.rowDot(sessionId)?.label ?? '';
+	}
+
+	private rowDot(sessionId: string) {
+		return [...(this.unseen.get(sessionId)?.values() ?? [])].find((dot) => dot.onRow);
+	}
+
+	markUnseen(sessionId: string, tab: string, label: string, onRow = true): void {
 		let tabs = this.unseen.get(sessionId);
 		if (!tabs) this.unseen.set(sessionId, (tabs = new SvelteMap()));
-		tabs.set(tab, label);
+		tabs.set(tab, { label, onRow });
 	}
 
 	markSeen(sessionId: string, tab: string): void {

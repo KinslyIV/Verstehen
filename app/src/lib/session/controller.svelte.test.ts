@@ -84,6 +84,59 @@ test('refused_send_restores_draft_and_opens_setup', async () => {
 	expect(controller.busy).toBe(false);
 	expect(controller.entries).toEqual([]);
 });
+const demoEntry = (id: string, title: string): api.Entry => ({
+	kind: 'marker',
+	entry_id: id,
+	marker_type: 'subagent-steer',
+	content: 'Model-facing note',
+	display: true,
+	details: { kind: 'demo', job_id: id, result: { title, html: `<p>${title}</p>` } }
+});
+
+test.each(['teach', 'practice', 'chat'] as const)(
+	'only_a_teaching_session_lists_its_demos_not_a_%s_session',
+	async (kind) => {
+		vi.mocked(api.getSession).mockResolvedValue(record([demoEntry('d1', 'Slope')], false, kind));
+		await controller.load();
+		expect(controller.lessonDemos?.list.map((demo) => demo.title) ?? null).toEqual(
+			kind === 'teach' ? ['Slope'] : null
+		);
+	}
+);
+
+test('a_demo_delivered_live_joins_the_list_as_one_arrival_and_a_reload_makes_none', async () => {
+	vi.mocked(api.getSession).mockResolvedValue(record([]));
+	await controller.load();
+	const demos = controller.lessonDemos!;
+	expect(demos.list).toEqual([]);
+	vi.mocked(api.getSession).mockResolvedValue(record([demoEntry('d1', 'Slope')]));
+	await controller.synchronize();
+	expect(demos.takeArrival(false)).toEqual({ tabAppeared: true });
+	vi.mocked(api.getSession).mockResolvedValue(
+		record([demoEntry('d1', 'Slope'), demoEntry('d2', 'Orbit')])
+	);
+	await controller.synchronize();
+	expect(demos.list.map((demo) => demo.title)).toEqual(['Orbit', 'Slope']);
+	const reopened = new SessionController('one', 1, 20);
+	await reopened.load();
+	expect(reopened.lessonDemos?.takeArrival(false)).toBeNull();
+	reopened.dispose();
+});
+
+test('send_to_teacher_from_a_demo_sends_its_text_as_a_message_also_while_a_question_is_open', async () => {
+	vi.mocked(api.getSession).mockResolvedValue(
+		record([demoEntry('d1', 'Slope'), questionBatch('q1')])
+	);
+	await controller.load();
+	expect(controller.pendingQuestion).toBeDefined();
+	controller.sendDemoError('The demo "Slope" threw an error: boom');
+	await vi.waitFor(() => expect(api.postInput).toHaveBeenCalledOnce());
+	expect(api.postInput).toHaveBeenCalledWith('one', {
+		type: 'text',
+		text: 'The demo "Slope" threw an error: boom'
+	});
+});
+
 test('saved_entries_merge_only_by_append_and_live_updates_replace_their_slot', async () => {
 	const user: api.Entry = { kind: 'user', entry_id: 'u', text: 'Why?' };
 	vi.mocked(api.getSession).mockResolvedValue(record([user], true));
