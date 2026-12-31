@@ -934,3 +934,53 @@ def test_split_aborting_escape_sequence_is_preserved_in_scrollback_and_live_tail
     assert asyncio.run(late.receive()) == TerminalOutput(
         b"\x1b[31mprompt$ \n", terminal._scrollback.appended_bytes
     )
+
+
+def test_utf8_c1_st_terminates_discarded_sixel_inline_and_across_chunks(
+    tmp_path: Path,
+):
+    opener = b'\x1bP0;1;q"1;1;24;24' + b"A" * 80
+    inline = opener + b"\xc2\xa9more\xc2\x9cprompt$ \n"
+    buffer = ScrollbackBuffer(max_lines=10, max_bytes=64)
+    buffer.append(inline)
+    assert buffer.snapshot() == b"prompt$ \n"
+    assert buffer.appended_bytes - len(buffer.snapshot()) == len(
+        opener + b"\xc2\xa9more\xc2\x9c"
+    )
+
+    chunk2 = b"\xc2\xa9more\xc2"
+    chunk3 = b"\x9cprompt$ \n"
+    split = ScrollbackBuffer(max_lines=10, max_bytes=64)
+    split.append(opener)
+    split.append(chunk2)
+    split.append(chunk3)
+    assert split.snapshot() == b"prompt$ \n"
+    assert split.appended_bytes - len(split.snapshot()) == len(opener + chunk2) + 1
+
+    backend = _ScriptedBackend()
+    terminal = PtyProcess(
+        terminal_id="t-c1",
+        session_id="s-1",
+        pane_kind="shell",
+        pane_id="p-1",
+        cwd=tmp_path,
+        rows=24,
+        cols=80,
+        backend=backend,
+        max_scrollback_bytes=64,
+    )
+    existing = terminal.attach()
+    backend.output(opener)
+    late = terminal.attach()
+    backend.output(chunk2)
+    backend.output(chunk3)
+    assert asyncio.run(existing.receive()) == TerminalOutput(opener, len(opener))
+    assert asyncio.run(existing.receive()) == TerminalOutput(
+        chunk2, len(opener) + len(chunk2)
+    )
+    assert asyncio.run(existing.receive()) == TerminalOutput(
+        chunk3, len(opener) + len(chunk2) + len(chunk3)
+    )
+    assert asyncio.run(late.receive()) == TerminalOutput(
+        b"prompt$ \n", terminal._scrollback.appended_bytes
+    )

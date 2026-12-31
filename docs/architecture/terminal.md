@@ -309,8 +309,9 @@ All under `/api/code`, `/api/terminal`, `/api/terminals`:
   placed entries keep their source payload until their rendered bitmap is evicted from the 128 MB
   cache, deleted, reset on reconnect (`\x18\x1bc` + `ImageAddon.reset()`), or disposed on
   close/eviction. The addon stays idle until an image sequence arrives and suppresses query replies
-  during scrollback replay; `replay-gate.ts` queues replay resizes behind write callbacks so async
-  image decoding finishes at the old width. Images replay on reload while their raw output fits
+  during scrollback replay; `replay-gate.ts` queues replay resizes behind write callbacks and
+  defers flush callbacks out of xterm's write loop so queued resizes and async image decoding stay
+  ordered at the old width. Images replay on reload while their raw output fits
   inside the backend's scrollback byte cap; when trimming or an oversized line drops an image's
   opening escape sequence, `ScrollbackBuffer` discards the orphaned tail through its terminator and
   carries that discard state into any subscription attached mid-image (existing subscribers keep

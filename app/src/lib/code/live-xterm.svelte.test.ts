@@ -592,6 +592,7 @@ test('a_nonzero_exit_drains_queued_output_and_hides_the_cursor_after_close', asy
 	const green = await solidPngBase64('#00ff00');
 	const encoder = new TextEncoder();
 
+	const resize = vi.spyOn(Terminal.prototype, 'resize');
 	socket.open();
 	socket.receive({ type: 'replay-start', cols: 60, rows: 24 });
 	socket.receive(
@@ -599,6 +600,7 @@ test('a_nonzero_exit_drains_queued_output_and_hides_the_cursor_after_close', asy
 	);
 	socket.receive({ type: 'replay-size', cols: 20, rows: 24 });
 	socket.receive(encoder.encode('fatal error\r\n').buffer);
+	socket.receive({ type: 'replay-end' });
 	socket.receive({ type: 'exit', code: 3 });
 	socket.close();
 
@@ -606,5 +608,78 @@ test('a_nonzero_exit_drains_queued_output_and_hides_the_cursor_after_close', asy
 	await vi.waitFor(() => {
 		expect(element.querySelector('.xterm-rows')?.textContent).toContain('fatal error');
 		expect(element.querySelectorAll('[class*="xterm-cursor"]')).toHaveLength(0);
+		expect(resize.mock.lastCall?.[0]).toBeGreaterThan(20);
+	});
+	expect(live.ready).toBe(false);
+});
+
+function imageLayerBands(element: Element) {
+	const canvas = element.querySelector<HTMLCanvasElement>('.xterm-image-layer-top');
+	const ctx = canvas?.getContext('2d');
+	type Band = { minY: number; maxY: number };
+	const result: { red: Band | null; green: Band | null; blue: Band | null } = {
+		red: null,
+		green: null,
+		blue: null
+	};
+	if (!canvas || !ctx || canvas.width === 0 || canvas.height === 0) return result;
+	const { data, width, height } = ctx.getImageData(0, 0, canvas.width, canvas.height);
+	const record = (key: keyof typeof result, y: number) => {
+		const band = result[key];
+		result[key] = band
+			? { minY: Math.min(band.minY, y), maxY: Math.max(band.maxY, y) }
+			: { minY: y, maxY: y };
+	};
+	for (let y = 0; y < height; y++) {
+		for (let x = 0; x < width; x++) {
+			const i = (y * width + x) * 4;
+			if (data[i + 3]! <= 200) continue;
+			const r = data[i]!;
+			const g = data[i + 1]!;
+			const b = data[i + 2]!;
+			if (r > 180 && g < 80 && b < 80) record('red', y);
+			else if (g > 180 && r < 80 && b < 80) record('green', y);
+			else if (b > 180 && r < 80 && g < 80) record('blue', y);
+		}
+	}
+	return result;
+}
+
+test('replaying_sixel_iip_and_kitty_immediately_after_connect_at_a_new_size_renders_all_three_in_order', async () => {
+	const { live, element } = attachSizedTerminal('s1', startSession().terminalId);
+	const socket = TestSocket.instances[0]!;
+	const green = await solidPngBase64('#00ff00', 24);
+	const blue = await solidPngBase64('#0000ff', 24);
+	const encoder = new TextEncoder();
+
+	socket.open();
+	socket.receive({ type: 'replay-start', cols: 60, rows: 24 });
+	const sixel = '\x1bP0;1;q"1;1;24;24#1;2;100;0;0#1!24~-!24~-!24~-!24~\x1b\\\r\n';
+	const iip = `\x1b]1337;File=inline=1;size=${green.size}:${green.base64}\x07\r\n`;
+	const kitty = `\x1b_Ga=T,f=100,i=1,q=2;${blue.base64}\x1b\\\r\n`;
+	socket.receive(
+		encoder.encode(`SIXEL\r\n${sixel}IIP\r\n${iip}KITTY\r\n${kitty}IMAGES-DONE\r\n`).buffer
+	);
+	socket.receive({ type: 'replay-end' });
+
+	await vi.waitFor(() => expect(live.ready).toBe(true));
+	await vi.waitFor(() => {
+		const bands = imageLayerBands(element);
+		expect(bands.red).not.toBeNull();
+		expect(bands.green).not.toBeNull();
+		expect(bands.blue).not.toBeNull();
+		expect(bands.red!.maxY).toBeLessThan(bands.green!.minY);
+		expect(bands.green!.maxY).toBeLessThan(bands.blue!.minY);
+		const rows = Array.from(element.querySelectorAll('.xterm-rows > div'), (row) =>
+			(row.textContent ?? '').trim()
+		);
+		const sixelRow = rows.indexOf('SIXEL');
+		const iipRow = rows.indexOf('IIP');
+		const kittyRow = rows.indexOf('KITTY');
+		const doneRow = rows.indexOf('IMAGES-DONE');
+		expect(sixelRow).toBeGreaterThanOrEqual(0);
+		expect(iipRow - sixelRow).toBeGreaterThanOrEqual(3);
+		expect(kittyRow - iipRow).toBeGreaterThanOrEqual(3);
+		expect(doneRow - kittyRow).toBeGreaterThanOrEqual(3);
 	});
 });

@@ -240,7 +240,7 @@ export class LiveXterm {
 			let closed = false;
 			const current = () => !disposed && !closed && this.#socket === ws;
 			gate = createReplayGate(term, () => {
-				if (!current()) return;
+				if (disposed || this.#socket !== ws) return;
 				this.#replaying = false;
 				if (this.#host) {
 					this.#fitAndResize();
@@ -248,7 +248,7 @@ export class LiveXterm {
 					term.resize(this.#lastFit.cols, this.#lastFit.rows);
 					this.#sendResize();
 				}
-				this.ready = true;
+				if (!closed) this.ready = true;
 			});
 			gate.reset(() => this.#image.reset());
 			ws.binaryType = 'arraybuffer';

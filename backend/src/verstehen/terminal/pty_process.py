@@ -9,8 +9,8 @@ from typing import Literal, Protocol
 from verstehen.terminal.agents import PaneKind, TerminalRefused
 
 _ImageKind = Literal["st", "osc"]
-_IMAGE_END_ST = re.compile(rb"[\x18\x1a\x1b]")
-_IMAGE_END_OSC = re.compile(rb"[\x07\x18\x1a\x1b]")
+_IMAGE_END_ST = re.compile(rb"[\x18\x1a\x1b\xc2]")
+_IMAGE_END_OSC = re.compile(rb"[\x07\x18\x1a\x1b\xc2]")
 _IMAGE_OPENERS: tuple[tuple[bytes, _ImageKind], ...] = (
     (b"\x1bP", "st"),
     (b"\x1b_G", "st"),
@@ -80,43 +80,56 @@ def _split_lines(data: bytes) -> list[bytes]:
 
 
 def _advance_image_state(
-    data: bytes, state: _ImageKind | None, esc: bool
-) -> tuple[_ImageKind | None, bool]:
+    data: bytes, state: _ImageKind | None, pending: bytes
+) -> tuple[_ImageKind | None, bytes]:
     """Track whether `data` ends inside an unclosed SIXEL, IIP, or Kitty sequence."""
     if state is None and b"\x1b" not in data:
-        return None, False
+        return None, b""
     i = 0
     length = len(data)
     while i < length:
         if state is not None:
-            if esc and i == 0:
-                esc = False
-                if data[0] == 0x5C:
+            if pending and i == 0:
+                lead = pending
+                pending = b""
+                if lead == b"\x1b":
+                    state = None
+                    if data[0] == 0x5C:
+                        i = 1
+                elif data[0] == 0x9C:
                     state = None
                     i = 1
-                else:
-                    state = None
                 continue
             pattern = _IMAGE_END_OSC if state == "osc" else _IMAGE_END_ST
             match = pattern.search(data, i)
             if match is None:
-                return state, False
+                return state, b""
             pos = match.start()
-            if data[pos] != 0x1B:
-                state = None
-                i = pos + 1
-            elif pos + 1 >= length:
-                return state, True
-            elif data[pos + 1] == 0x5C:
-                state = None
-                i = pos + 2
+            byte = data[pos]
+            if byte == 0xC2:
+                if pos + 1 >= length:
+                    return state, b"\xc2"
+                if data[pos + 1] == 0x9C:
+                    state = None
+                    i = pos + 2
+                else:
+                    i = pos + 1
+            elif byte == 0x1B:
+                if pos + 1 >= length:
+                    return state, b"\x1b"
+                if data[pos + 1] == 0x5C:
+                    state = None
+                    i = pos + 2
+                else:
+                    state = None
+                    i = pos
             else:
                 state = None
-                i = pos
+                i = pos + 1
         else:
             pos = data.find(b"\x1b", i)
             if pos == -1:
-                return None, False
+                return None, b""
             for opener, kind in _IMAGE_OPENERS:
                 if data.startswith(opener, pos):
                     state = kind
@@ -124,44 +137,62 @@ def _advance_image_state(
                     break
             else:
                 i = pos + 1
-    return state, False
+    return state, b""
 
 
 def _strip_discarded_image(
-    data: bytes, state: _ImageKind, esc: bool
-) -> tuple[bytes | None, bool]:
+    data: bytes, state: _ImageKind, pending: bytes
+) -> tuple[bytes | None, bytes]:
     """Strip discarded image bytes from `data`, preserving a split aborting ESC."""
-    if esc:
+    if pending == b"\x1b":
         if not data:
-            return None, True
-        return (data[1:], False) if data[0] == 0x5C else (b"\x1b" + data, False)
+            return None, b"\x1b"
+        return (data[1:], b"") if data[0] == 0x5C else (b"\x1b" + data, b"")
+    if pending == b"\xc2":
+        if not data:
+            return None, b"\xc2"
+        if data[0] == 0x9C:
+            return data[1:], b""
     pattern = _IMAGE_END_OSC if state == "osc" else _IMAGE_END_ST
-    match = pattern.search(data)
-    if match is None:
-        return None, False
-    pos = match.start()
-    if data[pos] != 0x1B:
-        return data[pos + 1 :], False
-    if pos + 1 >= len(data):
-        return None, True
-    return (data[pos + 2 :], False) if data[pos + 1] == 0x5C else (data[pos:], False)
+    i = 0
+    while i < len(data):
+        match = pattern.search(data, i)
+        if match is None:
+            return None, b""
+        pos = match.start()
+        byte = data[pos]
+        if byte == 0xC2:
+            if pos + 1 >= len(data):
+                return None, b"\xc2"
+            if data[pos + 1] == 0x9C:
+                return data[pos + 2 :], b""
+            i = pos + 1
+            continue
+        if byte == 0x1B:
+            if pos + 1 >= len(data):
+                return None, b"\x1b"
+            return (
+                (data[pos + 2 :], b"") if data[pos + 1] == 0x5C else (data[pos:], b"")
+            )
+        return data[pos + 1 :], b""
+    return None, b""
 
 
 def _cut_past_straddling_opener(
-    segment: bytes, cut: int, state: _ImageKind | None, esc: bool
-) -> tuple[int, _ImageKind | None, bool]:
+    segment: bytes, cut: int, state: _ImageKind | None, pending: bytes
+) -> tuple[int, _ImageKind | None, bytes]:
     """Advance `cut` past any image opener that straddles it outside an open image."""
-    next_state, next_esc = _advance_image_state(segment[:cut], state, esc)
+    next_state, next_pending = _advance_image_state(segment[:cut], state, pending)
     if next_state is not None:
-        return cut, next_state, next_esc
+        return cut, next_state, next_pending
     for opener, kind in _IMAGE_OPENERS:
         start = max(0, cut - len(opener) + 1)
         for pos in range(start, cut):
             end = pos + len(opener)
             if end > cut and segment.startswith(opener, pos):
-                if _advance_image_state(segment[:pos], state, esc)[0] is None:
-                    return end, kind, False
-    return cut, next_state, next_esc
+                if _advance_image_state(segment[:pos], state, pending)[0] is None:
+                    return end, kind, b""
+    return cut, next_state, next_pending
 
 
 class ScrollbackBuffer:
@@ -181,19 +212,19 @@ class ScrollbackBuffer:
         self._appended_bytes = 0
         self._trailing_partial = False
         self._discard_image: _ImageKind | None = None
-        self._discard_esc = False
+        self._discard_pending = b""
 
     def _consume_discarded(self, chunk: bytes) -> bytes | None:
         if self._discard_image is None:
             return chunk
-        remainder, esc = _strip_discarded_image(
-            chunk, self._discard_image, self._discard_esc
+        remainder, pending = _strip_discarded_image(
+            chunk, self._discard_image, self._discard_pending
         )
         if remainder is None:
-            self._discard_esc = esc
+            self._discard_pending = pending
             return None
         self._discard_image = None
-        self._discard_esc = False
+        self._discard_pending = b""
         return remainder or None
 
     def _strip_discarded_front(self) -> None:
@@ -225,16 +256,16 @@ class ScrollbackBuffer:
             while len(candidate) > self.max_bytes:
                 while self._lines:
                     dropped = self._lines.popleft()
-                    self._discard_image, self._discard_esc = _advance_image_state(
-                        dropped, self._discard_image, self._discard_esc
+                    self._discard_image, self._discard_pending = _advance_image_state(
+                        dropped, self._discard_image, self._discard_pending
                     )
                 self._total_bytes = 0
-                cut, self._discard_image, self._discard_esc = (
+                cut, self._discard_image, self._discard_pending = (
                     _cut_past_straddling_opener(
                         candidate,
                         len(candidate) - self.max_bytes,
                         self._discard_image,
-                        self._discard_esc,
+                        self._discard_pending,
                     )
                 )
                 candidate = self._consume_discarded(candidate[cut:])
@@ -264,8 +295,8 @@ class ScrollbackBuffer:
         ):
             dropped = self._lines.popleft()
             self._total_bytes -= len(dropped)
-            self._discard_image, self._discard_esc = _advance_image_state(
-                dropped, self._discard_image, self._discard_esc
+            self._discard_image, self._discard_pending = _advance_image_state(
+                dropped, self._discard_image, self._discard_pending
             )
         self._strip_discarded_front()
 
@@ -286,9 +317,9 @@ class ScrollbackBuffer:
         return self._appended_bytes
 
     @property
-    def discard_state(self) -> tuple[_ImageKind | None, bool]:
+    def discard_state(self) -> tuple[_ImageKind | None, bytes]:
         """Unclosed discarded image state at the end of the buffer."""
-        return self._discard_image, self._discard_esc
+        return self._discard_image, self._discard_pending
 
 
 class TerminalSubscription:
@@ -304,7 +335,7 @@ class TerminalSubscription:
         unsubscribe: Callable[["TerminalSubscription"], None],
         on_delivered: Callable[[int], None],
         discard_image: _ImageKind | None = None,
-        discard_esc: bool = False,
+        discard_pending: bytes = b"",
     ) -> None:
         self.sized_scrollback = scrollback
         self.sized_undelivered = undelivered
@@ -315,7 +346,7 @@ class TerminalSubscription:
         self._pending_bytes = 0
         self._unsubscribe = unsubscribe
         self._discard_image = discard_image
-        self._discard_esc = discard_esc
+        self._discard_pending = discard_pending
         self._closed = False
 
     @property
@@ -329,14 +360,14 @@ class TerminalSubscription:
     def publish(self, event: TerminalEvent) -> None:
         if isinstance(event, TerminalOutput):
             if self._discard_image is not None:
-                remainder, esc = _strip_discarded_image(
-                    event.data, self._discard_image, self._discard_esc
+                remainder, pending = _strip_discarded_image(
+                    event.data, self._discard_image, self._discard_pending
                 )
                 if remainder is None:
-                    self._discard_esc = esc
+                    self._discard_pending = pending
                     return
                 self._discard_image = None
-                self._discard_esc = False
+                self._discard_pending = b""
                 if not remainder:
                     return
                 event = TerminalOutput(remainder, event.end_offset)
@@ -515,7 +546,7 @@ class PtyProcess:
         snapshot = self._scrollback.snapshot()
         snapshot_start = self._scrollback.appended_bytes - len(snapshot)
         replayed = max(0, min(len(snapshot), self._delivered_bytes - snapshot_start))
-        discard_image, discard_esc = self._scrollback.discard_state
+        discard_image, discard_pending = self._scrollback.discard_state
         subscription = TerminalSubscription(
             self._sized(snapshot[:replayed], snapshot_start),
             self._sized(snapshot[replayed:], snapshot_start + replayed),
@@ -524,7 +555,7 @@ class PtyProcess:
             self._subscribers.discard,
             self._mark_delivered,
             discard_image=discard_image,
-            discard_esc=discard_esc,
+            discard_pending=discard_pending,
         )
         if self.exited:
             subscription.publish(TerminalExit(self.exit_code))

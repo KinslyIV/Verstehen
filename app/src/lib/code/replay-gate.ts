@@ -29,14 +29,17 @@ export function createReplayGate(terminal: Pick<Terminal, 'write' | 'resize'>, o
 		drain();
 	};
 
-	const afterFlush = (action?: () => void) => {
+	/** Defer out of xterm's `_innerWrite` so a queued resize cannot wipe its write buffer mid-loop. */
+	const flushWith = (data: string, action?: () => void) => {
 		waiting = true;
-		terminal.write('', () => {
-			waiting = false;
-			hasUnflushedWrite = false;
-			if (disposed) return;
-			action?.();
-			drain();
+		terminal.write(data, () => {
+			queueMicrotask(() => {
+				waiting = false;
+				hasUnflushedWrite = false;
+				if (disposed) return;
+				action?.();
+				drain();
+			});
 		});
 	};
 
@@ -49,32 +52,25 @@ export function createReplayGate(terminal: Pick<Terminal, 'write' | 'resize'>, o
 				hasUnflushedWrite = true;
 			} else if (step.kind === 'resize') {
 				if (hasUnflushedWrite) {
-					afterFlush();
+					flushWith('');
 					return;
 				}
 				queue.shift();
 				terminal.resize(step.size.cols, step.size.rows);
 			} else if (step.kind === 'reset') {
 				queue.shift();
-				waiting = true;
-				terminal.write('\x18\x1bc', () => {
-					waiting = false;
-					hasUnflushedWrite = false;
-					if (disposed) return;
-					step.after?.();
-					drain();
-				});
+				flushWith('\x18\x1bc', step.after);
 				return;
 			} else if (step.kind === 'end') {
 				queue.shift();
-				afterFlush(() => {
+				flushWith('', () => {
 					replaying = false;
 					if (!awaitingSettle) onLive();
 				});
 				return;
 			} else {
 				queue.shift();
-				afterFlush(() => {
+				flushWith('', () => {
 					awaitingSettle = false;
 					onLive();
 				});

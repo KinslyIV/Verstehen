@@ -28,6 +28,10 @@ alternative, and the consequence, until the user reviews them at the end of the 
   internals or shrink `kittySizeLimit` below 4K uncompressed frames. Consequence: heavy Kitty
   uploads within one live connection are not strictly bounded by the 128 MB rendered cap when
   entries have placements.
+- Leave upstream `@xterm/addon-image`'s async SIXEL WASM initialization (`DecoderAsync` inside
+  private `SixelHandler`) unpatched because the addon exposes no public readiness API. Alternative:
+  monkey-patch private `_handlers`/`_dec` fields. Consequence: a cold-start SIXEL replay before
+  WASM finishes initializing on a cached-settings pane can drop the first SIXEL image.
 
 **Terminal look.**
 
