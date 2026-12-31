@@ -2,7 +2,7 @@
 
 import asyncio
 from collections.abc import Awaitable, Callable
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from .contract import (
     KEPT_REVISIONS,
@@ -11,7 +11,7 @@ from .contract import (
     positive,
     visualizer_id,
 )
-from .instructions import agent_instructions
+from .instructions import CODE_INSTRUCTIONS, agent_instructions
 from .runtime import Runtime
 from .store import Store
 
@@ -27,6 +27,10 @@ MAINTENANCE_FAILED = (
     "Preferences saved, but runtime maintenance failed. Check the pending batch in "
     "settings and retry Discard staged packages before restarting."
 )
+
+if TYPE_CHECKING:
+    from .code_notebooks import CodeNotebookService
+    from .project_servers import ProjectServers
 
 Emit = Callable[[str, Any], None]
 
@@ -48,12 +52,17 @@ class MarimoService:
         self.revoked = asyncio.Event()
         self.maintenance = asyncio.Lock()
         self.suspend_verified = not self.settings.trust_local_python
+        self.projects: "ProjectServers | None" = None
+        self.code: "CodeNotebookService | None" = None
 
     def values(self) -> dict[str, Any]:
         return self.settings.model_dump(mode="json", by_alias=True)
 
     def instructions(self) -> str:
         return agent_instructions(self.settings)
+
+    def code_instructions(self) -> str:
+        return CODE_INSTRUCTIONS
 
     def require_trust(self) -> None:
         if not self.settings.trust_local_python:
@@ -127,8 +136,20 @@ class MarimoService:
                 return await self.install(package_list(fields(value).get("packages")))
             case "discard-staged-packages":
                 return await self.runtime.discard_staged_packages()
+            case "code-state":
+                return await self.code_service.state(fields(value))
+            case "code-open":
+                return await self.code_service.open(fields(value))
+            case "code-reload":
+                return await self.code_service.reload(fields(value))
             case _:
                 raise ValueError(f"Unknown operation: {operation}")
+
+    @property
+    def code_service(self) -> "CodeNotebookService":
+        if self.code is None:
+            raise ValueError("Code notebooks are not available")
+        return self.code
 
     def source(self, args: dict[str, Any]) -> dict[str, Any]:
         """The head record with its code, or one revision's code when one is named."""
@@ -177,6 +198,8 @@ class MarimoService:
                     self.revoked.set()
                     self.revoked = asyncio.Event()
             try:
+                if not trust and self.projects is not None:
+                    await self.projects.stop_all()
                 if not trust and not self.suspend_verified:
                     await self.runtime.suspend()
                     self.suspend_verified = True

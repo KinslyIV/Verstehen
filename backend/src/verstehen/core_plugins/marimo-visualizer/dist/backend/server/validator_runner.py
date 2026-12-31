@@ -16,7 +16,9 @@ def _install_guard():
     spec.loader.exec_module(importlib.util.module_from_spec(spec))
 
 
-_install_guard()
+_PROJECT = os.environ.get("LH_PROJECT_DIR")
+if _PROJECT is None:
+    _install_guard()
 
 
 def _accept_once():
@@ -52,6 +54,9 @@ _path, _notes, _receipt, _token = sys.argv
 del sys.argv[2:]
 
 import marimo as mo  # noqa: E402
+
+if _PROJECT is not None:
+    sys.path.insert(0, _PROJECT)
 
 
 def _execute():

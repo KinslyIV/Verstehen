@@ -94,16 +94,21 @@ class Installer:
     command: tuple[str, ...]
 
 
-async def resolve_python_installer(
-    probe: Callable[[list[str]], Awaitable[bool]],
-) -> Installer | None:
-    """Prefer uv; otherwise a Python 3.10+ that can create venvs with pip."""
+def uv_commands() -> list[str]:
+    """Where uv may be: the usual install folders first, then whatever PATH finds."""
     candidates = [
         str(path)
         for path in (Path.home() / ".local/bin/uv", Path.home() / ".cargo/bin/uv")
         if path.exists()
     ]
-    for uv in [*candidates, "uv"]:
+    return [*candidates, "uv"]
+
+
+async def resolve_python_installer(
+    probe: Callable[[list[str]], Awaitable[bool]],
+) -> Installer | None:
+    """Prefer uv; otherwise a Python 3.10+ that can create venvs with pip."""
+    for uv in uv_commands():
         if await probe([uv, "--version"]):
             return Installer("uv", (uv,))
     check = (
@@ -143,8 +148,9 @@ def normalize_package_list(packages: list[str]) -> list[str]:
     return names
 
 
-def _free_port() -> int:
-    for port in (PREFERRED_PORT, 0):
+def free_port(preferred: int | None = None) -> int:
+    """A free loopback port: the preferred one (default: the lesson server's) if it is, else any."""
+    for port in (PREFERRED_PORT if preferred is None else preferred, 0):
         with socket.socket() as listener:
             listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             try:
@@ -158,7 +164,7 @@ def _free_port() -> int:
     raise RuntimeError("Failed to allocate a local port")
 
 
-def _kill_group(process: asyncio.subprocess.Process) -> None:
+def kill_group(process: asyncio.subprocess.Process) -> None:
     try:
         os.killpg(process.pid, signal.SIGKILL)
     except ProcessLookupError:
@@ -180,7 +186,7 @@ def _claim(data_dir: Path) -> int:
     return descriptor
 
 
-def _client() -> httpx.AsyncClient:
+def local_client() -> httpx.AsyncClient:
     return httpx.AsyncClient(trust_env=False, follow_redirects=False)
 
 
@@ -243,6 +249,15 @@ class Runtime:
         )
 
     @property
+    def lock_descriptor(self) -> int | None:
+        """The ownership lock that every child of this runtime inherits."""
+        return self._lock_descriptor
+
+    def note_uncertain_descendants(self) -> None:
+        """A child outside this runtime was killed by force, so release only after a restart."""
+        self._uncertain_descendants = True
+
+    @property
     def _python(self) -> Path:
         return env_python(self._data_dir, self._env.active)
 
@@ -272,6 +287,20 @@ class Runtime:
                 lambda task: None if task.cancelled() else task.exception()
             )
         return await asyncio.shield(self._starting)
+
+    async def ensure_environment(self, settings: Settings) -> Path:
+        """Bootstrap the managed venv when it is missing, without starting its server."""
+        self._settings = dict(settings)
+
+        async def prepare() -> Status:
+            if not self._status["venvReady"]:
+                await self._bootstrap()
+                if self._server is None:
+                    self._publish(phase="idle")
+            return self.status
+
+        await self._queued(prepare)
+        return self._python
 
     async def restart(self, settings: Settings) -> Status:
         """Restart the server, adopting a staged environment if it starts successfully."""
@@ -353,7 +382,7 @@ class Runtime:
     def _on_exit(self) -> None:
         for process in (self._server, self._installer):
             if process is not None:
-                _kill_group(process)
+                kill_group(process)
 
     def _publish(self, **patch: Any) -> Status:
         self._status.update(patch)
@@ -464,7 +493,7 @@ class Runtime:
         finally:
             if not finished:
                 if probe:
-                    _kill_group(process)
+                    kill_group(process)
                 else:
                     self._force_stop(process)
                 await process.communicate()
@@ -476,7 +505,7 @@ class Runtime:
     def _force_stop(self, process: asyncio.subprocess.Process) -> None:
         # Detached descendants may outlive even a successful group kill.
         self._uncertain_descendants = True
-        _kill_group(process)
+        kill_group(process)
 
     async def _resolve_installer(self) -> Installer | None:
         return await resolve_python_installer(self._probe)
@@ -721,7 +750,7 @@ class Runtime:
 
     async def _health(self, base_url: str, timeout: float) -> dict[str, Any] | None:
         try:
-            async with _client() as client, asyncio.timeout(timeout):
+            async with local_client() as client, asyncio.timeout(timeout):
                 response = await client.get(f"{base_url}/lh-api/health")
             instance = hashlib.sha256(self._secret.encode()).hexdigest()
             if (
@@ -744,7 +773,7 @@ class Runtime:
         if self._server is not None:
             await self._stop()
         self._check_alive()
-        port = _free_port()
+        port = free_port()
         self._require_permitted(promotion)
         capability = secrets.token_hex(32)
         base_url = f"http://{HOST}:{port}/r/{capability}"
@@ -892,7 +921,7 @@ class Runtime:
         status = await self.ensure_ready(settings)
         if self._closed or epoch != self._epoch:
             raise RuntimeError("Trusted local Python is disabled")
-        async with _client() as client, asyncio.timeout(timeout):
+        async with local_client() as client, asyncio.timeout(timeout):
             return await client.post(
                 f"{status['baseUrl']}/lh-api/{route}",
                 json={"code": code},

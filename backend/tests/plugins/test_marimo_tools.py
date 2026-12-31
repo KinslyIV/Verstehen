@@ -330,10 +330,10 @@ def test_teacher_and_practice_call_the_tools_and_their_cards_get_the_details(
 
     async def scenario():
         async with _activated(backend, tmp_path) as plugin:
-            assert all(
-                item.agents == ("teacher", "practice")
-                for item in plugin.context.contributions
-            )
+            assert {item.agents for item in plugin.context.contributions} == {
+                ("teacher", "practice"),
+                ("code",),
+            }
             agent = Agent(FunctionModel(respond), tools=plugin.tools())
             result = await agent.run("show me")
             returned = [

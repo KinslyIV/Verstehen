@@ -412,7 +412,7 @@ class FakeContext:
         self.data_directory = data_directory
         self.cleanups: list[Callable[[], Any]] = []
         self.register_instructions = self.register_tools = lambda *args: None
-        self.expose = self.emit = lambda *args: None
+        self.expose = self.emit = self.on = self.keep_alive = lambda *args: None
 
     async def close(self) -> None:
         for cleanup in reversed(self.cleanups):

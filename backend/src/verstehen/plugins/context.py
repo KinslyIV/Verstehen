@@ -125,6 +125,7 @@ class PluginContext:
         resolve_code_call: ResolveCodeCall | None = None,
         existing_sessions: ExistingSessions | None = None,
         touch_activity: Callable[[], None] | None = None,
+        window_count: Callable[[], int] | None = None,
     ):
         self.id = plugin_id
         self.directory = directory
@@ -135,6 +136,7 @@ class PluginContext:
         self.resolve_code_call = resolve_code_call
         self.existing_session_ids = existing_sessions
         self.touch_activity = touch_activity
+        self.window_count = window_count
         self.teardown: asyncio.Future[list[str]] | None = None
         self.cleanup_lock = threading.Lock()
         self.cleanups: list[Cleanup] = []
@@ -308,6 +310,12 @@ class PluginContext:
         """
         if not self.closed and self.touch_activity is not None:
             self.touch_activity()
+
+    def window_open(self) -> bool:
+        """Whether a Verstehen window is attached right now; a plugin that serves pages to an outside
+        browser can offer its link only when none is.
+        """
+        return self.window_count is not None and self.window_count() > 0
 
     def known_agents(self, agents: Sequence[AgentName]) -> tuple[AgentName, ...]:
         if isinstance(agents, str) or not agents:

@@ -13,9 +13,12 @@ from .notebook_ast import find_apps, is_attribute, is_run_guard
 from .validators import run_connected
 
 MAX_SOURCE_BYTES = 200_000
+LESSON_RUN_SECONDS = 12
+PROJECT_RUN_SECONDS = 60
+FILENAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,80}\.py")
 
 
-def brief_failure(text, code):
+def brief_failure(text, code, filename="visualizer.py"):
     """The error and the lesson line that caused it. The full traceback costs tokens."""
     found = list(
         re.finditer(
@@ -31,7 +34,7 @@ def brief_failure(text, code):
         for n in ast.walk(ast.parse(code))
         if isinstance(n, ast.FunctionDef) and n.name.startswith("lh_")
     ]
-    lines = [int(n) for n in re.findall(r'visualizer\.py", line (\d+)', text)]
+    lines = [int(n) for n in re.findall(rf'{re.escape(filename)}", line (\d+)', text)]
     lines = [
         n
         for n in lines
@@ -41,8 +44,13 @@ def brief_failure(text, code):
     return message + (f"\nAt: {at[:240]}" if at and at != "app.run()" else "")
 
 
-async def validate(validators, request, data):
+async def validate(validators, request, data, *, project=False):
+    """In a project, layout findings are warnings and a run may take 60 seconds, not 12."""
     start = time.perf_counter()
+    filename = str(data.get("filename"))
+    if not FILENAME.fullmatch(filename):
+        filename = "visualizer.py"
+    limit = PROJECT_RUN_SECONDS if project else LESSON_RUN_SECONDS
     warnings = []
 
     def reply(**kwargs):
@@ -66,7 +74,7 @@ async def validate(validators, request, data):
             raise ValueError(
                 "Expected import marimo, app = marimo.App(...) and @app.cell functions"
             )
-        engine = Linter()._rule_engine_for_file("visualizer.py")
+        engine = Linter()._rule_engine_for_file(filename)
         diagnostics = await engine.check_notebook(notebook, code)
         errors = []
         for d in diagnostics:
@@ -79,7 +87,9 @@ async def validate(validators, request, data):
         # Reject static layout violations before starting a Python subprocess.
         layout_errors, layout_warnings = audit_layout_quality(tree)
         warnings.extend(layout_warnings)
-        if layout_errors:
+        if project:
+            warnings.extend(layout_errors)
+        elif layout_errors:
             return reply(ok=False, stage="layout", error="; ".join(layout_errors))
         # A missing run guard would let Python silently skip every cell.
         if not any(
@@ -93,13 +103,17 @@ async def validate(validators, request, data):
         ):
             code += "\napp.run()\n"
         stage = "runtime"
-        timeout = min(12, max(0.1, float(data.get("timeoutSeconds", 12))))
+        timeout = min(limit, max(0.1, float(data.get("timeoutSeconds", limit))))
         report = {}
-        error = await run_connected(validators, request, code, timeout, report)
+        error = await run_connected(
+            validators, request, code, timeout, report, filename
+        )
         warnings.extend(f"Interaction note {note}" for note in report.get("notes", ()))
         if error:
-            return reply(ok=False, stage=stage, error=brief_failure(error, code))
-        if NOTHING_SHOWN in warnings:
+            return reply(
+                ok=False, stage=stage, error=brief_failure(error, code, filename)
+            )
+        if NOTHING_SHOWN in warnings and not project:
             warnings.remove(NOTHING_SHOWN)
             return reply(ok=False, stage="layout", error=NOTHING_SHOWN)
         return reply(ok=True, sliders=report.get("tested", 0))

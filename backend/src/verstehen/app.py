@@ -614,6 +614,7 @@ def create_app(
                 touch_activity=lambda: getattr(
                     app.state, "touch_activity", lambda: None
                 )(),
+                window_count=lambda: getattr(app.state, "window_count", lambda: 0)(),
             )
 
             async def read_accounts_status() -> list[ChatAccountStatus]:

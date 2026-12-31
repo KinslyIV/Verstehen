@@ -545,6 +545,17 @@ def test_keeping_alive_after_the_plugin_stopped_does_nothing(tmp_path: Path):
     assert touched == [1]
 
 
+def test_a_plugin_can_ask_whether_a_window_is_open(tmp_path: Path):
+    windows = [0]
+    plain = PluginContext("p", tmp_path, tmp_path, lambda *args: None)
+    counted = PluginContext(
+        "p", tmp_path, tmp_path, lambda *args: None, window_count=lambda: windows[0]
+    )
+    assert not plain.window_open() and not counted.window_open()
+    windows[0] = 2
+    assert counted.window_open()
+
+
 def test_a_tool_can_tell_the_window_which_session_an_item_arrived_in(tmp_path: Path):
     with start(tmp_path, "code-notebook") as backend:
         session_id, _ = open_pane(backend, tmp_path)
