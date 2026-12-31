@@ -162,12 +162,13 @@ export class LessonItem {
     sync() {
         const { session } = this;
         const home = session.homeOf(this.id);
-        this.card.setDocked(home === "panel");
         const shown = home === "panel" && session.panel && session.shownId() === this.id;
+        // The card's slot must be on screen while the frame leaves it, and hidden only afterwards.
         if (home === "card")
-            this.relocate({ place: "card", host: this.card.slot });
-        else
-            this.relocate(shown ? { place: "panel", host: session.panel.host } : null);
+            this.card.setDocked(false);
+        this.relocate(home === "card" ? { place: "card", host: this.card.slot } : shown ? { place: "panel", host: session.panel.host } : null);
+        if (home === "panel")
+            this.card.setDocked(true);
     }
     release() {
         this.instance?.stop();
