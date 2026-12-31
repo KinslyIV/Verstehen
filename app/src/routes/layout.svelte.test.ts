@@ -2426,3 +2426,21 @@ test('an_item_that_asks_not_to_open_the_panel_only_dots_its_tab', async () => {
 	await expect.element(page.getByTestId('panel-toggle-dot')).toBeVisible();
 	await expect.element(toggleRightPanel()).toHaveAttribute('aria-expanded', 'false');
 });
+
+test('the_lesson_demos_setting_defaults_to_conversation_is_remembered_and_is_not_offered_on_a_phone', async () => {
+	const { default: Settings } = await import('#lib/components/settings.svelte');
+	const screen = await render(Settings);
+	const conversation = screen.getByRole('button', { name: 'Conversation', exact: true });
+	const sidePanel = screen.getByRole('button', { name: 'Side panel', exact: true });
+	await expect.element(screen.getByText('Show lesson demos in')).toBeVisible();
+	await expect.element(conversation).toHaveAttribute('aria-pressed', 'true');
+	await sidePanel.click();
+	await expect.element(sidePanel).toHaveAttribute('aria-pressed', 'true');
+	expect(localStorage.getItem('verstehen-lesson-demos-in')).toBe('panel');
+	await conversation.click();
+	expect(localStorage.getItem('verstehen-lesson-demos-in')).toBeNull();
+	await screen.unmount();
+	await page.viewport(400, 800);
+	const phone = await render(Settings);
+	await expect.element(phone.getByText('Show lesson demos in')).not.toBeInTheDocument();
+});
