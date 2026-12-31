@@ -24,9 +24,16 @@ from verstehen.sidechat.helper import (
     compose_side_chat_instructions,
     stream_side_answer,
 )
-from verstehen.sidechat.inputs import SideAskInput, clip
+from verstehen.sidechat.inputs import SideAskInput
 from verstehen.sidechat.lesson import side_chat_lesson_delta, side_chat_lesson_document
-from verstehen.sidechat.segments import side_segment_id
+from verstehen.sidechat.live import (
+    LIVE_BEING_REVERTED,
+    LIVE_NO_LESSON,
+    LIVE_NO_SEGMENT,
+    LiveLesson,
+    live_lesson_context,
+)
+from verstehen.sidechat.segments import segment_anchor, side_segment_id
 from verstehen.sidechat.turns import (
     SideModelTurn,
     side_chat_lesson_instructions,
@@ -37,7 +44,6 @@ from verstehen.store.entries import EntriesStore, Entry
 from verstehen.store.sessions import SessionsStore
 from verstehen.store.settings import SettingsStore
 from verstehen.store.side_chats import (
-    SideAnchor,
     SideChatsStore,
     SideExchange,
     SideThread,
@@ -49,7 +55,6 @@ from verstehen.teaching.compaction import (
     text_chars,
 )
 from verstehen.teaching.files.read import image_blobs_exist
-from verstehen.teaching.prose import teacher_prose
 
 logger = logging.getLogger(__name__)
 SIZE_ERROR = "This side conversation and lesson exceed the selected model's context window. Select a model with a larger context window."
@@ -263,6 +268,72 @@ class SideChatService:
             self.announce(session_id)
             return thread
 
+    async def prepare_live(
+        self, session_id: str, *, share_with_tutor: bool = True
+    ) -> LiveLesson:
+        """Read the redacted lesson for a live call, anchored at the current teaching segment."""
+        await self.before_ask(session_id)
+        async with self.session_lock(session_id):
+            if self.closing or await self.sessions_store.get(session_id) is None:
+                raise ValueError(LIVE_NO_LESSON)
+            entries = await self.entries_store.list(session_id)
+        segment = side_segment_id(entries)
+        if segment is None:
+            raise ValueError(LIVE_NO_SEGMENT)
+        if not share_with_tutor:
+            existing = await self.side_chats_store.for_segment(session_id, segment)
+            if existing and existing.share_with_tutor:
+                raise ValueError(
+                    "This side chat is shared. Turn off Send to main before starting a private call."
+                )
+        return LiveLesson(
+            session_id, segment_anchor(entries, segment), live_lesson_context(entries)
+        )
+
+    async def save_live(
+        self,
+        lesson: LiveLesson,
+        turns: List[tuple[Literal["user", "assistant"], str]],
+        *,
+        share_with_tutor: bool = True,
+    ) -> None:
+        """Save completed speech without changing the existing thread’s sharing setting.
+        The tutor gets shared exchanges once, with its next turn; a deleted or rewound lesson raises ValueError."""
+        session_id = lesson.session_id
+        exchanges = [
+            SideExchange(role=role, text=text) for role, text in turns if text.strip()
+        ]
+        if not exchanges:
+            return
+        async with self.session_lock(session_id):
+            entries = [] if self.closing else await self.entries_store.list(session_id)
+            if (
+                not any(
+                    entry.entry_id == lesson.anchor.entry_id
+                    and entry.kind == "assistant"
+                    for entry in entries
+                )
+                or await self.sessions_store.get(session_id) is None
+            ):
+                raise ValueError(LIVE_NO_LESSON)
+            thread = await self.side_chats_store.for_segment(
+                session_id, lesson.anchor.entry_id
+            ) or SideThread(
+                id=f"side_{lesson.anchor.entry_id}",
+                anchor=lesson.anchor,
+                share_with_tutor=share_with_tutor,
+            )
+            if thread.share_with_tutor and not share_with_tutor:
+                raise ValueError(
+                    "Sharing changed during Live. The private transcript was not saved."
+                )
+            if self.reserved(session_id, thread):
+                raise ValueError(LIVE_BEING_REVERTED)
+            await self.side_chats_store.append_many(session_id, thread, exchanges)
+            if await self.side_chats_store.get(session_id, thread.id) is None:
+                raise ValueError(LIVE_NO_LESSON)
+            self.announce(session_id)
+
     async def ask(
         self, session_id: str, input: SideAskInput
     ) -> SideThread | SideChatRefused:
@@ -301,26 +372,9 @@ class SideChatService:
                     )
                 target = await self.side_chats_store.for_segment(session_id, segment)
                 if target is None:
-                    source = next(
-                        (
-                            entry
-                            for entry in entries
-                            if entry.entry_id == segment and entry.kind == "assistant"
-                        ),
-                        None,
-                    )
-                    prose = (
-                        "\n\n".join(teacher_prose(source, entries))
-                        if source and source.kind == "assistant"
-                        else ""
-                    )
                     target = SideThread(
                         id=f"side_{segment}",
-                        anchor=SideAnchor(
-                            entry_id=segment,
-                            block_text=clip(prose, 4000, ellipsis=False)
-                            or "This teaching segment and its associated question.",
-                        ),
+                        anchor=segment_anchor(entries, segment),
                         share_with_tutor=input.share_with_tutor,
                     )
             if target is None:

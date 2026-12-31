@@ -18,7 +18,7 @@ Backend, `backend/src/verstehen/`:
 | [`terminal/fonts.py`](../../backend/src/verstehen/terminal/fonts.py) | monospace font listing and font-file resolution through fontconfig |
 | [`terminal/folder_picker.py`](../../backend/src/verstehen/terminal/folder_picker.py), [`desktop/folder_picker.py`](../../backend/src/verstehen/desktop/folder_picker.py) | the `FolderPicker` protocol and a fixed-answer picker; the Qt dialog bridge |
 | [`api/code.py`](../../backend/src/verstehen/api/code.py), [`api/terminal_ws.py`](../../backend/src/verstehen/api/terminal_ws.py) | Code and terminal routes; the WebSocket |
-| [`api/mcp.py`](../../backend/src/verstehen/api/mcp.py), [`api/code_agent.py`](../../backend/src/verstehen/api/code_agent.py) | the agents' routes: `/api/code/mcp` (stateless streamable-HTTP MCP, tools from [`teaching/chat/knowledge_tools.py`](../../backend/src/verstehen/teaching/chat/knowledge_tools.py)) and `POST /api/code/agent-turn` (the end-of-turn hook); both take the pane's bearer token instead of the window cookie |
+| [`api/mcp.py`](../../backend/src/verstehen/api/mcp.py), [`api/code_agent.py`](../../backend/src/verstehen/api/code_agent.py) | the agents' routes: `/api/code/mcp` (stateless streamable-HTTP MCP exposing the 8 read-only tools from [`teaching/chat/knowledge_tools.py`](../../backend/src/verstehen/teaching/chat/knowledge_tools.py), `syllabus_tools.py`, and `session_search.py`, with pane `session_id` context) and `POST /api/code/agent-turn` (the end-of-turn hook that also retains prose in `code_agent_messages`); both take the pane's bearer token instead of the window cookie |
 | [`store/code_sessions.py`](../../backend/src/verstehen/store/code_sessions.py) | `CodeSessionsStore`, `CodeAgentConversationsStore` |
 
 Frontend, `app/src/lib/code/`: `code-page.svelte` (tabs, split, one top bar), `terminal-pane.svelte`
@@ -111,10 +111,13 @@ and the xterm cache), `live-xterm.svelte.ts` (xterm.js and its socket), `reconne
   row. Removing a pane from the layout deletes its resume row, deleting the session cascades.
 - **History and extraction.** The same record also adds the conversation to `code_agent_conversation_history`
   (migration `0015`, never synced), which closing a pane, a missing transcript, or a new id from `/clear` or `/new`
-  never changes. After recording, the route publishes `chats-changed` (so the Code page's coverage ring rereads) and
-  calls `ExtractionService.trigger` (outside the lock). Extraction and coverage read embedded history
-  from the agent's transcript files and include any prose retained by an external activation
-  ([graph](graph.md)).
+  never changes. Outside the lock, the hook also reads the transcript file off the event loop and
+  retains learner and agent prose in `code_agent_messages` (migration `0037`, never synced), skipping
+  the insert atomically if the matching external conversation is paused. Unreadable transcripts still
+  return 204. After recording, the route publishes `chats-changed` (so the Code page's coverage ring
+  rereads) and calls `ExtractionService.trigger` (outside the lock). Extraction, coverage,
+  `read_session`, and search merge `code_agent_messages` with `external_code_messages` and unpaused
+  disk fallbacks ([graph](graph.md)).
 - **Resume** happens only for a recorded conversation whose transcript file still exists; otherwise a new
   conversation starts, the row is dropped, and the reconcile or restore answer carries the pane's `notice`
   ("Previous conversation not found, started a new one"), shown above the terminal until dismissed. The app's own port
@@ -142,15 +145,21 @@ the pause. Before activation the agent can already read sessions and the knowled
 The saved transcript remains on the laptop. Extraction can send its prose to the configured
 model and resulting knowledge can sync.
 
-Register `verstehen mcp` as a local stdio server in a generic client. It exposes the same four
-knowledge tools as embedded panes, plus `get_teaching_instructions` and `submit_conversation`.
-The latter takes an absolute project directory, a globally unique stable conversation id
-and the entire available sequence of user and assistant messages with stable ids. A generic
-client controls what it submits. Verstehen cannot reconstruct omitted messages or verify
-that text a client labels as assistant prose is actually prose.
+Register `verstehen mcp` as a local stdio server in a generic client. It exposes 10 tools: the 8
+read-only tools shared with embedded panes (`list_sessions_and_folders`, `list_graph_nodes`,
+`read_graph_node`, `read_session` including Code prose, `grep_sessions` across `teach`, `practice`,
+`chat`, and `code`, `read_folder_syllabus`, `get_current_session`, and `list_attached_files`), plus
+`get_teaching_instructions` and `submit_conversation`. The latter takes an absolute project
+directory, a globally unique stable conversation id and the entire available sequence of user and
+assistant messages with stable ids. A generic client controls what it submits. Verstehen cannot
+reconstruct omitted messages or verify that text a client labels as assistant prose is actually
+prose.
 
-Installed integrations run `verstehen mcp --native`. They only see the knowledge tools.
-The separate hook path activates teaching in one conversation and reports subsequent turns.
+Installed integrations run `verstehen mcp --native`. They see only the 8 read-only tools. The
+stdio bridge sends `os.getcwd()` as raw bytes in `X-Verstehen-Cwd` on `mcp` requests so
+`get_current_session` and `list_attached_files` work without arguments (embedded panes supply their
+`session_id` via their bearer token); both set `current_mcp_context` per request and never create
+sessions. The separate hook path activates teaching in one conversation and reports subsequent turns.
 An embedded pane already has its own integration. The global registration hides its tools
 there and its hooks ignore the pane. No local client needs a window cookie or a fixed port.
 The [stdio bridge](../../backend/src/verstehen/agent_client.py) discovers the backend on each

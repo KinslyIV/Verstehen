@@ -316,6 +316,21 @@ class Server:
 
         return {}, echo
 
+    def thread_realtime_start(self, params: dict):
+        thread = self.thread(params)
+        reply = take_reply(thread)
+
+        def speak() -> None:
+            thread.notify("thread/realtime/sdp", sdp="test answer")
+            for event in reply.get("voice", []):
+                thread.notify("thread/realtime/" + event["method"], **event["params"])
+
+        return {}, speak
+
+    def thread_realtime_stop(self, params: dict):
+        thread = self.thread(params)
+        return {}, lambda: thread.notify("thread/realtime/closed", reason=None)
+
     def thread_unsubscribe(self, params: dict):
         self.thread(params)
         del self.threads[params["threadId"]]

@@ -16,7 +16,10 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field
 
 from verstehen.graph.auditor import prepare_auditor_review, review_tool
-from verstehen.graph.code_transcripts import read_history
+from verstehen.graph.code_transcripts import (
+    load_code_session_history,
+    read_history,
+)
 from verstehen.graph.coverage import (
     Coverage,
     CoverageSlot,
@@ -276,12 +279,11 @@ class ExtractionService:
         self, session_id: str, coverage_rows: list[CoverageEntry]
     ) -> tuple[Coverage, int, list[str]]:
         """The coverage of a Code session's readable transcripts, their message count, and why any was unreadable."""
-        history = await self.conversations_store.history(session_id)
-        retained, paused = await self.external_conversations_store.history_with_pauses(
-            session_id
+        history = await load_code_session_history(
+            session_id, self.conversations_store, self.external_conversations_store
         )
         messages, unreadable = await asyncio.to_thread(
-            read_history, history, retained, paused
+            read_history, history.conversations, history.retained, history.paused
         )
         inherited: set[str] = set()
         if messages:

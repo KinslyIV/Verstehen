@@ -13,6 +13,7 @@ from verstehen.store.entries import (
     format_user_entry_text,
     image_count_note,
 )
+from verstehen.store.external_conversations import TranscriptMessage
 from verstehen.teaching.phases import probe_done_result_ids
 from verstehen.teaching.plan.history import result_tree
 from verstehen.teaching.plan.tree import PlanTree
@@ -95,7 +96,8 @@ def _format_question_answer(result: ToolResultEntry) -> str | None:
     return f"{header}\n[ANSWER] {body}"
 
 
-def _extract_readable_items(entries: Sequence[Entry]) -> list[str]:
+def readable_items(entries: Sequence[Entry]) -> list[str]:
+    """One text per conversation item; an item's index is `read_session`'s `offset`."""
     succeeded_calls: set[str] = set()
     plan_trees: dict[str, PlanTree] = {}
     corrections = assessment_corrections(entries)
@@ -256,6 +258,12 @@ def _extract_readable_items(entries: Sequence[Entry]) -> list[str]:
     return items
 
 
+def code_item(message: TranscriptMessage) -> str:
+    """A Code session's prose message as one readable item."""
+    tag = "[USER]" if message.role == "learner" else "[ASSISTANT]"
+    return _strip_data_urls(f"{tag} {message.text}")
+
+
 def _serialize_transcript(
     *,
     session_id: str,
@@ -293,8 +301,29 @@ def format_session_transcript(
     title: str = "",
     kind: str = "teach",
 ) -> str:
+    """Format a session's entries with `format_transcript_items`."""
+    return format_transcript_items(
+        readable_items(entries),
+        offset,
+        limit,
+        max_chars,
+        session_id=session_id,
+        title=title,
+        kind=kind,
+    )
+
+
+def format_transcript_items(
+    items: Sequence[str],
+    offset: int = 0,
+    limit: int = DEFAULT_TRANSCRIPT_LIMIT,
+    max_chars: int = MAX_TRANSCRIPT_CHARS,
+    *,
+    session_id: str = "",
+    title: str = "",
+    kind: str = "teach",
+) -> str:
     """Format readable session items with pagination and a serialized JSON character cap."""
-    items = _extract_readable_items(entries)
     total = len(items)
     start = max(0, offset)
     clamped_limit = max(1, min(limit, MAX_TRANSCRIPT_LIMIT))

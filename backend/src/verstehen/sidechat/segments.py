@@ -2,7 +2,9 @@ from collections.abc import Sequence
 
 from pydantic import BaseModel
 
+from verstehen.sidechat.inputs import clip
 from verstehen.store.entries import Entry, ToolCallPart
+from verstehen.store.side_chats import SideAnchor
 from verstehen.teaching.practice.schemas import PRACTICE_PROBLEM_TOOL
 from verstehen.teaching.prose import failed_output_call_ids, teacher_prose
 from verstehen.teaching.questions.validation import (
@@ -88,4 +90,22 @@ def side_segments(entries: Sequence[Entry]) -> SideSegments:
         },
         entry_points=side_entry_points(entries),
         current=current,
+    )
+
+
+def segment_anchor(entries: Sequence[Entry], segment: str) -> SideAnchor:
+    """The thread anchor for a teaching segment: its first teacher message, clipped."""
+    source = next(
+        (
+            entry
+            for entry in entries
+            if entry.entry_id == segment and entry.kind == "assistant"
+        ),
+        None,
+    )
+    prose = "\n\n".join(teacher_prose(source, entries)) if source else ""
+    return SideAnchor(
+        entry_id=segment,
+        block_text=clip(prose, 4000, ellipsis=False)
+        or "This teaching segment and its associated question.",
     )

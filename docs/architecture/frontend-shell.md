@@ -7,6 +7,10 @@ Feature UI lives with its area (questions in [teaching](teaching.md), cards in [
 
 LearnHarness spec: behavior from LH, look from T3 Code ([overview](../learnharness/overview.md)).
 
+The Qt window prompts for microphone access for [Live voice](sidechat.md#live-voice).
+Only audio capture on the active desktop app origin can be approved. The prompt defaults
+to No. The WebRTC peer belongs to the side-chat panel.
+
 ## Code map
 
 `app/`:

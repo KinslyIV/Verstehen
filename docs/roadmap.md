@@ -155,6 +155,19 @@ are known gaps until a milestone ports them or a decision records the difference
 
 ## Known gaps
 
+- **Side chat checks under load (2026-12-31).** During Live voice verification,
+  `side-chat-share` reached the 30-second flow limit before checking delivery markers.
+  `touching_a_mermaid_diagram_quotes_its_fenced_source` timed out waiting for lazy
+  diagram rendering. The diagram appeared in the failure screenshot. The new Live
+  tests and flow passed in those runs.
+
+- **Desktop startup under load (2026-12-31).** During Live voice verification on Pixal,
+  four parallel pytest workers and a concurrent frontend build exceeded the handshake
+  deadlines in `test_sidecar_handshake_log_and_sigterm_shutdown` and
+  `test_cli_main_startup_and_health_defer_heavy_imports`. The desktop SIGTERM-during-start
+  test also found its backend still running at the deadline. All three passed in isolation.
+  The cause under load remains open. No timeouts or assertions were relaxed.
+
 Open problems found along the way. Each is fixed or decided before the milestone that touches it
 merges.
 

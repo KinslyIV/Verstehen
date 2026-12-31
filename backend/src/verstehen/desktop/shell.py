@@ -34,11 +34,12 @@ from PySide6.QtWebEngineCore import (
     QWebEngineDownloadRequest,
     QWebEngineNewWindowRequest,
     QWebEnginePage,
+    QWebEnginePermission,
     QWebEngineProfile,
     QWebEngineSettings,
 )
 from PySide6.QtWebEngineWidgets import QWebEngineView
-from PySide6.QtWidgets import QApplication, QFileDialog, QLabel, QWidget
+from PySide6.QtWidgets import QApplication, QFileDialog, QLabel, QMessageBox, QWidget
 
 from verstehen.config import TOKEN_COOKIE, resolve_data_dir
 from verstehen.desktop.backend_link import BackendLink
@@ -112,6 +113,30 @@ class ShellPage(QWebEnginePage):
         ):
             self.settings().setAttribute(attribute, False)
         self.newWindowRequested.connect(self._open_requested_window)
+
+        self.permissionRequested.connect(self._permission_requested)
+
+    @Slot(QWebEnginePermission)
+    def _permission_requested(self, permission: QWebEnginePermission) -> None:
+        if (
+            self.origin
+            and not self.server_stopped
+            and permission.origin().toString().rstrip("/") == self.origin
+            and permission.permissionType()
+            == QWebEnginePermission.PermissionType.MediaAudioCapture
+            and QMessageBox.question(
+                QApplication.activeWindow(),
+                "Live voice",
+                "Allow Verstehen to send microphone audio and lesson context to Codex? "
+                "The transcript will be saved in side chat and follow its tutor sharing setting.",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            )
+            == QMessageBox.StandardButton.Yes
+        ):
+            permission.grant()
+        else:
+            permission.deny()
 
     def show_html(self, content: str) -> None:
         """Show a page of our own; only the navigation this starts may load a data: URL."""

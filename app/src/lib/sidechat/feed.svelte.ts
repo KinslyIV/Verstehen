@@ -21,6 +21,7 @@ import { isLeaving } from '#lib/session/leaving-sessions.js';
 import { ComposerImages } from '#lib/session/composer-images.svelte.js';
 import { unsentLoss, type Unsent } from '#lib/session/revert-losses.js';
 import { changedSince, joinTexts, type FieldWork } from '#lib/session/restored-input.js';
+import { LiveVoice } from './live-voice.svelte.js';
 import { canRetry, hasHistory } from './thread.js';
 
 interface Connection {
@@ -59,11 +60,13 @@ export class SideChatFeed {
 	offCurrent = $derived.by(() => this.segmentId !== undefined && this.segmentId !== this.current());
 	canClose = $derived(this.openSegment !== undefined || this.pendingQuote !== undefined);
 	canRetryAnswer = $derived(!this.answering && canRetry(this.messages));
+	/** The live voice conversation; it ends with the feed. */
+	readonly voice: LiveVoice;
 	private imageDrafts: Record<string, ComposerImages> = {};
 	private threadsLoaded = false;
 	/** Thread id → the question being sent there; it is not saved as a draft meanwhile. */
 	private sending = $state.raw<Record<string, string>>({});
-	private shareSaves: Record<string, { confirmed: boolean; wanted: boolean }> = {};
+	private shareSaves = $state.raw<Record<string, { confirmed: boolean; wanted: boolean }>>({});
 	private connection?: Connection;
 	private lifetime = new AbortController();
 	private revision = 0;
@@ -84,6 +87,7 @@ export class SideChatFeed {
 		private working: () => string,
 		saved?: SideDrafts
 	) {
+		this.voice = new LiveVoice(sessionId, () => this.reloadAfterLive());
 		for (const [threadId, { text, images, share }] of Object.entries(saved?.threads ?? {})) {
 			this.drafts = { ...this.drafts, [threadId]: text };
 			if (share !== undefined) this.pendingShare = { ...this.pendingShare, [threadId]: share };
@@ -171,7 +175,7 @@ export class SideChatFeed {
 	 * images are cleared only once the question is saved.
 	 */
 	async send(explicitImages?: UserImage[]): Promise<boolean> {
-		if (this.answering) return false;
+		if (this.answering || this.voice.status !== 'idle') return false;
 		const sentFrom = this.threadId;
 		const text = this.draft;
 		const target = this.images;
@@ -199,6 +203,23 @@ export class SideChatFeed {
 		return asked;
 	}
 
+	/** Live talks about the current step only, and never alongside a typed answer. */
+	get canStartLive(): boolean {
+		return (
+			this.segmentId !== undefined &&
+			!this.offCurrent &&
+			!this.shareSaves[this.threadId ?? ''] &&
+			!this.answering &&
+			this.voice.status === 'idle'
+		);
+	}
+
+	startLive(): Promise<void> {
+		const { segmentId } = this;
+		if (!segmentId || !this.canStartLive) return Promise.resolve();
+		return this.voice.start({ segmentId, shareWithTutor: this.shareWithTutor });
+	}
+
 	retry(): Promise<boolean> {
 		return this.ask('', true);
 	}
@@ -206,7 +227,7 @@ export class SideChatFeed {
 	async ask(text: string, retry = false, images: UserImage[] = []): Promise<boolean> {
 		const segment = this.segmentId;
 		const threadId = this.threadId;
-		if (!segment || !threadId || this.answering) return false;
+		if (!segment || !threadId || this.answering || this.voice.status !== 'idle') return false;
 		if (!text.trim() && !retry && images.length === 0) return false;
 		const quote = this.pendingQuote;
 		const imageKey = images.map((image) => image.sha256).join();
@@ -351,6 +372,13 @@ export class SideChatFeed {
 		return null;
 	}
 
+	/** A saved call makes its thread, so the unsaved thread's Send to main choice is spent. */
+	private async reloadAfterLive(): Promise<void> {
+		await this.refresh();
+		for (const { anchor } of this.threads)
+			this.pendingShare = withoutKey(this.pendingShare, `side_${anchor.entry_id}`);
+	}
+
 	private workIn(threadId: string): FieldWork {
 		const quote = this.threadId === threadId ? this.pendingQuote : undefined;
 		return {
@@ -417,6 +445,7 @@ export class SideChatFeed {
 
 	dispose(): void {
 		this.lifetime.abort(ABORTED);
+		this.voice.dispose();
 		this.connection?.controller.abort(ABORTED);
 		for (const draft of Object.values(this.imageDrafts)) draft.clear();
 		this.imageDrafts = {};
@@ -449,7 +478,7 @@ export class SideChatFeed {
 		}
 		const confirmed = this.threads.find((known) => known.id === threadId)?.share_with_tutor ?? true;
 		const save = { confirmed, wanted: value };
-		this.shareSaves[threadId] = save;
+		this.shareSaves = { ...this.shareSaves, [threadId]: save };
 		this.showShare(threadId, value);
 		try {
 			while (save.wanted !== save.confirmed) {
@@ -468,7 +497,7 @@ export class SideChatFeed {
 				}
 			}
 		} finally {
-			delete this.shareSaves[threadId];
+			this.shareSaves = withoutKey(this.shareSaves, threadId);
 		}
 	}
 

@@ -365,9 +365,6 @@ class RewindService:
             return
         runtime.failure = None
         runtime.delivery.clear()
-        files = runtime.attached_files
-        if files is not None and any(anchor in gone for anchor, _, _ in files.updates):
-            runtime.attached_files = None
 
     def announce(self, session_id: str) -> None:
         for kind in ("chats-changed", "side-chats-changed", "jobs-changed"):

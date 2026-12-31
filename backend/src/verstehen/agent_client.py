@@ -4,6 +4,7 @@ import json
 import os
 import sys
 from collections.abc import Callable, Iterable
+from contextlib import suppress
 from typing import Any
 
 import httpx2
@@ -12,14 +13,20 @@ import httpx2
 def post_local(path: str, payload: dict[str, Any]) -> dict[str, Any] | None:
     from verstehen.local.client import connect_backend
 
+    cwd: dict[bytes, bytes] = {}
+    if path == "mcp":
+        # Raw bytes: a project path need not be ASCII. A deleted folder sends none.
+        with suppress(OSError):
+            cwd[b"X-Verstehen-Cwd"] = os.fsencode(os.getcwd())
     for attempt in range(2):
         connection = connect_backend()
         try:
             response = httpx2.post(
                 f"{connection.base_url}/api/code/external/{path}",
                 headers={
-                    "Authorization": f"Bearer {connection.token}",
-                    "Accept": "application/json, text/event-stream",
+                    b"Authorization": f"Bearer {connection.token}".encode(),
+                    b"Accept": b"application/json, text/event-stream",
+                    **cwd,
                 },
                 json=payload,
                 timeout=60,

@@ -77,7 +77,12 @@ def run_probe(
         "VERSTEHEN_DATA_DIR": str(tmp_path / "data"),
         "VERSTEHEN_SPA_DIR": str(spa_dir),
         "QT_QPA_PLATFORM": "offscreen",
-        "QTWEBENGINE_CHROMIUM_FLAGS": "--disable-gpu --no-sandbox",
+        "QTWEBENGINE_CHROMIUM_FLAGS": "--disable-gpu --no-sandbox"
+        + (
+            " --use-fake-device-for-media-stream"
+            if extra_env.get("PROBE_MICROPHONE")
+            else ""
+        ),
         # A closed window leaves its backend behind until it is idle this long.
         "VERSTEHEN_IDLE_MINUTES": "0.05",
     }
@@ -479,3 +484,31 @@ def test_the_window_reconnects_to_a_backend_a_client_started(tmp_path: Path):
         "draft": "kept",
         "health": 200,
     }
+
+
+@pytest.mark.slow
+def test_the_desktop_can_request_microphone_permission_and_offer_live_audio(
+    tmp_path: Path,
+):
+    spa = tmp_path / "spa"
+    spa.mkdir()
+    (spa / "index.html").write_text("""
+        <body>Waiting for audio<script>
+        window.refusedLinks = [];
+        async function offer() {
+            const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+            const pc = new RTCPeerConnection();
+            pc.addTrack(stream.getAudioTracks()[0], stream);
+            pc.createDataChannel('oai-events');
+            const offer = await pc.createOffer();
+            await pc.setLocalDescription(offer);
+            stream.getTracks().forEach(track => track.stop());
+            pc.close();
+            document.body.innerText = offer.sdp.includes('m=audio') ? 'Audio ready' : 'Missing audio';
+        }
+        offer().catch(error => document.body.innerText = error.message);
+        </script></body>
+    """)
+    result = run_probe(PROBE, tmp_path, spa, "0", "Audio ready", PROBE_MICROPHONE="1")
+    assert result["requested_microphone"]
+    assert result["text"] == "Audio ready"

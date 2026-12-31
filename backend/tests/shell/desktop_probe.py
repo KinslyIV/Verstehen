@@ -38,6 +38,13 @@ def main() -> int:
     shell = DesktopShell(app)
     navigations: list[str] = []
     shell.page.urlChanged.connect(lambda url: navigations.append(url.toString()))
+    if os.environ.get("PROBE_MICROPHONE"):
+
+        def answer_permission(*args, **kwargs):
+            result["requested_microphone"] = True
+            return desktop_shell.QMessageBox.StandardButton.Yes
+
+        desktop_shell.QMessageBox.question = answer_permission
     shell.show()
     overlay = shell.view.starting_overlay
     assert overlay is not None
