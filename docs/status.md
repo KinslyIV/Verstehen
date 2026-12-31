@@ -73,6 +73,9 @@ See [storage](architecture/store.md#learnharness-import-and-export).
 - Desktop: a dead or hung page no longer blocks closing or quitting, a dead page offers
   **Reload**, and two instances started together both start
   ([frontend shell](architecture/frontend-shell.md)). Not yet checked by hand on the laptop.
+- `/verstehen` in Oh My Pi no longer answers "Verstehen is unavailable": the transcript reader
+  accepts the title line Oh My Pi writes before the session header
+  ([graph](architecture/graph.md)). Not yet checked by hand inside Oh My Pi.
 - **0.4.1** is released. Reopening a Code session [replays its terminal](architecture/terminal.md)
   at the sizes the output was written for, so a narrow pane no longer loses output or cuts the
   prompt. In a short window the mouse wheel scrolls the question card again.

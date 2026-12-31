@@ -72,7 +72,7 @@ Frontend, `app/src/lib/graph/` and the `/graph` route:
   its coverage rows and any retained messages. An unreadable file is named in the coverage's `unreadable_reason`
   (not `failure_reason`, which stays a run's failure) whenever coverage is read. A recognised prose record that
   lacks a required field (Claude `uuid` or message content, a Codex message's role or content, a pi message's `id`, a prose block's
-  `text`, or a pi file whose first line is not a version 3 session header) makes the transcript unreadable, while Claude compaction summaries (`isCompactSummary`), CLI envelopes (`<command-name>` and the other
+  `text`, or a pi file whose first line is not a version 3 session header, ignoring Oh My Pi's leading title line) makes the transcript unreadable, while Claude compaction summaries (`isCompactSummary`), CLI envelopes (`<command-name>` and the other
   slash-command and local-command records, whole-record matches only), the two `[Request interrupted by user…]`
   markers, metadata, and non-prose blocks are skipped; a
   partial last record, even mid-character, is ignored. A Code `trigger` that arrives during a run is remembered and rechecked once when

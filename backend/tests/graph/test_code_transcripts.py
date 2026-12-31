@@ -75,6 +75,20 @@ def test_pi_reader_keeps_user_and_assistant_text_of_every_branch_in_file_order()
     ]
 
 
+def test_an_omp_title_line_before_the_session_header_is_skipped(tmp_path: Path):
+    title = json.dumps({"type": "title", "v": 1, "title": "Generators"}) + "\n"
+    session = (FIXTURES / "pi.jsonl").read_text()
+    path = tmp_path / "omp.jsonl"
+    path.write_text(title + session)
+    assert read_pi_transcript(path, "pi-1") == read_pi_transcript(
+        FIXTURES / "pi.jsonl", "pi-1"
+    )
+
+    path.write_text(title + session.split("\n", 1)[1])
+    with pytest.raises(TranscriptUnreadable, match="version 3 pi session"):
+        read_pi_transcript(path, "pi-1")
+
+
 def test_a_pi_file_that_is_not_a_version_3_session_is_unreadable(tmp_path: Path):
     path = tmp_path / "old.jsonl"
     path.write_text(json.dumps({"type": "session", "version": 2, "id": "x"}) + "\n")
