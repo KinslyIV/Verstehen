@@ -64,6 +64,16 @@ test('an_arrival_waits_for_its_tab_and_is_dropped_when_none_ever_appears', () =>
 	leave();
 });
 
+test('an_arrival_still_waiting_when_its_session_is_left_becomes_a_message_and_a_dot', () => {
+	const leave = sidePanelNotices.watch('s1');
+	sidePanelNotices.arrived(notice('s1', 'n1', 'notebook'));
+	leave();
+	expect(sidePanelNotices.arrivals).toEqual([]);
+	expect(sidePanelNotices.messages.map((item) => item.itemId)).toEqual(['n1']);
+	expect(sidePanelNotices.hasUnseen('s1', 'notebook')).toBe(true);
+	sidePanelNotices.forget('s1');
+});
+
 test('at_most_three_messages_stack_newest_first_and_the_oldest_leaves', () => {
 	for (const id of ['s1', 's2', 's3', 's4']) sidePanelNotices.show(notice(id));
 	expect(MAX_SIDE_PANEL_NOTICES).toBe(3);
