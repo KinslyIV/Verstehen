@@ -53,9 +53,10 @@ def admit_code_plugin(
     """
     try:
         instructions, tools = gather(chosen)
-        problem = tool_problem(tools, taken)
     except Exception as error:
-        problem = failure_text(error)
+        report(plugin_id, [f"Added nothing to a code turn: {failure_text(error)}"])
+        return None
+    problem = tool_problem(tools, taken)
     if problem:
         report(plugin_id, [f"Added nothing to a code turn: {problem}"])
         return None
@@ -91,7 +92,9 @@ def tool_problem(tools: list[Tool[None]], taken: set[str]) -> str | None:
             return f"tool name already in use: {tool.name}"
         seen.add(tool.name)
         if tool.takes_ctx:
-            return f"tool {tool.name} takes a run context, which Code agents have none of"
+            return (
+                f"tool {tool.name} takes a run context, which Code agents have none of"
+            )
         if "cwd" in tool.tool_def.parameters_json_schema.get("properties", {}):
             return f"tool {tool.name} has its own `cwd`: Verstehen adds that parameter to every Code tool"
     return None
@@ -150,9 +153,7 @@ async def call_tool(tool: Tool[None], validated: Any) -> Any:
     return await tool.function_schema.call(validated, cast(RunContext[None], None))
 
 
-def failure(
-    plugin_id: str, name: str, text: str, report: ReportWarnings
-) -> ToolFailed:
+def failure(plugin_id: str, name: str, text: str, report: ReportWarnings) -> ToolFailed:
     message = f"Tool {name} failed: {text}"
     report(plugin_id, [message])
     return ToolFailed(message)

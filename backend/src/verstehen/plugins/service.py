@@ -118,6 +118,7 @@ class PluginService:
         core_plugins: Mapping[str, Path] | None = None,
         resolve_code_call: ResolveCodeCall | None = None,
         existing_sessions: ExistingSessions | None = None,
+        touch_activity: Callable[[], None] | None = None,
     ):
         self.plugins_store = plugins_store
         self.plugins_directory = plugins_directory
@@ -128,6 +129,7 @@ class PluginService:
         self.plugin_message = plugin_message
         self.resolve_code_call = resolve_code_call
         self.existing_sessions = existing_sessions
+        self.touch_activity = touch_activity
         self.plugins: dict[str, InstalledPlugin] = {}
         self.locks: dict[str, asyncio.Lock] = {}
         self.tasks: set[asyncio.Task[None]] = set()
@@ -531,6 +533,7 @@ class PluginService:
                 asyncio.get_running_loop(),
                 resolve_code_call=self.resolve_code_call,
                 existing_sessions=self.existing_sessions,
+                touch_activity=self.touch_activity,
             )
             context.on_late_cleanup = partial(
                 self.schedule_late_cleanup, plugin, context

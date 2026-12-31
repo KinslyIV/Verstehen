@@ -11,8 +11,8 @@ from verstehen.jobs.workers.headless import (
     failure_sections,
     failure_summary,
 )
-from verstehen.session.events import Notification, Notifications, ShownDemo
 from verstehen.session.code_calls import CodeCallRefused, CodeCallResolver
+from verstehen.session.events import Notification, Notifications, ShownDemo
 from verstehen.store.code_demos import CodeDemo, CodeDemosStore, TooManyDemos
 from verstehen.teaching.chat.demo_tool import DemoRefused
 

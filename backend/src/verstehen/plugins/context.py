@@ -124,6 +124,7 @@ class PluginContext:
         *,
         resolve_code_call: ResolveCodeCall | None = None,
         existing_sessions: ExistingSessions | None = None,
+        touch_activity: Callable[[], None] | None = None,
     ):
         self.id = plugin_id
         self.directory = directory
@@ -133,6 +134,7 @@ class PluginContext:
         self.on_late_cleanup = on_late_cleanup
         self.resolve_code_call = resolve_code_call
         self.existing_session_ids = existing_sessions
+        self.touch_activity = touch_activity
         self.teardown: asyncio.Future[list[str]] | None = None
         self.cleanup_lock = threading.Lock()
         self.cleanups: list[Cleanup] = []
@@ -299,6 +301,13 @@ class PluginContext:
         if self.existing_session_ids is None:
             return set(session_ids)
         return await self.existing_session_ids(list(session_ids))
+
+    def keep_alive(self) -> None:
+        """Restart the backend's idle timer, as a request to Verstehen does. Call it on each request an
+        outside browser makes to the plugin's own server; the backend then stays up while that page is open.
+        """
+        if not self.closed and self.touch_activity is not None:
+            self.touch_activity()
 
     def known_agents(self, agents: Sequence[AgentName]) -> tuple[AgentName, ...]:
         if isinstance(agents, str) or not agents:

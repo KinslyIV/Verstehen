@@ -144,6 +144,7 @@ async def serve(control: Control, lock: int, previous_port: int) -> None:
     assert isinstance(app, FastAPI)
     app.add_exception_handler(WindowError, window_failure)
     app.add_middleware(ActivityMiddleware, activity=activity)
+    app.state.touch_activity = activity.touch
     loop = asyncio.get_running_loop()
     check_demos_when_a_window_attaches(windows, app, loop)
     closing: set[asyncio.Task[None]] = set()
