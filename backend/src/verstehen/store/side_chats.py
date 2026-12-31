@@ -1,4 +1,5 @@
 import json
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from typing import List, Literal
 from uuid import uuid4
@@ -206,6 +207,18 @@ class SideChatsStore:
         exchange: SideExchange | None,
         usage: UsageRecord | None = None,
     ) -> None:
+        await self.append_many(
+            session_id, thread, [] if exchange is None else [exchange], usage
+        )
+
+    async def append_many(
+        self,
+        session_id: str,
+        thread: SideThread,
+        exchanges: Sequence[SideExchange],
+        usage: UsageRecord | None = None,
+    ) -> None:
+        """Save the thread if new and the exchanges in order, all in one transaction."""
         async with self.database.transaction() as connection:
             dirty = False
             if await insert_side_thread(connection, session_id, thread):
@@ -218,25 +231,24 @@ class SideChatsStore:
                     payload=side_thread_payload(session_id, thread),
                 )
                 dirty = True
-            if exchange is not None and await insert_side_exchange(
-                connection, thread.id, exchange
-            ):
-                await append_sync_log(
-                    connection,
-                    entity="side_exchange",
-                    op="upsert",
-                    entity_id=f"{thread.id}:{exchange.id}",
-                    session_id=session_id,
-                    payload={
-                        **exchange.model_dump(
-                            mode="json", exclude={"pending", "created_at"}
-                        ),
-                        "thread_id": thread.id,
-                        "session_id": session_id,
-                        "created_at": exchange.created_at.isoformat(),
-                    },
-                )
-                dirty = True
+            for exchange in exchanges:
+                if await insert_side_exchange(connection, thread.id, exchange):
+                    await append_sync_log(
+                        connection,
+                        entity="side_exchange",
+                        op="upsert",
+                        entity_id=f"{thread.id}:{exchange.id}",
+                        session_id=session_id,
+                        payload={
+                            **exchange.model_dump(
+                                mode="json", exclude={"pending", "created_at"}
+                            ),
+                            "thread_id": thread.id,
+                            "session_id": session_id,
+                            "created_at": exchange.created_at.isoformat(),
+                        },
+                    )
+                    dirty = True
             if usage is not None and await record_usage(connection, usage):
                 dirty = True
             if dirty:

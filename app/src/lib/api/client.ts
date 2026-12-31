@@ -1265,6 +1265,11 @@ export function terminalWebSocketUrl(
 	return size ? `${path}?cols=${size.cols}&rows=${size.rows}` : path;
 }
 
+export function liveWebSocketUrl(sessionId: string): string {
+	const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+	return `${protocol}//${window.location.host}/api/sessions/${encodeURIComponent(sessionId)}/live`;
+}
+
 export type TerminalFontStyle =
 	'regular' | 'italic' | `${'medium' | 'semibold' | 'bold'}${'' | '-italic'}`;
 
