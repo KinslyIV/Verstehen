@@ -63,7 +63,7 @@ test('a_failed_running_or_other_job_result_is_not_listed', () => {
 		details: { kind: 'demo', aborted: true }
 	};
 	const unreadable = demo('u1', 'Broken', '', { result: { title: 'Broken' } });
-	const user: Entry = { kind: 'user', entry_id: 'u', content: 'Show me' };
+	const user: Entry = { kind: 'user', entry_id: 'u', text: 'Show me' };
 	expect(
 		lessonDemosOf([user, demo('d1', 'Working'), failed, research, aborted, unreadable]).map(
 			(item) => item.id

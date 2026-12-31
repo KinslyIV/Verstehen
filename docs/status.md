@@ -24,6 +24,12 @@ See [storage](architecture/store.md#learnharness-import-and-export).
 
 ## Where we are
 
+- **Demos tab in lessons** ([plan](plans/code-demos.md#demos-tab-in-lessons-as-built), step 3) is built:
+  a teaching session lists its built HTML demos in a **Demos** tab beside the conversation's cards,
+  with the card's controls and Send to teacher. A new demo only dots the tab. Unit and layout tests
+  pass; the verify flow `job-demo tab` (and its additions to `job-demo`) is written but not run,
+  because browser flows were not asked for, so no screenshots exist. Not yet checked in the installed
+  app.
 - **New demo notice** is built on top of Demos from Code agents: a demo that passes its check in a
   Code session that is not on screen shows "New demo: <title>" with **Open** (lands on that demo,
   also from a closed panel) and puts a dot on the session's sidebar row until its Demos tab is seen.

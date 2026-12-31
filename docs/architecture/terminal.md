@@ -284,6 +284,8 @@ description only while the plugin is enabled.
   are gated, so a response that finishes late never replaces a newer demo. An arrival (a checked demo that is new or changed after the first read) selects the
   demo; the lesson layout opens a closed panel on **Demos** or, when the panel is open elsewhere, dots the tab
   (cleared when Demos is in front). It never moves keyboard focus.
+- **Lessons** have their own Demos tab, read from the lesson's entries ([jobs](jobs.md)); it shares the
+  frame and chooser, and nothing else, with this one.
 - **New demo notice.** `code-demos-changed` carries `demo` (`id`, `title`, `ShownDemo` in
   `session/events.py`) only when the demo passed its check (`CodeDemoService._announce`, also after a
   deferred check passes); a failed or unchecked save carries none. The bridge hands a notification with

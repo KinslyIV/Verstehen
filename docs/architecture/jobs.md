@@ -29,7 +29,9 @@ Backend, `backend/src/verstehen/`:
 Frontend, `app/src/lib/jobs/`: `feed.svelte.ts` (the session's job feed), `jobs-panel.svelte` (the
 right panel's Jobs tab with End), and the cards (`dispatch-card`, `marker-card`, `brief-card`,
 `visual-card`, `demo-card`, `invert-switch`). `demo-frame.svelte` is the sandboxed iframe with its
-message bridge and error chip, shared by `demo-card` and the Code session's Demos tab.
+message bridge and error chip, shared by `demo-card`, the Code session's Demos tab and the lesson's
+Demos tab; `demo-controls.svelte` (invert, zoom, download) is shared by `demo-card` and the lesson tab,
+and `demo-chooser.svelte` by both Demos tabs.
 
 The app resolves access and reads each PDF snapshot before passing its bytes to the child.
 A single child performs one operation at a time and exits after five idle seconds, releasing
@@ -167,6 +169,13 @@ native MuPDF errors to their built-in Python base type without importing the lib
   demo shell script posts `{type: 'demo-escape'}` (`isDemoEscape` in `jobs.ts`) and the card closes.
   `visual-card.svelte` (figures) and `teaching/image-card.svelte` open their picture in the shared
   `components/zoom-dialog.svelte`, which renders its content only while open.
+- **Lesson Demos tab.** `LessonDemos` (`lesson-demos.svelte.ts`, owned by `SessionController` for
+  teaching sessions) lists the demos in the entries, newest first, and `lesson-demos-panel.svelte`
+  shows the selected one large in `DemoFrame` (`fill`) with the card's controls; zoom opens the tab's
+  own `<dialog>` in place, as the card does. The tab's frame is separate from the card's and exists
+  only while the tab is in front. Arrivals after the lesson opened (`takeArrival`) dot the tab through
+  `sidePanelNotices` without a sidebar dot ([frontend shell](frontend-shell.md#new-things-in-other-sessions));
+  a stale Demos choice left by another session never jumps to a lesson's first demo.
 - **Artifact views.** The invert switch of figures and demos is saved in `artifact_views`, never
   sent to the model.
 

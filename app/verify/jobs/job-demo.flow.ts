@@ -109,7 +109,7 @@ test('job-demo tab', async ({ page, request, appendEntries }, testInfo) => {
 	const demoMarker = (entry_id: string, title: string) => ({
 		kind: 'marker' as const,
 		entry_id,
-		marker_type: 'subagent-steer',
+		marker_type: 'subagent-steer' as const,
 		content: title,
 		display: true,
 		details: { kind: 'demo', result: { title, html: scriptedDemo() } }
