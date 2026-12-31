@@ -17,7 +17,9 @@ function read(): LessonDemoPlace {
  */
 export class LessonDemoPlacement {
 	choice = $state<LessonDemoPlace>(read());
-	readonly effective = $derived<LessonDemoPlace>(layout.tier === 'phone' ? 'conversation' : this.choice);
+	readonly effective = $derived<LessonDemoPlace>(
+		layout.tier === 'phone' ? 'conversation' : this.choice
+	);
 
 	set(next: LessonDemoPlace): void {
 		this.choice = next;

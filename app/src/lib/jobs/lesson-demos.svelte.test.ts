@@ -263,7 +263,9 @@ test('the_frame_sits_in_the_tab_only_while_it_is_in_front_and_then_waits_off_scr
 	const frame = demos.frames.frameOf('d2')!;
 	expect(screen.getByTestId('lesson-demo-area').element().contains(frame)).toBe(true);
 	await screen.rerender({ ...props, active: false });
-	await expect.poll(() => screen.getByTestId('lesson-demo-area').element().contains(frame)).toBe(false);
+	await expect
+		.poll(() => screen.getByTestId('lesson-demo-area').element().contains(frame))
+		.toBe(false);
 	expect(demos.frames.frameOf('d2')).toBe(frame);
 });
 

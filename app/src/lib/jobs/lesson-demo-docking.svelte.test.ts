@@ -45,7 +45,6 @@ const moveBefore = Object.getOwnPropertyDescriptor(Element.prototype, 'moveBefor
 /** Asks the frame what it remembers: the demo counts the asks and reports its page's start time. */
 function probe(frame: HTMLIFrameElement): Promise<{ origin: number; n: number }> {
 	return new Promise((resolve) => {
-		let timer: ReturnType<typeof setInterval>;
 		const listen = (event: MessageEvent) => {
 			if (event.source !== frame.contentWindow || event.data?.type !== 'probe') return;
 			window.removeEventListener('message', listen);
@@ -53,11 +52,13 @@ function probe(frame: HTMLIFrameElement): Promise<{ origin: number; n: number }>
 			resolve(event.data);
 		};
 		window.addEventListener('message', listen);
-		timer = setInterval(() => frame.contentWindow?.postMessage('ask', '*'), 30);
+		const timer = setInterval(() => frame.contentWindow?.postMessage('ask', '*'), 30);
 	});
 }
 
-const frames = () => [...document.querySelectorAll<HTMLIFrameElement>('[data-testid="demo-iframe"]')];
+const frames = () => [
+	...document.querySelectorAll<HTMLIFrameElement>('[data-testid="demo-iframe"]')
+];
 
 test('this_browser_can_move_a_frame_without_reloading_it', () => {
 	expect(typeof (Element.prototype as { moveBefore?: unknown }).moveBefore).toBe('function');
@@ -260,7 +261,9 @@ test('leaving_the_session_removes_every_frame_and_the_parking_lot', async () => 
 	demos.showInPanel('d1');
 	await openPanelOn(screen, demos, entries);
 	await screen.rerender({ demos, entries, open: true, visible: false });
-	await expect.poll(() => demos.frames.frameOf('d1')?.parentElement?.dataset.testid).toBe('demo-frame-lot');
+	await expect
+		.poll(() => demos.frames.frameOf('d1')?.parentElement?.dataset.testid)
+		.toBe('demo-frame-lot');
 	demos.dispose();
 	expect(frames().length).toBe(0);
 	expect(document.querySelector('[data-testid="demo-frame-lot"]')).toBeNull();
@@ -284,8 +287,14 @@ test('a_card_passed_in_a_quick_scroll_never_creates_a_frame_and_one_that_stays_d
 	demos.dispose();
 	await expect.poll(() => frames().length).toBe(0);
 	const fresh = lesson('d1');
-	const viewport = () => document.querySelector<HTMLElement>('[data-slot="message-scroller-viewport"]')!;
-	await screen.rerender({ demos: fresh.demos, entries: fresh.entries, open: false, visible: false });
+	const viewport = () =>
+		document.querySelector<HTMLElement>('[data-slot="message-scroller-viewport"]')!;
+	await screen.rerender({
+		demos: fresh.demos,
+		entries: fresh.entries,
+		open: false,
+		visible: false
+	});
 	const spacer = document.createElement('div');
 	spacer.style.height = '6000px';
 	viewport().prepend(spacer);
@@ -359,6 +368,10 @@ test('a_docked_demo_fills_the_full_height_of_a_tall_tab', async () => {
 	const panel = screen.getByTestId('harness-panel').element();
 	await expect.poll(() => inPanel(screen, demos.frames.frameOf('d1')!)).toBe(true);
 	const frame = demos.frames.frameOf('d1')!;
-	await expect.poll(() => frame.getBoundingClientRect().height).toBeGreaterThan(panel.clientHeight - 150);
-	expect(frame.getBoundingClientRect().bottom).toBeLessThanOrEqual(panel.getBoundingClientRect().bottom + 1);
+	await expect
+		.poll(() => frame.getBoundingClientRect().height)
+		.toBeGreaterThan(panel.clientHeight - 150);
+	expect(frame.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+		panel.getBoundingClientRect().bottom + 1
+	);
 });

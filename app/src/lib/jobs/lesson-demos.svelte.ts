@@ -42,11 +42,8 @@ export const announcedDemos = new SvelteMap<string, string[]>();
 /** Where a demo's one live frame belongs: its card in the conversation, or the Demos tab. */
 export type DemoHome = 'conversation' | 'panel';
 
-/** One lesson's demos: the list for its Demos tab, read from the session's entries, and where each demo's
- * one live frame belongs. It holds no HTML of its own and its dot never reaches the sidebar.
- * With the setting on Conversation one demo at a time is docked in the open tab; with Side panel every
- * demo is in the panel unless the learner moved it back for this visit.
- */
+/** One lesson's demos and where each live frame belongs: with the Conversation setting one is docked
+ * in the open tab, with Side panel all are, unless moved back for this visit. */
 export class LessonDemos {
 	readonly list: LessonDemo[];
 	/** The learner's choice; the newest demo while none was made or the chosen one is gone. */
@@ -91,7 +88,11 @@ export class LessonDemos {
 			return (this.hostOpen && this.list.find((demo) => demo.id === this.dockedId)) || null;
 		});
 		this.frames = new DemoFrames((id) =>
-			this.list.some((demo) => demo.id === id) ? (this.homeOf(id) === 'panel' ? 'panel' : 'card') : null
+			this.list.some((demo) => demo.id === id)
+				? this.homeOf(id) === 'panel'
+					? 'panel'
+					: 'card'
+				: null
 		);
 		this.known = new SvelteSet([
 			...(announcedDemos.get(sessionId) ?? []),
@@ -134,7 +135,12 @@ export class LessonDemos {
 	showInPanel(id: string, keyboard = false): void {
 		this.choose(id);
 		this.pendingFocus = keyboard ? { id, side: 'panel' } : null;
-		sidePanelNotices.request = { sessionId: this.sessionId, tab: LESSON_DEMOS_TAB, itemId: id, label: '' };
+		sidePanelNotices.request = {
+			sessionId: this.sessionId,
+			tab: LESSON_DEMOS_TAB,
+			itemId: id,
+			label: ''
+		};
 	}
 
 	/** Where the tab's host stands: closing the panel (or leaving the phone screen) returns the docked demo,

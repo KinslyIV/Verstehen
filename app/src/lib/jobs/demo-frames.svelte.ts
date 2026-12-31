@@ -1,3 +1,4 @@
+/* eslint-disable svelte/prefer-svelte-reactivity -- the registry's own bookkeeping must not trigger effects */
 import { untrack } from 'svelte';
 import { demoSrcDoc, isDemoEscape, reduceDemoBridgeState } from './jobs.js';
 
@@ -52,7 +53,6 @@ function moveKeepingState(frame: HTMLIFrameElement, parent: HTMLElement): boolea
 
 /** The one live iframe of each demo of a lesson, owned here and attached to empty slot elements.
  * It sits in the card or in the Demos tab, waits off screen while nobody shows it, and is never two.
- * Svelte never owns an iframe, so a slot's removal takes nothing with it once the slot is released.
  */
 export class DemoFrames {
 	private readonly states = new Map<string, DemoFrameState>();

@@ -341,7 +341,8 @@
 		});
 	});
 	function openRequestedTab(request: SidePanelNotice) {
-		if (request.tab === LESSON_DEMOS_TAB && watched?.lessonDemos) watched.lessonDemos.choose(request.itemId);
+		if (request.tab === LESSON_DEMOS_TAB && watched?.lessonDemos)
+			watched.lessonDemos.choose(request.itemId);
 		else if (request.tab === 'demos') watched?.demos?.select(request.itemId);
 		else panelItem = { tab: request.tab, itemId: request.itemId };
 		openTab(request.tab);

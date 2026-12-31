@@ -1,4 +1,5 @@
 import { afterEach, expect, test, vi } from 'vitest';
+import { ABORTED } from '#lib/abort.js';
 import pluginStyles from '../../../../backend/src/verstehen/core_plugins/marimo-visualizer/dist/styles.css?raw';
 import type { PanelMountContext, PanelRegistration } from './types.js';
 
@@ -37,7 +38,7 @@ const started: AbortController[] = [];
 
 afterEach(() => {
 	vi.useRealTimers();
-	started.forEach((abort) => abort.abort());
+	started.forEach((abort) => abort.abort(ABORTED));
 	started.length = 0;
 	document.head.querySelectorAll('style[data-test]').forEach((style) => style.remove());
 	document.body.replaceChildren();
@@ -74,7 +75,11 @@ async function setup(
 			themeMode: 'auto',
 			sessionTtlSeconds: 300
 		},
-		visualizers: [1, 2, 3].map((n) => ({ id: `nb-${n}`, ...details(`nb-${n}`), file: `nb-${n}.py` })),
+		visualizers: [1, 2, 3].map((n) => ({
+			id: `nb-${n}`,
+			...details(`nb-${n}`),
+			file: `nb-${n}.py`
+		})),
 		runtime: {
 			phase: 'ready',
 			port: 9,
@@ -134,7 +139,7 @@ async function setup(
 	const renderer = renderers[0];
 	const lessonPanel = panels.find((panel) => panel.id === 'lesson-notebooks')!;
 	const calls = new Map<string, AbortController>();
-	abort.signal.addEventListener('abort', () => calls.forEach((stop) => stop.abort()));
+	abort.signal.addEventListener('abort', () => calls.forEach((stop) => stop.abort(ABORTED)));
 
 	function card(container: HTMLElement, id: string, arrived = false) {
 		const stop = new AbortController();
@@ -165,7 +170,7 @@ async function setup(
 			unmount() {
 				removals.get(container.firstElementChild!)?.();
 				for (const listener of removals.values()) listener();
-				stop.abort();
+				stop.abort(ABORTED);
 			},
 			select: (id: string) => selectors.forEach((listener) => listener(id))
 		};
@@ -176,7 +181,7 @@ async function setup(
 		abort,
 		card,
 		mountPanel,
-		stopCard: (id: string) => calls.get(id)?.abort(),
+		stopCard: (id: string) => calls.get(id)?.abort(ABORTED),
 		announced,
 		ended,
 		available,
@@ -477,7 +482,7 @@ test('disabling_the_plugin_removes_every_frame', async () => {
 	card(cards(1)[0], 'nb-1', true);
 	await tick(300);
 	expect(iframes()).toHaveLength(1);
-	abort.abort();
+	abort.abort(ABORTED);
 	await tick(100);
 	expect(iframes()).toHaveLength(0);
 });
