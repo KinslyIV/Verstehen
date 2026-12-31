@@ -169,13 +169,27 @@ merges.
   toolset in a process imports fastmcp and `pydantic_ai.mcp` for about 1.5 s inside the turn; the fix
   is in that fixture, commit `b81914d7` on `t3/top-bar-auto-hide-and-pdf-copy`, and is not duplicated
   here. Remove this entry once that branch is merged and the test has passed under load.
-- **Load flakes in a scoped `SLOW=1` check (2026-12-30).** One `make check AREA='terminal jobs session
-  store teaching shell' SLOW=1` run on Pixal (929 s) failed `test_an_idle_conversation_is_closed`,
-  `test_dismissing_a_terminal_appearance_proposal_changes_nothing` and
-  `test_terminal_appearance_refuses_values_the_settings_would_reject` (both use `proposal_context`, see the
-  entry above) and `test_the_window_reconnects_to_a_backend_a_client_started` (QRhi/OpenGL context
-  failure in the offscreen probe); all passed alone. `job-demo` failed both its tests once in
-  `make verify FLOW='job-demo code-session-files code-session'` and passed in three later runs. Not investigated.
+- **Load flakes found in a scoped `SLOW=1` check (2026-12-30).** One `make check AREA='terminal jobs
+  session store teaching shell' SLOW=1` run on Pixal (929 s) failed four tests; all passed alone.
+  - `test_an_idle_conversation_is_closed` (fixed): the test read `service.conversations[session_id]`
+    after the turn ended, but the 0.2 s idle timer starts inside the turn, so under load the
+    conversation was already closed (`KeyError`; reproduced by shortening the timer to 0.02 s). The test
+    now records the conversation when it starts.
+  - `test_the_window_reconnects_to_a_backend_a_client_started` (fixed): the probe waited for the page's
+    answer to `runJavaScript` with a 15 s limit inside a retry loop, and a page that is reloading never
+    answers, so one attempt used the whole budget (1 failure in 4 and in 6 runs under six busy loops;
+    8 of 8 after the fix). The OpenGL lines in its output are Qt's normal offscreen messages
+    (`--disable-gpu`, no GL context), not the cause; a real desktop window has a GL context.
+  - `test_dismissing_a_terminal_appearance_proposal_changes_nothing` and
+    `test_terminal_appearance_refuses_values_the_settings_would_reject` use `proposal_context`, see the
+    entry above; not run again here.
+- **`job-demo` takes 22-27 s of its 30 s timeout at load 8 (2026-12-31).** Both of its tests failed
+  once in `make verify`, and again in two of four repeats while another suite pushed the load to 10
+  (both tests: "Test timeout of 30000ms exceeded", no failed assertion). The base commit and this branch
+  take the same time under the same four busy loops (23-26 s and 22-27 s), and 11-21 s on a quiet
+  machine, so the Code demos change does not cause it. The flow has no fixed waits; the first test runs
+  a real Chromium check plus the whole zoom and invert path. Open: split the first test or seed its demo
+  card as the second test does, which the user may prefer to a longer timeout.
 - **Lesson demos are checked as top-level pages (2026-12-30).** Only Code demos are checked inside the
   sandboxed frame with the display policy. A lesson demo that uses `new Function`, an `http:` resource
   or `localStorage` passes its check and can then fail in the card (the card's frame is sandboxed and

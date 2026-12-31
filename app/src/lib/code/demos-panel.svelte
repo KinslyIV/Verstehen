@@ -24,7 +24,7 @@
 		</div>
 	{:else}
 		<div class="flex h-10 shrink-0 items-center gap-2 border-b px-3">
-			<DropdownMenu.Root>
+			<DropdownMenu.Root onOpenChange={(open) => open && demos.chooserOpened()}>
 				<DropdownMenu.Trigger>
 					{#snippet child({ props })}
 						<button
@@ -32,9 +32,17 @@
 							type="button"
 							aria-label="Choose demo"
 							data-testid="demo-chooser"
-							class="flex h-7 min-w-0 items-center gap-1.5 rounded-md px-1.5 text-[13px] font-medium hover:bg-muted"
+							class="relative flex h-7 min-w-0 items-center gap-1.5 rounded-md px-1.5 text-[13px] font-medium hover:bg-muted"
 						>
 							<span class="truncate">{selected.title}</span>
+							{#if demos.chooserDot}
+								<span
+									class="size-1.5 shrink-0 rounded-full bg-primary"
+									role="status"
+									aria-label="A demo failed its check"
+									data-testid="chooser-dot"
+								></span>
+							{/if}
 							<ChevronDown class="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
 						</button>
 					{/snippet}
@@ -48,7 +56,14 @@
 						>
 							<span class="min-w-0 flex-1 truncate">{demo.title}</span>
 							{#if stateLabel(demo)}
-								<span class="shrink-0 text-xs text-muted-foreground">{stateLabel(demo)}</span>
+								<span
+									class={[
+										'shrink-0 text-xs',
+										demo.state === 'rejected' ? 'text-destructive' : 'text-muted-foreground'
+									]}
+								>
+									{stateLabel(demo)}
+								</span>
 							{/if}
 						</DropdownMenu.Item>
 					{/each}

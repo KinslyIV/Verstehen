@@ -40,8 +40,9 @@ agent -> marimo tool (from plugin) -> check -> saved copy -> Marimo tab
 3. **Failed check:** the agent gets the error and nothing replaces the last working copy.
 4. **No window open:** the demo is saved as unchecked and the tool returns a private local URL for
    the browser. A small wrapper page holds the demo in a sandboxed frame, so it cannot act as the
-   app, and keeps one request open. The idle shutdown already waits for open requests, so the
-   backend stays up while the page is open and for 15 minutes after. The check runs when a window
+   app, and asks a small status route every 10 seconds. Every request restarts the idle timer, so the
+   backend stays up while the page is open and for 15 minutes after. A changed working copy reloads
+   the page; a deleted demo or one that never passed is said so. The check runs when a window
    next opens. The URL is stable: it works again once an agent call or the app starts the backend,
    if the backend gets its usual port back.
    **List:** newest first; an updated demo keeps its entry. No remove action. Deleting the session

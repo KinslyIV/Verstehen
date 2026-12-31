@@ -1,10 +1,8 @@
 import asyncio
 import json
 import logging
-import socket
 import subprocess
 import time
-import urllib.request
 from collections.abc import Callable
 from html import unescape
 from pathlib import Path
@@ -27,7 +25,6 @@ from backend.tests.terminal.test_code_agent_routes import (
 from backend.tests.terminal.test_code_agent_routes import client as client
 from verstehen.app import create_app
 from verstehen.config import TOKEN_COOKIE, Settings
-from verstehen.jobs.workers.browser import BrowserDownloadService
 from verstehen.jobs.workers.headless import (
     DEMO_FRAME_POLICY,
     DemoRunResult,
@@ -37,7 +34,6 @@ from verstehen.local.lifetime import Activity, ActivityMiddleware
 from verstehen.local.server import check_demos_when_a_window_attaches
 from verstehen.local.window_link import WindowLink, Windows
 from verstehen.logs import HideDemoLinks
-from verstehen.serving import VerstehenServer, uvicorn_config
 from verstehen.session.code_demos import MAX_DEMO_BYTES, MAX_DEMOS_PER_SESSION
 from verstehen.store.code_demos import TooManyDemos
 from verstehen.teaching.chat.demo_tool import DemoRefused
@@ -194,7 +190,7 @@ def visit(client: Backend, path: str, host: str = "127.0.0.1:8765") -> OpenReque
 
 
 def demo_json(page: str) -> str:
-    """The demo document the wrapper page carries for its script, as the JSON text."""
+    """The data the wrapper page carries for its script (the demo document, its state), as JSON text."""
     marker = '<script type="application/json" id="demo">'
     start = page.index(marker) + len(marker)
     return page[start : page.index("</script>", start)].replace("\\u003c", "<")
@@ -652,7 +648,9 @@ def test_the_link_page_runs_the_demo_in_a_sandbox_and_sets_nothing_in_the_browse
     assert "srcdoc" not in page.text
     assert "createObjectURL" in page.text
     assert token not in page.text
-    assert json.loads(demo_json(page.text)) == demo_frame_document(GOOD)
+    shown = json.loads(demo_json(page.text))
+    assert shown["document"] == demo_frame_document(GOOD)
+    assert shown["state"] == "unchecked" and shown["poll_ms"] == 10_000
     assert page.headers["referrer-policy"] == "no-referrer"
     assert page.headers["cache-control"] == "no-store"
     assert "default-src 'none'" in page.headers["content-security-policy"]
@@ -706,7 +704,7 @@ def test_a_demo_with_markup_cannot_break_out_of_the_link_page(
     assert "</script><script>alert" not in page.text
     assert "<img" not in page.text
     assert page.text.count("<iframe") == 1
-    assert hostile in json.loads(demo_json(page.text))
+    assert hostile in json.loads(demo_json(page.text))["document"]
 
 
 def test_the_link_answers_only_a_loopback_host(client: Backend, tmp_path: Path):
@@ -747,87 +745,106 @@ def test_the_link_page_itself_finishes_loading(client: Backend, tmp_path: Path):
     client.run(scenario)
 
 
-def open_hold(client: Backend, token: str, activity: Activity) -> OpenRequest:
-    request = OpenRequest(
-        ActivityMiddleware(client.app, activity), f"/demos/{token}/hold"
-    )
-    request.scope["app"] = client.app
-    return request
+def link_status(client: Backend, token: str) -> dict[str, Any]:
+    response = visit(client, f"/demos/{token}/status")
+    assert response.status == 200
+    return json.loads(response.text)
 
 
-def test_the_hold_keeps_the_backend_busy_until_the_browser_leaves(
-    client: Backend, tmp_path: Path
+def test_the_status_route_answers_the_state_without_the_html_or_the_token(
+    client: Backend, tmp_path: Path, window: Window
 ):
-    _, token = private_link(client, tmp_path)
-    activity = Activity()
+    open_pane(client, tmp_path)
+    text = answer(show(client, html=GOOD))
+    window.open = False
+    token = link_of(answer(show(client, title="Later", html=GOOD))).rsplit("/", 1)[1]
 
-    async def scenario() -> None:
-        request = open_hold(client, token, activity)
-        await request.open()
-        await asyncio.sleep(0.05)
-        assert request.status == 200
-        assert not request.task.done() and activity.in_flight == 1
-        await request.leave()
-        assert activity.in_flight == 0
-        assert request.text == ""
+    status = link_status(client, token)
 
-    client.run(scenario)
+    assert status["state"] == "unchecked" and status["has_copy"] is True
+    assert set(status) == {"state", "has_copy", "updated_at"}
+    assert "passed" in text
+    page = visit(client, f"/demos/{token}/status")
+    assert token not in page.text and GOOD not in page.text
+    assert page.headers["cache-control"] == "no-store"
+    assert page.headers["content-type"].startswith("application/json")
 
 
-def test_the_hold_says_gone_when_the_session_is_deleted(
-    client: Backend, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def test_the_status_follows_a_demo_through_a_working_copy_a_rejected_draft_and_a_fix(
+    client: Backend, tmp_path: Path, window: Window
 ):
-    from verstehen.api import code_demos
+    open_pane(client, tmp_path)
+    window.open = False
+    token = link_of(answer(show(client, html=GOOD))).rsplit("/", 1)[1]
+    assert link_status(client, token)["state"] == "unchecked"
 
-    monkeypatch.setattr(code_demos, "HOLD_POLL_SECONDS", 0.05)
+    window.open = True
+    run_waiting_checks(client)
+    checked = link_status(client, token)
+    assert checked["state"] == "checked" and checked["has_copy"]
+
+    show(client, html=BROKEN)
+    rejected = link_status(client, token)
+    assert rejected["state"] == "rejected" and rejected["has_copy"]
+    assert rejected["updated_at"] != checked["updated_at"]
+
+
+def test_a_demo_rejected_before_it_ever_passed_has_no_copy_to_show(
+    client: Backend, tmp_path: Path, window: Window
+):
+    open_pane(client, tmp_path)
+    window.open = False
+    token = link_of(answer(show(client, html=BROKEN))).rsplit("/", 1)[1]
+    window.open = True
+    run_waiting_checks(client)
+
+    assert link_status(client, token)["has_copy"] is False
+    assert visit(client, f"/demos/{token}").status == 404
+
+
+def test_the_status_of_a_deleted_demo_is_a_plain_404(
+    client: Backend, tmp_path: Path, window: Window
+):
     session_id, token = private_link(client, tmp_path)
-    activity = Activity()
+    client.http.delete(f"/api/sessions/{session_id}", headers=COOKIE)
 
-    async def scenario() -> None:
-        request = open_hold(client, token, activity)
-        await request.open()
-        assert activity.in_flight == 1
-        async with client.app.state.database.transaction() as connection:
-            await connection.execute("DELETE FROM sessions WHERE id = ?", (session_id,))
-        await asyncio.wait_for(request.task, 5)
-        assert request.text == "gone"
-        assert activity.in_flight == 0
+    response = visit(client, f"/demos/{token}/status")
 
-    client.run(scenario)
+    assert response.status == 404 and response.text == "Not found"
 
 
-def test_stopping_the_backend_ends_a_hold_at_once_without_saying_gone(
-    client: Backend, tmp_path: Path
-):
-    _, token = private_link(client, tmp_path)
-    activity = Activity()
-
-    async def scenario() -> float:
-        request = open_hold(client, token, activity)
-        await request.open()
-        started = asyncio.get_running_loop().time()
-        await client.app.state.code_demo_service.close()
-        await asyncio.wait_for(request.task, 1)
-        assert request.text == ""
-        return asyncio.get_running_loop().time() - started
-
-    assert client.run(scenario) < 1
-    store = client.app.state.code_demo_service.store
-    assert client.run(store.by_link_token, token) is not None
-
-
-def test_the_hold_of_a_wrong_link_or_host_is_a_plain_404(
+def test_the_status_of_a_wrong_link_or_host_is_a_plain_404(
     client: Backend, tmp_path: Path
 ):
     _, token = private_link(client, tmp_path)
     for path, host in (
-        ("/demos/wrong/hold", "127.0.0.1:8765"),
-        (f"/demos/{token}/hold", "example.com"),
-        (f"/demos/{token}x/hold", "127.0.0.1:8765"),
+        ("/demos/wrong/status", "127.0.0.1:8765"),
+        (f"/demos/{token}/status", "example.com"),
+        (f"/demos/{token}x/status", "127.0.0.1:8765"),
     ):
         response = visit(client, path, host)
         assert response.status == 404 and response.text == "Not found"
         assert "set-cookie" not in response.headers
+
+
+def test_a_status_poll_ends_at_once_so_the_idle_timer_is_the_only_thing_it_touches(
+    client: Backend, tmp_path: Path
+):
+    _, token = private_link(client, tmp_path)
+    activity = Activity()
+    activity.last -= 100
+
+    async def scenario() -> None:
+        request = OpenRequest(
+            ActivityMiddleware(client.app, activity), f"/demos/{token}/status"
+        )
+        request.scope["app"] = client.app
+        await request.open()
+        await asyncio.wait_for(request.task, 5)
+        assert activity.in_flight == 0
+        assert activity.idle_seconds() < 50
+
+    client.run(scenario)
 
 
 def test_the_access_log_never_holds_a_demo_link_token():
@@ -843,6 +860,23 @@ def test_the_access_log_never_holds_a_demo_link_token():
     assert HideDemoLinks().filter(record)
     assert "SECRET" not in record.getMessage()
     assert "/demos/…?x=1" in record.getMessage()
+
+
+def test_the_access_log_drops_the_link_pages_status_polls():
+    def record(path: str) -> logging.LogRecord:
+        return logging.LogRecord(
+            "uvicorn.access",
+            logging.INFO,
+            __file__,
+            1,
+            '%s - "%s %s HTTP/%s" %d',
+            ("127.0.0.1:1", "GET", path, "1.1", 200),
+            None,
+        )
+
+    assert not HideDemoLinks().filter(record("/demos/SECRET_token-123/status"))
+    assert HideDemoLinks().filter(record("/demos/SECRET_token-123"))
+    assert HideDemoLinks().filter(record("/api/status"))
 
 
 def test_concurrent_calls_cannot_pass_the_session_limit_but_updates_still_work(
@@ -929,6 +963,57 @@ def test_attaching_a_window_starts_the_waiting_checks(
     assert window.checked[-1] == demo_frame_document(GOOD)
 
 
+def test_a_window_attaching_before_the_unchecked_save_commits_still_gets_the_demo_checked(
+    client: Backend, tmp_path: Path, window: Window
+):
+    session_id, _ = open_pane(client, tmp_path)
+    service = client.app.state.code_demo_service
+    attached = False
+
+    async def window_attaching_during_the_check(
+        document: str,
+    ) -> DemoRunResult | None:
+        nonlocal attached
+        if not attached:
+            attached = True
+            service.start_pending_checks()  # The attach trigger: nothing is saved yet.
+            await service._rechecking
+            raise RuntimeError("The window attached too late for this call.")
+        return await window(document)
+
+    service.check = window_attaching_during_the_check
+
+    assert "without a check" in answer(show(client, html=GOOD))
+
+    wait_for(lambda: demos_of(client, session_id)[0]["state"] == "checked")
+
+
+def test_a_failing_engine_is_tried_once_per_unchecked_save_and_not_in_a_loop(
+    client: Backend, tmp_path: Path, window: Window
+):
+    session_id, _ = open_pane(client, tmp_path)
+    window.open = False
+    calls = 0
+    service = client.app.state.code_demo_service
+
+    async def failing(document: str) -> DemoRunResult | None:
+        nonlocal calls
+        calls += 1
+        raise RuntimeError("No engine.")
+
+    service.check = failing
+    show(client, html=GOOD)
+
+    async def settle() -> None:
+        await service._rechecking
+        await asyncio.sleep(0.1)
+
+    client.run(settle)
+
+    assert calls == 2  # the agent's own check, then one sweep
+    assert demos_of(client, session_id)[0]["state"] == "unchecked"
+
+
 def test_a_window_that_attaches_before_the_app_has_started_is_ignored():
     windows = Windows()
 
@@ -956,60 +1041,64 @@ def test_a_demo_checks_again_when_the_settings_change_or_chromium_arrives(
     wait_for(lambda: demos_of(client, session_id)[0]["state"] == "checked")
 
 
-def test_a_finished_chromium_download_starts_the_waiting_checks():
-    called = []
-    service = BrowserDownloadService(Path("/nonexistent"), lambda: called.append(1))
-    service.progress.state = "complete"
-    service.on_downloaded()
-    assert called == [1]
+def test_a_finished_chromium_download_starts_the_waiting_checks(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """A mocked driver installs the browser; the app's own wiring must then start the sweep."""
+    from verstehen.jobs.workers import browser
 
-
-def test_stopping_uvicorn_ends_an_open_hold_at_once(tmp_path: Path):
-    """The graceful timeout is five seconds; a hold that waited for it would take that long."""
     (tmp_path / "data").mkdir()
-    settings = Settings(tmp_path / "data", desktop=True, token=DESKTOP_TOKEN)
+    app = create_app(Settings(tmp_path / "data", token=DESKTOP_TOKEN))
 
-    async def scenario() -> float:
-        with socket.socket() as listener:
-            listener.bind(("127.0.0.1", 0))
-            port = listener.getsockname()[1]
-            server = VerstehenServer(uvicorn_config(settings))
-            serving = asyncio.create_task(server.serve(sockets=[listener]))
-            while not server.started:
-                await asyncio.sleep(0.02)
-            app = server.config.app
-            assert isinstance(app, FastAPI)
-            project = tmp_path / "project"
-            project.mkdir()
-            create = urllib.request.Request(
-                f"http://127.0.0.1:{port}/api/code/sessions",
-                data=json.dumps({"folder": str(project)}).encode(),
-                headers={
-                    "Cookie": f"{TOKEN_COOKIE}={DESKTOP_TOKEN}",
-                    "Content-Type": "application/json",
-                },
-            )
-            created = json.loads(
-                await asyncio.to_thread(lambda: urllib.request.urlopen(create).read())
-            )
-            service = app.state.code_demo_service
-            service.check = Window()
-            service.check.open = False
-            app.state.terminal_service.set_api_port(port)
-            await service.show(created["id"], "Slope", GOOD, None, None)
-            token = (await service.store.unchecked())[0].link_token
-            reader, writer = await asyncio.open_connection("127.0.0.1", port)
-            writer.write(
-                f"GET /demos/{token}/hold HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\r\n".encode()
-            )
-            await writer.drain()
-            assert b"200 OK" in await reader.readuntil(b"\r\n")
-            started = asyncio.get_running_loop().time()
-            server.should_exit = True
-            await asyncio.wait_for(serving, 4)
-            elapsed = asyncio.get_running_loop().time() - started
-            assert await reader.read() is not None
-            writer.close()
-            return elapsed
+    class Driver:
+        returncode = 0
 
-    assert asyncio.run(scenario()) < 3
+        def __init__(self) -> None:
+            self.stdout = asyncio.StreamReader()
+            self.stdout.feed_eof()
+
+        async def wait(self) -> int:
+            return 0
+
+    async def install(*args: Any, **kwargs: Any) -> Driver:
+        path = browser.downloaded_browser(tmp_path / "data")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("#!/bin/sh\nexit 0\n")
+        path.chmod(0o700)
+        return Driver()
+
+    monkeypatch.setattr(browser.asyncio, "create_subprocess_exec", install)
+    with TestClient(app, base_url=BASE_URL) as http:
+        sweeps: list[int] = []
+        app.state.code_demo_service.start_pending_checks = lambda: sweeps.append(1)
+        download = app.state.browser_download_service
+
+        async def scenario() -> None:
+            assert sweeps == []
+            download.start()
+            assert download.task is not None
+            await download.task
+
+        Backend(app, http).run(scenario)
+
+        assert download.progress.state == "complete"
+        assert sweeps == [1]
+
+
+def csp_sources(policy: str) -> dict[str, set[str]]:
+    directives = (part.split() for part in policy.split(";") if part.strip())
+    return {name: set(sources) for name, *sources in directives}
+
+
+def test_the_desktop_page_policy_is_never_stricter_than_the_demo_policy():
+    """A demo's frame inherits the page's policy, so what the check allows must load in the tab."""
+    from verstehen.app import DESKTOP_CSP
+
+    page, demo = csp_sources(DESKTOP_CSP), csp_sources(DEMO_FRAME_POLICY)
+    for name, sources in demo.items():
+        if name in {"base-uri", "form-action"} or sources == {"'none'"}:
+            continue
+        allowed = page.get(name, page["default-src"])
+        assert sources <= allowed, (
+            f"{name}: the page allows {allowed}, the demo {sources}"
+        )

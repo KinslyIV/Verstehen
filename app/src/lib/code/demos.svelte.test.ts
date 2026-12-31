@@ -73,6 +73,59 @@ test('a_rejected_draft_does_not_move_the_selection_or_count_as_an_arrival', asyn
 	expect(demos.arrived).toBe(false);
 });
 
+test('a_new_title_that_fails_its_check_is_announced_without_moving_the_selection', async () => {
+	vi.mocked(listCodeDemos).mockResolvedValue([item('a', 'checked')]);
+	const demos = open();
+	await vi.waitFor(() => expect(demos.loaded).toBe(true));
+	expect(demos.failed).toBe(false);
+	vi.mocked(listCodeDemos).mockResolvedValue([item('b', 'rejected'), item('a', 'checked')]);
+	announce('s1');
+	await vi.waitFor(() => expect(demos.failed).toBe(true));
+	expect(demos.arrived).toBe(false);
+	expect(demos.selectedId).toBe('a');
+	expect(demos.chooserDot).toBe(true);
+});
+
+test('the_chooser_dot_waits_for_the_chooser_and_goes_when_the_failed_demo_is_chosen_or_fixed', async () => {
+	vi.mocked(listCodeDemos).mockResolvedValue([item('a', 'checked')]);
+	const demos = open();
+	await vi.waitFor(() => expect(demos.loaded).toBe(true));
+	const screen = await render(DemosPanel, { demos });
+	vi.mocked(listCodeDemos).mockResolvedValue([item('b', 'rejected'), item('a', 'checked')]);
+	announce('s1');
+	await expect.element(screen.getByTestId('chooser-dot')).toBeInTheDocument();
+	await screen.getByTestId('demo-chooser').click();
+	await expect.element(screen.getByTestId('chooser-dot')).not.toBeInTheDocument();
+	const labels = screen.getByTestId('demo-choice');
+	await expect.element(labels.first()).toMatchTextContent(/failed check/);
+
+	vi.mocked(listCodeDemos).mockResolvedValue([
+		item('c', 'rejected'),
+		item('b', 'rejected'),
+		item('a', 'checked')
+	]);
+	announce('s1');
+	await vi.waitFor(() => expect(demos.unopened.has('c')).toBe(true));
+	demos.select('c');
+	expect(demos.chooserDot).toBe(false);
+	vi.mocked(listCodeDemos).mockResolvedValue([
+		item('d', 'rejected'),
+		item('c', 'checked', '2'),
+		item('b', 'rejected'),
+		item('a', 'checked')
+	]);
+	announce('s1');
+	await vi.waitFor(() => expect(demos.unopened.has('d')).toBe(true));
+	vi.mocked(listCodeDemos).mockResolvedValue([
+		item('d', 'checked', '2'),
+		item('c', 'checked', '2'),
+		item('b', 'rejected'),
+		item('a', 'checked')
+	]);
+	announce('s1');
+	await vi.waitFor(() => expect(demos.unopened.has('d')).toBe(false));
+});
+
 test('an_unchecked_demo_waits_without_any_request_from_this_window_and_shows_once_checked', async () => {
 	vi.mocked(listCodeDemos).mockResolvedValueOnce([item('a', 'unchecked')]);
 	vi.mocked(getCodeDemo).mockResolvedValueOnce({ ...item('a', 'unchecked'), html: null });

@@ -1,4 +1,4 @@
-import { SvelteMap } from 'svelte/reactivity';
+import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 import { ABORTED } from '#lib/abort.js';
 import { getCodeDemo, listCodeDemos, type CodeDemoItem } from '#lib/api/client.js';
 
@@ -15,8 +15,14 @@ export class CodeDemosController {
 	loaded = $state(false);
 	/** Set when a demo is new or changed after the first read; the layout takes it and clears it. */
 	arrived = $state(false);
-	/** A demo arrived while the Demos tab was out of sight. */
+	/** A demo failed its check after the first read; the layout takes it and clears it. */
+	failed = $state(false);
+	/** A demo arrived or failed while the Demos tab was out of sight. */
 	unseen = $state(false);
+	/** Demos that failed their check since the chooser was last opened. */
+	unopened = new SvelteSet<string>();
+	/** A failed demo other than the selected one is waiting in the chooser. */
+	chooserDot = $derived([...this.unopened].some((id) => id !== this.selectedId));
 	selected = $derived(this.demos.find((demo) => demo.id === this.selectedId) ?? null);
 	private known = new SvelteMap<string, string>();
 	private reading = false;
@@ -35,8 +41,14 @@ export class CodeDemosController {
 	};
 
 	select(id: string): void {
+		this.unopened.delete(id);
 		this.choose(id);
 		void this.loadHtml();
+	}
+
+	/** The learner opened the chooser, so the failures in it are noticed. */
+	chooserOpened(): void {
+		this.unopened.clear();
 	}
 
 	private choose(id: string | null): void {
@@ -71,10 +83,20 @@ export class CodeDemosController {
 		const arrivals = demos.filter(
 			(demo) => demo.state === 'checked' && this.known.get(demo.id) !== demo.updated_at
 		);
+		const failures = demos.filter(
+			(demo) => demo.state === 'rejected' && this.known.get(demo.id) !== demo.updated_at
+		);
 		const first = !this.loaded;
 		this.demos = demos;
+		for (const id of this.unopened) {
+			if (demos.find((demo) => demo.id === id)?.state !== 'rejected') this.unopened.delete(id);
+		}
 		for (const demo of demos) this.known.set(demo.id, demo.updated_at);
 		this.loaded = true;
+		if (!first && failures.length > 0) {
+			for (const demo of failures) this.unopened.add(demo.id);
+			this.failed = true;
+		}
 		if (!first && arrivals.length > 0) {
 			this.choose(arrivals[0].id);
 			this.arrived = true;

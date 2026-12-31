@@ -100,7 +100,7 @@ the event stream ends.
   the repository's `app/build`) and answers an unknown client route with `index.html`
   (never under `/api`), and every response carries the app's CSP (`DESKTOP_CSP` in `app.py`:
   `'self'`, plus `'unsafe-inline'` and `https:` so demos' inline scripts and CDN libraries run,
-  `data:` and `blob:` images, and `data:` fonts).
+  `data:` and `blob:` images, `data:` and `blob:` media, and `data:` fonts).
   The desktop allows frame sources on its own origin and `http://127.0.0.2:*` for plugin views.
   Other ports on the app's `127.0.0.1` host would receive its cookie and remain blocked for frames.
 - **Server mode** (`VERSTEHEN_SERVER=1` or `--server`, default `127.0.0.1:8420`): every `/api`

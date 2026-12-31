@@ -35,6 +35,10 @@ class WindowError(RuntimeError):
     """The window could not do what was asked, or no window is open."""
 
 
+class WindowClosed(WindowError):
+    """The window closed before it answered."""
+
+
 class WindowLink:
     """One attached window and the requests it is answering."""
 
@@ -72,8 +76,8 @@ class WindowLink:
             future.get_loop().call_soon_threadsafe(fail, future, window_closed())
 
 
-def window_closed() -> WindowError:
-    return WindowError("The Verstehen window closed.")
+def window_closed() -> WindowClosed:
+    return WindowClosed("The Verstehen window closed.")
 
 
 def fail(future: asyncio.Future[JsonValue], error: Exception) -> None:
@@ -128,9 +132,14 @@ class Windows:
     async def demo_runner(
         self, html: str, probe: str | None = None, sandboxed: bool = False
     ) -> DemoRunResult:
-        return DemoRunResult.model_validate(
-            await self.call(DemoRun(html=html, probe=probe, sandboxed=sandboxed))
-        )
+        """Run the demo in a window; if that window closes meanwhile, run it again in another one."""
+        call = DemoRun(html=html, probe=probe, sandboxed=sandboxed)
+        while True:
+            try:
+                return DemoRunResult.model_validate(await self.call(call))
+            except WindowClosed:
+                if not self._links:
+                    raise
 
     async def folder_picker(self) -> str | None:
         return OPTIONAL_PATH.validate_python(await self.call(PickFolder()))

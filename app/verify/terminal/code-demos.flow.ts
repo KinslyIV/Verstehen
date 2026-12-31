@@ -176,22 +176,53 @@ test('code-demos', async ({ page, request, browser, dataDirectory }, testInfo) =
 	expect((await visitor.request.get(`${origin}/demos/not-a-link`)).status()).toBe(404);
 	expect((await visitor.request.get(`${origin}/api/code/sessions`)).status()).toBe(403);
 
+	const reloaded = linkPage.waitForEvent('load', { timeout: 40_000 });
 	await useDemoBrowser(request);
 	await expect(page.getByTestId('demo-unchecked')).toHaveCount(0, { timeout: 30_000 });
+	await reloaded;
+	await expect(shown.locator('#out')).toHaveText('saved without a check');
 	await expect(frame.locator('#out')).toHaveText('saved without a check');
 	await page.screenshot({
 		path: testInfo.outputPath('demos-checked-later.png'),
 		animations: 'disabled'
 	});
 
-	for (const [title, html, needle] of [
+	const chooser = page.getByTestId('demo-chooser');
+	const refusals: [string, string, string][] = [
 		['Eval', NEW_FUNCTION, 'unsafe-eval'],
 		['Http', HTTP_SCRIPT, 'http://example.invalid/lib.js'],
 		['Storage', LOCAL_STORAGE, 'localStorage']
-	]) {
-		const refused = await showDemo({ title, html });
-		expect(refused.text).toContain(needle);
-		await page.getByTestId('demo-chooser').click();
+	];
+	const [firstRefusal, ...otherRefusals] = refusals;
+	const refusedFirst = await showDemo({ title: firstRefusal[0], html: firstRefusal[1] });
+	expect(refusedFirst.text).toContain(firstRefusal[2]);
+	await expect(page.getByTestId('chooser-dot')).toBeVisible();
+	await expect(chooser).toContainText('Offline');
+	await page.screenshot({
+		path: testInfo.outputPath('demos-chooser-dot.png'),
+		animations: 'disabled'
+	});
+	await chooser.click();
+	await expect(page.getByTestId('chooser-dot')).toHaveCount(0);
+	await page.keyboard.press('Escape');
+
+	await panel.getByRole('tab', { name: 'Files', exact: true }).click();
+	const refusedSecond = await showDemo({ title: otherRefusals[0][0], html: otherRefusals[0][1] });
+	expect(refusedSecond.text).toContain(otherRefusals[0][2]);
+	await expect(page.getByTestId('demos-dot')).toBeVisible();
+	await expect(panel.getByRole('tab', { name: 'Files', exact: true })).toHaveAttribute(
+		'aria-selected',
+		'true'
+	);
+	await toggle.click();
+	await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+	const refusedThird = await showDemo({ title: otherRefusals[1][0], html: otherRefusals[1][1] });
+	expect(refusedThird.text).toContain(otherRefusals[1][2]);
+	await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+	await toggle.click();
+	await panel.getByRole('tab', { name: 'Demos', exact: true }).click();
+	for (const [title, , needle] of refusals) {
+		await chooser.click();
 		await page.getByTestId('demo-choice').filter({ hasText: title }).click();
 		await expect(page.getByTestId('demo-failed-check')).toContainText(needle);
 	}
@@ -202,8 +233,8 @@ test('code-demos', async ({ page, request, browser, dataDirectory }, testInfo) =
 
 	await page.goto('/');
 	expect((await page.request.delete(`/api/sessions/${sessionId}`)).ok()).toBe(true);
-	await expect(linkPage.getByText('This demo was deleted.')).toBeVisible({ timeout: 15_000 });
-	await expect(linkPage.locator('iframe[sandbox]')).toHaveCount(0);
+	await expect(linkPage.getByText('This demo was deleted.')).toBeVisible({ timeout: 30_000 });
+	await expect(linkPage.locator('iframe[sandbox]')).toBeHidden();
 	await linkPage.screenshot({
 		path: testInfo.outputPath('demos-link-gone.png'),
 		animations: 'disabled'

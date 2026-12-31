@@ -36,10 +36,13 @@ syntax and requires the learner to trust the hooks. Other clients use `/verstehe
 **Demos from Code agents ([plan](plans/code-demos.md), step 1).** Choices made where the plan was
 silent, each with the alternative:
 
-- The link page is complete and finishes loading. Its own script holds a separate request
-  (`GET /demos/{token}/hold`) so an open demo keeps the idle backend alive; the demo's own frame has
-  `connect-src https:` only and cannot reach it. The alternative, one never-ending response, kept the
-  tab's spinner running.
+- The link page is complete and finishes loading. Its own script polls `GET /demos/{token}/status`
+  every 10 seconds, which keeps an idle backend alive without a held connection; the demo's own
+  frame has `connect-src https:` only and cannot reach it. A held request needed shutdown handling and
+  a connection per open page, and one never-ending response kept the tab's spinner running.
+- The desktop page's CSP carries a `media-src` equal to the demo policy's (plus `'self'`), because a
+  demo's frame inherits the page's policy; a test fails if the page policy is stricter than the demo
+  policy.
 - The link route is `GET /demos/{token}`, outside `/api`. Everything it refuses (unknown token,
   non-loopback `Host`, server mode, no Code token) is the same plain 404.
 - Limits: 2 MiB per demo, 120 characters per title and 50 demos per session. The 51st is refused

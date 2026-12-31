@@ -1,20 +1,12 @@
 """The Demos tab's routes (window cookie) and the private browser link (its token is the credential)."""
 
-import asyncio
 import json
-from collections.abc import AsyncIterator
-from contextlib import suppress
 from html import escape
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel
-from starlette.responses import (
-    HTMLResponse,
-    JSONResponse,
-    PlainTextResponse,
-    StreamingResponse,
-)
+from starlette.responses import HTMLResponse, JSONResponse, PlainTextResponse
 
 from verstehen.api.access import demo_link_allowed
 from verstehen.api.deps import get_code_demo_service, get_code_sessions_store
@@ -31,9 +23,8 @@ CodeDemoServiceDependency = Annotated[CodeDemoService, Depends(get_code_demo_ser
 CodeSessionsStoreDependency = Annotated[
     CodeSessionsStore, Depends(get_code_sessions_store)
 ]
-HOLD_POLL_SECONDS = 2
-HOLD_GONE = "gone"
-# The wrapper may run its own script and hold one request to this origin. The blob frame
+STATUS_POLL_SECONDS = 10
+# The wrapper may run its own script and ask this origin for the demo's status. The blob frame
 # inherits this policy together with its own, so it can load no more than the demo policy allows.
 LINK_PAGE_POLICY = (
     "default-src 'none'; script-src 'unsafe-inline' https:; style-src 'unsafe-inline' https:; "
@@ -41,27 +32,39 @@ LINK_PAGE_POLICY = (
     "connect-src 'self' https:; frame-src blob:; frame-ancestors 'none'; base-uri 'none'; "
     "form-action 'none'"
 )
+# Polls the status route. A new working copy reloads the page; a demo with no working copy
+# says it failed its check; a deleted one says so; no answer from the backend changes nothing.
 LINK_PAGE_SCRIPT = r"""(function () {
-  var document_ = JSON.parse(document.getElementById('demo').textContent);
+  var shown = JSON.parse(document.getElementById('demo').textContent);
   var frame = document.getElementById('frame');
-  frame.src = URL.createObjectURL(new Blob([document_], { type: 'text/html' }));
-  var holdUrl = location.pathname.replace(/\/$/, '') + '/hold';
-  var wait = function (ms) { return new Promise(function (done) { setTimeout(done, ms); }); };
-  var gone = function () {
-    frame.remove();
-    document.getElementById('gone').hidden = false;
+  var note = document.getElementById('note');
+  frame.src = URL.createObjectURL(new Blob([shown.document], { type: 'text/html' }));
+  var statusUrl = location.pathname.replace(/\/$/, '') + '/status';
+  var seen = { state: shown.state, updated_at: shown.updated_at };
+  var failed = false;
+  var say = function (text) {
+    frame.hidden = true;
+    note.textContent = text;
+    note.hidden = false;
   };
-  (async function hold() {
+  var wait = function (ms) { return new Promise(function (done) { setTimeout(done, ms); }); };
+  (async function poll() {
     for (;;) {
+      await wait(shown.poll_ms);
       try {
-        var response = await fetch(holdUrl, { cache: 'no-store' });
-        if (response.status === 404) return gone();
-        if ((await response.text()).indexOf('__GONE__') !== -1) return gone();
+        var response = await fetch(statusUrl, { cache: 'no-store' });
+        if (response.status === 404) return say('This demo was deleted.');
+        if (!response.ok) continue;
+        var status = await response.json();
+        if (!status.has_copy) { failed = true; say('This demo failed its check.'); continue; }
+        var changed = status.updated_at !== seen.updated_at;
+        var sameCopy = status.state === 'rejected' && seen.state !== 'unchecked' && !failed;
+        if (changed && !sameCopy) return location.reload();
+        seen = { state: status.state, updated_at: status.updated_at };
       } catch (error) {}
-      await wait(3000);
     }
   })();
-})();""".replace("__GONE__", HOLD_GONE)
+})();"""
 
 
 class DemoItem(BaseModel):
@@ -116,36 +119,32 @@ async def get_demo(session_id: str, demo_id: str, demos: CodeDemoServiceDependen
     return DemoDetail(**demo_item(demo).model_dump(), html=html)
 
 
-def link_page(title: str, html: str) -> str:
+def link_page(demo: CodeDemo) -> str:
     """The page behind a demo's link. The demo runs in a sandboxed blob frame, so its own address
-    holds no token and it cannot act as the app; the page's script holds one request open.
+    holds no token and it cannot act as the app; the page's script polls the status route.
     """
-    name = escape(title)
-    document = json.dumps(demo_frame_document(html)).replace("<", "\\u003c")
+    html = demo.shown
+    assert html is not None
+    name = escape(demo.title)
+    shown = {
+        "document": demo_frame_document(html),
+        "state": demo_state(demo),
+        "updated_at": demo.updated_at,
+        "poll_ms": int(STATUS_POLL_SECONDS * 1000),
+    }
+    data = json.dumps(shown).replace("<", "\\u003c")
     return (
         '<!doctype html><html lang="en"><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width, initial-scale=1">'
         f"<title>{name}</title>"
         "<style>html,body{margin:0;height:100%;background:#fff;font-family:sans-serif}"
-        "iframe{display:block;border:0;width:100%;height:100%}"
+        "iframe{display:block;border:0;width:100%;height:100%}[hidden]{display:none}"
         "p{padding:2rem;color:#555}</style>"
         f'<iframe id="frame" sandbox="allow-scripts" title="{name}"></iframe>'
-        '<p id="gone" hidden>This demo was deleted.</p>'
-        f'<script type="application/json" id="demo">{document}</script>'
+        '<p id="note" hidden></p>'
+        f'<script type="application/json" id="demo">{data}</script>'
         f"<script>{LINK_PAGE_SCRIPT}</script></html>"
     )
-
-
-async def hold_open(demos: CodeDemoService, token: str) -> AsyncIterator[str]:
-    """Nothing, for as long as the demo exists, so the open request keeps an idle backend running;
-    the word `gone` when it is deleted. A stopping backend ends it without a word.
-    """
-    while not demos.closing.is_set():
-        if await demos.store.by_link_token(token) is None:
-            yield HOLD_GONE
-            return
-        with suppress(TimeoutError):
-            await asyncio.wait_for(demos.closing.wait(), HOLD_POLL_SECONDS)
 
 
 def link_headers() -> dict[str, str]:
@@ -171,22 +170,20 @@ async def open_demo_link(
         if demo_link_allowed(request, request.app.state.settings)
         else None
     )
-    html = None if demo is None else demo.shown
-    if demo is None or html is None:
+    if demo is None or demo.shown is None:
         return link_not_found()
     return HTMLResponse(
-        link_page(demo.title, html),
+        link_page(demo),
         headers={**link_headers(), "Content-Security-Policy": LINK_PAGE_POLICY},
     )
 
 
-@router.get(f"{DEMO_LINK_PATH}/{{token}}/hold", include_in_schema=False)
-async def hold_demo_link(
+@router.get(f"{DEMO_LINK_PATH}/{{token}}/status", include_in_schema=False)
+async def demo_link_status(
     token: str, request: Request, demos: CodeDemoServiceDependency
 ):
     allowed = demo_link_allowed(request, request.app.state.settings)
-    if not allowed or await demos.store.by_link_token(token) is None:
+    status = await demos.store.link_status(token) if allowed else None
+    if status is None:
         return link_not_found()
-    return StreamingResponse(
-        hold_open(demos, token), media_type="text/plain", headers=link_headers()
-    )
+    return JSONResponse(status.model_dump(), headers=link_headers())

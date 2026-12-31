@@ -2,7 +2,7 @@ import hmac
 import secrets
 from collections.abc import Sequence
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, Literal
 from uuid import uuid4
 
 from pydantic import BaseModel
@@ -59,6 +59,14 @@ def demo_from_row(row: Sequence[Any]) -> CodeDemo:
     )
 
 
+class LinkStatus(BaseModel):
+    """What a demo's link page needs to know: the demo's state and last change, never its HTML."""
+
+    state: Literal["checked", "unchecked", "rejected"]
+    has_copy: bool
+    updated_at: str
+
+
 class TooManyDemos(Exception):
     """The session already holds the most demos a new title may add to."""
 
@@ -97,6 +105,25 @@ class CodeDemosStore:
         if row is None or not hmac.compare_digest(row[6].encode(), token.encode()):
             return None
         return demo_from_row(row)
+
+    async def link_status(self, token: str) -> LinkStatus | None:
+        """The state of the demo whose link this is, read without its HTML."""
+        async with self.database.read() as connection:
+            async with connection.execute(
+                "SELECT link_token, draft IS NOT NULL, draft_error IS NOT NULL, "
+                "html IS NOT NULL, updated_at FROM code_demos WHERE link_token = ?",
+                (token,),
+            ) as cursor:
+                row = await cursor.fetchone()
+        if row is None or not hmac.compare_digest(row[0].encode(), token.encode()):
+            return None
+        has_draft, rejected, has_html, updated_at = row[1:]
+        state = "checked" if not has_draft else "rejected" if rejected else "unchecked"
+        return LinkStatus(
+            state=state,
+            has_copy=bool(has_html) or state == "unchecked",
+            updated_at=updated_at,
+        )
 
     async def unchecked(self) -> list[CodeDemo]:
         """Every demo still waiting for its first check, oldest first."""

@@ -177,16 +177,18 @@
 			shownPhoneTab === 'demos' ||
 			(panelOpen && !phone && shownTab === 'demos')
 	);
-	/** A new demo opens a closed panel on its tab; otherwise the tab gets a dot. Focus never moves. */
+	/** A new demo opens a closed panel on its tab; otherwise, and for a failed demo, the tab gets a dot. Focus never moves. */
 	$effect(() => {
 		const demos = watched?.demos;
 		if (!demos) return;
 		if (demosVisible) demos.unseen = false;
-		if (!demos.arrived) return;
+		if (!demos.arrived && !demos.failed) return;
 		untrack(() => {
+			const opensPanel = demos.arrived;
 			demos.arrived = false;
+			demos.failed = false;
 			if (demosVisible) return;
-			if (!phone && !panelOpen) openTab('demos');
+			if (opensPanel && !phone && !panelOpen) openTab('demos');
 			else demos.unseen = true;
 		});
 	});

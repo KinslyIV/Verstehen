@@ -76,13 +76,13 @@ class CodeDemoService:
         self._locks: WeakValueDictionary[tuple[str, str], asyncio.Lock] = (
             WeakValueDictionary()
         )
-        self.closing = asyncio.Event()
+        self._closed = False
         self._rechecking: asyncio.Task[None] | None = None
         self._recheck_again = False
 
     async def close(self) -> None:
-        """End every open link hold at once and stop rechecking."""
-        self.closing.set()
+        """Stop rechecking waiting demos."""
+        self._closed = True
         if self._rechecking is not None:
             self._rechecking.cancel()
             await asyncio.gather(self._rechecking, return_exceptions=True)
@@ -150,6 +150,7 @@ class CodeDemoService:
             Notification(type="code-demos-changed", session_id=session_id)
         )
         if checked is None:
+            self.start_pending_checks()
             return self._unchecked_answer(saved)
         if not checked.ok:
             return self._rejected_answer(saved, checked)
@@ -163,12 +164,15 @@ class CodeDemoService:
 
     def start_pending_checks(self) -> None:
         """Check every unchecked demo in the background; call it when a check may now be possible."""
+        if self._closed:
+            return
         self._recheck_again = True
         if self._rechecking is None or self._rechecking.done():
             self._rechecking = asyncio.get_running_loop().create_task(self._recheck())
 
     async def _recheck(self) -> None:
-        while self._recheck_again and not self.closing.is_set():
+        """Sweep again only when asked again meanwhile, so a failing engine never makes a busy loop."""
+        while self._recheck_again and not self._closed:
             self._recheck_again = False
             try:
                 await self.check_all_pending()
