@@ -1188,6 +1188,17 @@ audio { display: block; width: 100%; height: 54px; color-scheme: inherit; }
  let theme = {dark: params.get('theme') === 'dark'};
  applyTheme(theme);
  const embedded = window !== parent;
+ // The host ends this page's kernel at once when it lets the notebook go, so it needs the session's id.
+ const NativeSocket = window.WebSocket;
+ window.WebSocket = class extends NativeSocket {
+   constructor(...args) {
+     super(...args);
+     try {
+       const id = new URL(args[0], location.href).searchParams.get('session_id');
+       if (embedded && id) parent.postMessage({type:'lh-marimo-session', id}, '*');
+     } catch {}
+   }
+ };
  // The host normally uses no-referrer. Pin a non-opaque referrer when available.
  const parentOrigin = document.referrer && new URL(document.referrer).origin;
  const fromParent = e => {

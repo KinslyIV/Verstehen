@@ -62,6 +62,7 @@ async function setup(
 	const announced: Record<string, unknown>[] = [];
 	const available: [string, string, boolean][] = [];
 	const requests: string[] = [];
+	const ended: string[] = [];
 	const snapshot = {
 		settings: {
 			version: 1,
@@ -111,9 +112,10 @@ async function setup(
 		app,
 		ui: { highlightCode: async () => [] },
 		backend: {
-			request: vi.fn(async ({ op }: { op: string }) => {
+			request: vi.fn(async ({ op, input }: { op: string; input?: { session: string } }) => {
 				requests.push(op);
 				if (op === 'get-state') return snapshot;
+				if (op === 'end-session') return void ended.push(input!.session);
 				throw new Error(`unexpected ${op}`);
 			})
 		},
@@ -176,6 +178,7 @@ async function setup(
 		mountPanel,
 		stopCard: (id: string) => calls.get(id)?.abort(),
 		announced,
+		ended,
 		available,
 		requests,
 		lessonPanel,
@@ -212,11 +215,15 @@ function page(height = 400) {
 }
 
 /** The notebook's page tells its card it has finished, as the real bridge does. */
-async function finish(frame = iframes()[0]) {
-	for (const type of ['lh-marimo-ready', 'lh-marimo-settled'])
+async function finish(frame = iframes()[0], session = 's_page') {
+	for (const data of [
+		{ type: 'lh-marimo-ready' },
+		{ type: 'lh-marimo-session', id: session },
+		{ type: 'lh-marimo-settled' }
+	])
 		window.dispatchEvent(
 			new MessageEvent('message', {
-				data: { type },
+				data,
 				origin: 'http://127.0.0.2:9',
 				source: frame.contentWindow
 			})
@@ -573,4 +580,45 @@ test('a_notebook_with_keyboard_focus_is_never_released_by_scrolling_away', async
 	scroller.scrollTop = 2400;
 	await tick(300);
 	expect(first.contains(iframes()[0])).toBe(true);
+});
+
+test('a_notebook_removed_from_the_conversation_ends_its_kernel_at_once', async () => {
+	const { card, stopCard, ended } = await setup();
+	const { cards } = page();
+	card(cards(1)[0], 'nb-1', true);
+	await tick(300);
+	await finish();
+	stopCard('nb-1');
+	await tick(50);
+	expect(ended).toEqual(['s_page']);
+});
+
+test('moving_a_notebook_between_its_card_and_the_tab_keeps_its_kernel', async () => {
+	const { card, mountPanel, ended } = await setup();
+	const { cards, content } = page();
+	const [first] = cards(1);
+	card(first, 'nb-1', true);
+	await tick(300);
+	await finish();
+	press(first, 'Move to panel');
+	mountPanel(content);
+	await tick(200);
+	press(content, 'Move back to conversation');
+	await tick(200);
+	expect(ended).toEqual([]);
+});
+
+test('a_notebook_whose_wait_ran_out_ends_its_kernel_at_once', async () => {
+	const { card, ended } = await setup();
+	const { cards, scroller } = page();
+	card(cards(2)[0], 'nb-1', true);
+	await tick(300);
+	await finish();
+	vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+	scroller.scrollTop = 2400;
+	await painted();
+	await vi.advanceTimersByTimeAsync(61_000);
+	vi.useRealTimers();
+	await tick(50);
+	expect(ended).toEqual(['s_page']);
 });

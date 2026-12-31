@@ -16,6 +16,7 @@ export const RPC_OPS = {
     updateSettings: "update-settings",
     installPackages: "install-packages",
     discardStagedPackages: "discard-staged-packages",
+    endSession: "end-session",
     codeState: "code-state",
     codeOpen: "code-open",
     codeReload: "code-reload",

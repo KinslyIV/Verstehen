@@ -26,11 +26,18 @@ KEPT_REVISIONS = 5
 
 VISUALIZER_ID = re.compile(r"[a-z0-9][a-z0-9-]{2,63}")
 ROUTE_SLUG = re.compile(r"[a-z0-9][a-z0-9-]{2,80}")
+SESSION_ID = re.compile(r"[\w-]{1,100}")
 
 
 def visualizer_id(value: object) -> str:
     if not isinstance(value, str) or not VISUALIZER_ID.fullmatch(value):
         raise ValueError("Invalid visualizer ID")
+    return value
+
+
+def session_id(value: object) -> str:
+    if not isinstance(value, str) or not SESSION_ID.fullmatch(value):
+        raise ValueError("Invalid session ID")
     return value
 
 

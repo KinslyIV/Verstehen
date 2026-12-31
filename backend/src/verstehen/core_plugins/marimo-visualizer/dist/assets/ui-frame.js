@@ -321,6 +321,9 @@ export function mountMarimoFrame(container, options) {
     const sizer = place === "panel" ? { autoResize() { } } :
         addResizeGrip(root, recallHeight(win, options.routeSlug, rootWidth()) ?? 540, signal, height => rememberHeight(win, options.routeSlug, rootWidth(), height));
     let frame;
+    // A notebook let go for good ends its kernel now instead of after the server's reconnect wait.
+    const endKernel = node => { if (node?.dataset.marimoSession)
+        void store.endSession(node.dataset.marimoSession); };
     let queued = false, admitted = false;
     // The old lesson stays on screen until its reset copy is ready to replace it.
     let previous;
@@ -700,6 +703,10 @@ export function mountMarimoFrame(container, options) {
                     reveal();
                     sendLayout();
                     break;
+                case "lh-marimo-session":
+                    if (typeof data.id === "string")
+                        child.dataset.marimoSession = data.id;
+                    break;
                 case "lh-marimo-escape":
                     options.onEscape();
                     break;
@@ -768,6 +775,7 @@ export function mountMarimoFrame(container, options) {
                 return false;
             const away = kind === "away";
             const onDrop = () => {
+                endKernel(child);
                 options.onEvicted?.();
                 if (signal.aborted)
                     return;
@@ -836,8 +844,10 @@ export function mountMarimoFrame(container, options) {
         win.clearTimeout(settling);
         io?.disconnect();
         dropPrevious();
-        if (frame)
+        if (frame) {
+            endKernel(frame);
             options.onEvicted?.();
+        }
         clearFrame();
         root.remove();
     }, { once: true });
