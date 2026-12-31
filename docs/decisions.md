@@ -916,6 +916,8 @@ stale grade.
   return `DemoRunResult` through one `DemoRunner` protocol, and the desktop has no Playwright,
   Chromium lookup or download, or Demo browser setting. LH tests demos in a separate headless
   browser (`headless.ts`) for everyone.
+- **The demo builder sees a screenshot** from `run_demo` when its model accepts images, and is told
+  to look at it before finishing. LH's worker gets text only.
 - **The no-browser demo failure text** points to Settings → Tools instead of Chrome and
   `CHROME_PATH`. A wrong configured browser path falls back to PATH, then the downloaded browser.
 - **Web pages are read with a Python parser** plus LH's Jina fallback, and PDF text comes from
