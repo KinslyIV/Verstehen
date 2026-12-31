@@ -459,11 +459,11 @@
 						</span>
 						<span class="min-w-0 flex-1 truncate">{session.title}</span>
 						<span class="sr-only">{meta}</span>
-						{#if sidePanelNotices.hasUnseen(session.id)}
+						{#if sidePanelNotices.hasRowDot(session.id)}
 							<span
 								role="img"
-								aria-label={sidePanelNotices.unseenLabel(session.id)}
-								title={sidePanelNotices.unseenLabel(session.id)}
+								aria-label={sidePanelNotices.rowDotLabel(session.id)}
+								title={sidePanelNotices.rowDotLabel(session.id)}
 								data-testid="session-demo-dot"
 								class="size-1.5 shrink-0 rounded-full bg-primary"
 							></span>

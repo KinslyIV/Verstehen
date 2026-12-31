@@ -18,6 +18,7 @@ import { scheduleCleanup } from '#lib/layout/idle-cleanup.js';
 import type { Notification } from '#lib/api/client.js';
 import { forgetDemoNotices, hasUnseenDemo } from '#lib/code/demos.svelte.js';
 import { sidePanelNotices } from '#lib/layout/side-panel-notices.svelte.js';
+import { announcedDemos } from '#lib/jobs/lesson-demos.svelte.js';
 import { returnPath } from '#lib/layout/return-path.svelte.js';
 import { settingsOverlay } from '#lib/layout/settings-overlay.svelte.js';
 import { compactMode } from '#lib/layout/compact-mode.svelte.js';
@@ -36,9 +37,17 @@ const {
 	sessionFilesRequests,
 	subscribers,
 	navigated,
-	codeDetails
+	codeDetails,
+	lessonEntries,
+	lessonKinds,
+	lessonRewinds,
+	clientModeMock
 } = vi.hoisted(() => ({
 	codeDetails: { gate: undefined as Promise<void> | undefined },
+	lessonEntries: new Map<string, unknown[]>(),
+	lessonKinds: new Map<string, string>(),
+	lessonRewinds: new Map<string, number>(),
+	clientModeMock: vi.fn(() => 'sidecar'),
 	gotoCalls: vi.fn(),
 	renameRequests: vi.fn(async (id: string, title: string) => ({ id, title })),
 	sessionRequests: vi.fn(async () => []),
@@ -62,6 +71,10 @@ vi.mock('#lib/layout/idle-cleanup.js', async (original) => ({
 	...(await original<typeof import('#lib/layout/idle-cleanup.js')>()),
 	scheduleCleanup: vi.fn()
 }));
+vi.mock('#lib/api/connection.js', async (original) => ({
+	...(await original<typeof import('#lib/api/connection.js')>()),
+	clientMode: clientModeMock
+}));
 vi.mock('$app/navigation', () => ({
 	beforeNavigate: vi.fn(),
 	goto: async (...args: unknown[]) => {
@@ -78,24 +91,27 @@ vi.mock('#lib/api/client.js', async (original) => {
 		getSession: async (id: string) => ({
 			id,
 			title: id === 'two' ? 'Geometry' : id.startsWith('code-') ? 'Code App' : 'Algebra',
-			kind: id.startsWith('code-') ? 'code' : 'teach',
+			kind: lessonKinds.get(id) ?? (id.startsWith('code-') ? 'code' : 'teach'),
 			turn_in_flight: false,
 			turn_error: null,
+			rewinds: lessonRewinds.get(id) ?? 0,
 			side_segments: id.startsWith('code-')
 				? { by_entry: {}, entry_points: {}, current: null }
 				: { by_entry: { a: 'a' }, entry_points: { a: 'a' }, current: 'a' },
-			entries: id.startsWith('code-')
-				? []
-				: id === 'with-question'
-					? [questionBatch('q1')]
-					: [
-							{
-								kind: 'assistant',
-								entry_id: 'a',
-								stop_reason: 'stop',
-								parts: [{ type: 'text', text: 'Slope is rise over run.' }]
-							}
-						]
+			entries: lessonEntries.has(id)
+				? lessonEntries.get(id)
+				: id.startsWith('code-')
+					? []
+					: id === 'with-question'
+						? [questionBatch('q1')]
+						: [
+								{
+									kind: 'assistant',
+									entry_id: 'a',
+									stop_reason: 'stop',
+									parts: [{ type: 'text', text: 'Slope is rise over run.' }]
+								}
+							]
 		}),
 		getCodeSession: async (id: string) => {
 			await codeDetails.gate;
@@ -190,6 +206,11 @@ afterEach(async () => {
 });
 
 beforeEach(() => {
+	announcedDemos.clear();
+	lessonEntries.clear();
+	lessonRewinds.clear();
+	lessonKinds.clear();
+	clientModeMock.mockReturnValue('sidecar');
 	gotoCalls.mockClear();
 	renameRequests
 		.mockReset()
@@ -2026,4 +2047,273 @@ test('a_plugin_that_stops_takes_its_messages_and_dots_with_it', async () => {
 	runtime.retire();
 	await expect.element(page.getByTestId('side-panel-notice')).not.toBeInTheDocument();
 	expect(sidePanelNotices.hasUnseen('code-other')).toBe(false);
+});
+
+const lessonReply = {
+	kind: 'assistant',
+	entry_id: 'a',
+	stop_reason: 'stop',
+	parts: [{ type: 'text', text: 'Slope is rise over run.' }]
+};
+const demoMarker = (id: string, title: string, html = `<p>${title}</p>`) => ({
+	kind: 'marker',
+	entry_id: id,
+	marker_type: 'subagent-steer',
+	content: 'Model-facing note',
+	display: true,
+	details: { kind: 'demo', job_id: id, tool_call_id: `call-${id}`, result: { title, html } }
+});
+const lessonWithDemos = (id: string, ...titles: string[]) =>
+	lessonEntries.set(id, [
+		lessonReply,
+		...titles.map((title, index) => demoMarker(`demo-${index + 1}`, title))
+	]);
+const sessionTools = () => page.getByRole('complementary', { name: 'Session tools' });
+const demosTab = () => sessionTools().getByRole('tab', { name: 'Demos', exact: true });
+const announceChange = (sessionId: string) => {
+	for (const receive of subscribers) receive({ type: 'chats-changed', session_id: sessionId });
+};
+
+test('a_lesson_with_a_built_demo_lists_it_in_a_demos_tab_after_notes', async () => {
+	lessonWithDemos('one', 'Slope', 'Orbit');
+	await render(Lesson, { sessionId: 'one' });
+	await page.getByRole('button', { name: 'Toggle right panel' }).click();
+	await expect.element(demosTab()).toBeVisible();
+	const names = sessionTools()
+		.getByRole('tab')
+		.elements()
+		.map((tab) => tab.getAttribute('aria-label'));
+	expect(names).toEqual(['Plan', 'Jobs', 'Side chat', 'Files', 'Notes', 'Demos']);
+	await demosTab().click();
+	await expect.element(sessionTools().getByTestId('demo-chooser')).toHaveTextContent('Orbit');
+});
+
+test('a_lesson_with_no_built_demo_has_no_demos_tab', async () => {
+	const failed = demoMarker('demo-1', 'Failed', '');
+	lessonEntries.set('one', [lessonReply, failed]);
+	await render(Lesson, { sessionId: 'one' });
+	await page.getByRole('button', { name: 'Toggle right panel' }).click();
+	await expect
+		.element(sessionTools().getByRole('tab', { name: 'Plan', exact: true }))
+		.toBeVisible();
+	await expect.element(demosTab()).not.toBeInTheDocument();
+});
+
+test.each(['practice', 'chat'])('a_%s_session_never_gets_the_demos_tab', async (kind) => {
+	lessonKinds.set('other-kind', kind);
+	lessonWithDemos('other-kind', 'Slope');
+	await render(Lesson, { sessionId: 'other-kind' });
+	await page.getByRole('button', { name: 'Toggle right panel' }).click();
+	await expect
+		.element(sessionTools().getByRole('tab', { name: 'Plan', exact: true }))
+		.toBeVisible();
+	await expect.element(demosTab()).not.toBeInTheDocument();
+	await expect.element(page.getByTestId('header-demos-dot')).not.toBeInTheDocument();
+});
+
+test('opening_an_old_lesson_makes_no_dot_and_no_message', async () => {
+	lessonWithDemos('one', 'Slope', 'Orbit');
+	await render(Lesson, { sessionId: 'one' });
+	await expect.poll(() => subscribers.size).toBeGreaterThan(0);
+	await expect.element(page.getByText('Slope is rise over run.')).toBeVisible();
+	await expect.element(page.getByTestId('header-demos-dot')).not.toBeInTheDocument();
+	await expect.element(page.getByTestId('panel-toggle-dot')).not.toBeInTheDocument();
+	expect(sidePanelNotices.hasUnseen('one')).toBe(false);
+	expect(sidePanelNotices.messages).toEqual([]);
+});
+
+test('a_demo_arriving_while_the_learner_watches_only_dots_the_tab_and_never_opens_the_panel', async () => {
+	await render(Lesson, { sessionId: 'one' });
+	await expect.element(page.getByText('Slope is rise over run.')).toBeVisible();
+	const toggle = page.getByRole('button', { name: 'Toggle right panel' });
+	await expect.element(toggle).toHaveAttribute('aria-expanded', 'false');
+
+	lessonWithDemos('one', 'Slope');
+	announceChange('one');
+
+	await expect.element(page.getByTestId('header-demos-dot')).toHaveAccessibleName('New demo');
+	await expect.element(page.getByTestId('panel-toggle-dot')).toBeVisible();
+	await expect.element(toggle).toHaveAttribute('aria-expanded', 'false');
+	expect(sidePanelNotices.hasRowDot('one')).toBe(false);
+	expect(sidePanelNotices.messages).toEqual([]);
+	await expect.element(page.getByTestId('side-panel-notice')).not.toBeInTheDocument();
+
+	await toggle.click();
+	await expect.element(sessionTools().getByTestId('demos-dot')).toBeVisible();
+	await expect
+		.element(sessionTools().getByRole('tab', { name: 'Plan', exact: true }))
+		.toHaveAttribute('aria-selected', 'true');
+	await demosTab().click();
+	await expect.element(sessionTools().getByTestId('demos-dot')).not.toBeInTheDocument();
+	expect(sidePanelNotices.hasUnseen('one')).toBe(false);
+});
+
+test('a_rewind_past_an_unseen_demo_takes_its_dot_away', async () => {
+	lessonWithDemos('one', 'Slope');
+	await render(Lesson, { sessionId: 'one' });
+	await expect.element(page.getByText('Slope is rise over run.')).toBeVisible();
+	await expect.poll(() => subscribers.size).toBeGreaterThan(0);
+	lessonWithDemos('one', 'Slope', 'Orbit');
+	announceChange('one');
+	await expect.element(page.getByTestId('panel-toggle-dot')).toBeVisible();
+	lessonWithDemos('one', 'Slope');
+	lessonRewinds.set('one', 1);
+	announceChange('one');
+	await expect.element(page.getByTestId('panel-toggle-dot')).not.toBeInTheDocument();
+});
+
+test('a_demo_arriving_with_the_panel_open_elsewhere_dots_the_tab_and_keeps_focus_and_tab', async () => {
+	await render(Lesson, { sessionId: 'one' });
+	await page.getByRole('button', { name: 'Toggle right panel' }).click();
+	const files = sessionTools().getByRole('tab', { name: 'Files', exact: true });
+	await files.click();
+	files.element().focus();
+
+	lessonWithDemos('one', 'Slope');
+	announceChange('one');
+
+	await expect.element(sessionTools().getByTestId('demos-dot')).toHaveAccessibleName('New demo');
+	await expect.element(files).toHaveAttribute('aria-selected', 'true');
+	expect(document.activeElement).toBe(files.element());
+	expect(sidePanelNotices.hasRowDot('one')).toBe(false);
+});
+
+test('a_demo_arriving_while_demos_is_in_front_leaves_no_dot', async () => {
+	lessonWithDemos('one', 'Slope');
+	await render(Lesson, { sessionId: 'one' });
+	await page.getByRole('button', { name: 'Toggle right panel' }).click();
+	await demosTab().click();
+
+	lessonEntries.set('one', [
+		lessonReply,
+		demoMarker('demo-1', 'Slope'),
+		demoMarker('demo-2', 'Orbit')
+	]);
+	announceChange('one');
+
+	await expect
+		.poll(() => sessionTools().getByTestId('demo-chooser').element().textContent)
+		.toContain('Slope');
+	await expect.element(sessionTools().getByTestId('demos-dot')).not.toBeInTheDocument();
+	expect(sidePanelNotices.hasUnseen('one')).toBe(false);
+	await sessionTools().getByTestId('demo-chooser').click();
+	await expect.element(page.getByTestId('demo-choice').first()).toHaveTextContent('Orbit');
+});
+
+test('a_demo_arriving_while_the_learner_is_away_from_demos_is_the_one_on_show_on_return', async () => {
+	lessonWithDemos('one', 'Slope', 'Orbit');
+	await render(Lesson, { sessionId: 'one' });
+	await page.getByRole('button', { name: 'Toggle right panel' }).click();
+	await demosTab().click();
+	await sessionTools().getByTestId('demo-chooser').click();
+	await page.getByTestId('demo-choice').last().click();
+	await expect.element(sessionTools().getByTestId('demo-chooser')).toHaveTextContent('Slope');
+	await sessionTools().getByRole('tab', { name: 'Plan', exact: true }).click();
+
+	lessonWithDemos('one', 'Slope', 'Orbit', 'Pendulum');
+	announceChange('one');
+	await expect.element(sessionTools().getByTestId('demos-dot')).toBeVisible();
+	await demosTab().click();
+
+	await expect.element(sessionTools().getByTestId('demo-chooser')).toHaveTextContent('Pendulum');
+	await expect.element(sessionTools().getByTestId('demos-dot')).not.toBeInTheDocument();
+});
+
+test('a_demos_choice_left_by_another_session_does_not_jump_to_a_lessons_first_demo', async () => {
+	localStorage.setItem('verstehen-right-panel-open', 'true');
+	const screen = await render(Lesson, { sessionId: 'code-local' });
+	await page
+		.getByRole('complementary', { name: 'Files' })
+		.getByRole('tab', { name: 'Demos', exact: true })
+		.click();
+	await screen.rerender({ sessionId: 'one' });
+	await expect
+		.element(sessionTools().getByRole('tab', { name: 'Plan', exact: true }))
+		.toBeVisible();
+
+	lessonWithDemos('one', 'Slope');
+	announceChange('one');
+
+	await expect.element(sessionTools().getByTestId('demos-dot')).toBeVisible();
+	await expect
+		.element(sessionTools().getByRole('tab', { name: 'Plan', exact: true }))
+		.toHaveAttribute('aria-selected', 'true');
+});
+
+test('the_demos_frame_exists_only_while_the_tab_is_shown_and_the_card_keeps_its_own', async () => {
+	lessonWithDemos('one', 'Slope');
+	await render(Lesson, { sessionId: 'one' });
+	await page.getByRole('button', { name: 'Toggle right panel' }).click();
+	await expect.element(page.getByTestId('demo-card')).toBeInTheDocument();
+	await expect.element(sessionTools().getByTestId('demo-iframe')).not.toBeInTheDocument();
+
+	await demosTab().click();
+	await expect.element(sessionTools().getByTestId('demo-iframe')).toBeInTheDocument();
+	await expect.element(page.getByTestId('demo-card')).toBeInTheDocument();
+
+	await sessionTools().getByRole('tab', { name: 'Plan', exact: true }).click();
+	await expect.element(sessionTools().getByTestId('demo-iframe')).not.toBeInTheDocument();
+	await page.getByRole('button', { name: 'Toggle right panel' }).click();
+	await expect.element(page.getByTestId('lesson-demos-panel')).not.toBeInTheDocument();
+});
+
+test('the_demos_tab_moves_to_the_main_pane_and_back_and_mounts_its_frame_only_there', async () => {
+	lessonWithDemos('one', 'Slope');
+	await render(Lesson, { sessionId: 'one' });
+	await page.getByRole('button', { name: 'Toggle right panel' }).click();
+	await demosTab().click();
+	await sessionTools().getByTestId('move-to-main').click();
+	const main = page.getByTestId('main-tab-screen');
+	await expect.element(page.getByTestId('main-tab-badge')).toHaveTextContent('Demos');
+	await expect.element(main.getByTestId('demo-iframe')).toBeInTheDocument();
+	await expect.element(sessionTools().getByRole('tab', { name: 'Demos' })).not.toBeInTheDocument();
+
+	await page.getByTestId('main-return-lesson').click();
+	await expect.element(main).not.toBeInTheDocument();
+	await expect.element(demosTab()).toBeVisible();
+});
+
+test('the_demos_tab_is_a_phone_tab_screen_that_dots_until_it_is_opened', async () => {
+	await page.viewport(360, 780);
+	await render(Lesson, { sessionId: 'one' });
+	await expect.element(page.getByText('Slope is rise over run.')).toBeVisible();
+	lessonWithDemos('one', 'Slope');
+	announceChange('one');
+
+	const group = page.getByRole('group', { name: 'Right panel' });
+	await expect.element(group.getByTestId('demos-dot')).toBeVisible();
+	await expect.element(page.getByTestId('phone-tab-screen')).not.toBeInTheDocument();
+	await group.getByRole('button', { name: 'Demos', exact: true }).click();
+	const screen = page.getByTestId('phone-tab-screen');
+	await expect.element(screen.getByTestId('demo-chooser')).toHaveTextContent('Slope');
+	await expect.element(screen.getByTestId('demo-iframe')).toBeInTheDocument();
+	await expect.element(group.getByTestId('demos-dot')).not.toBeInTheDocument();
+});
+
+test('a_narrow_panel_labels_the_demos_tab_like_the_others_and_compact_mode_keeps_it', async () => {
+	lessonWithDemos('one', 'Slope');
+	localStorage.setItem('verstehen-right-panel-open', 'true');
+	compactMode.set(true);
+	await render(Lesson, { sessionId: 'one' });
+	await expect.element(demosTab()).toHaveAttribute('title', 'Demos');
+	await expect.element(demosTab()).toHaveAccessibleName('Demos');
+	const names = sessionTools().getByRole('tab').elements();
+	expect(names.map((tab) => tab.getAttribute('aria-label'))).toContain('Demos');
+});
+
+test('a_remote_client_gets_the_demos_tab_and_its_dot_without_files_or_notes', async () => {
+	clientModeMock.mockReturnValue('remote');
+	await render(Lesson, { sessionId: 'one' });
+	await expect.element(page.getByText('Slope is rise over run.')).toBeVisible();
+	lessonWithDemos('one', 'Slope');
+	announceChange('one');
+	await expect.element(page.getByTestId('header-demos-dot')).toBeVisible();
+	await page.getByRole('button', { name: 'Toggle right panel' }).click();
+	const names = sessionTools()
+		.getByRole('tab')
+		.elements()
+		.map((tab) => tab.getAttribute('aria-label'));
+	expect(names).toEqual(['Plan', 'Jobs', 'Side chat', 'Demos']);
+	expect(sidePanelNotices.hasRowDot('one')).toBe(false);
+	expect(sidePanelNotices.messages).toEqual([]);
 });

@@ -39,6 +39,8 @@
 	import type { SessionNotesController } from '#lib/files/notes.svelte.js';
 	import type { SessionFilesController } from '#lib/files/store.svelte.js';
 	import DemosPanel from '#lib/code/demos-panel.svelte';
+	import LessonDemosPanel from '#lib/jobs/lesson-demos-panel.svelte';
+	import { LESSON_DEMOS_TAB } from '#lib/jobs/lesson-demos.svelte.js';
 	import JobsPanel from '#lib/jobs/jobs-panel.svelte';
 	import SideChatPanel from '#lib/sidechat/side-chat-panel.svelte';
 	import { hasOpenOverlay } from '#lib/questions/keyboard.js';
@@ -169,6 +171,8 @@
 		onSyllabus ? (desktopClient ? (folderNotes ?? null) : null) : sessionNotes
 	);
 	const demosAvailable = $derived(isCodeSession && Boolean(sessionFiles));
+	/** A teaching session lists its demos in the Demos tab once it has one. */
+	const lessonDemosTab = $derived<PanelTab[]>(watched?.lessonDemos?.list.length ? [demosTab] : []);
 	/** Plugin tabs follow the core ones; a Code session shows them only where it shows its core tabs. */
 	const pluginTabs = $derived<PanelTab[]>(
 		onSyllabus || !watched?.record || (isCodeSession && !sessionFiles)
@@ -189,8 +193,8 @@
 					? [filesTab, notesTab, ...(demosAvailable ? [demosTab] : []), ...pluginTabs]
 					: []
 				: sessionFiles
-					? [...baseTabs, filesTab, notesTab, ...pluginTabs]
-					: [...baseTabs, ...pluginTabs]
+					? [...baseTabs, filesTab, notesTab, ...lessonDemosTab, ...pluginTabs]
+					: [...baseTabs, ...lessonDemosTab, ...pluginTabs]
 	);
 	const noPanel = $derived(
 		onSyllabus ? !activeFiles : !inSession || (isCodeSession && !codePanelAllowed)
@@ -272,6 +276,30 @@
 			if (demosVisible) return;
 			if (opensPanel && !phone && !panelOpen) openTab('demos');
 			else demos.unseen = true;
+		});
+	});
+	/** A lesson's new demo only dots its tab, never opens the panel; a stale Demos choice does not jump to it. */
+	$effect(() => {
+		const arrival = watched?.lessonDemos?.takeArrival(untrack(() => tabVisible(LESSON_DEMOS_TAB)));
+		if (!arrival) return;
+		untrack(() => {
+			if (arrival.tabAppeared && activeTab === LESSON_DEMOS_TAB)
+				activeTab =
+					tabs.find((tab) => tab.value !== LESSON_DEMOS_TAB && tab.value !== shownMainTab)?.value ??
+					'plan';
+		});
+	});
+	/** The dot follows the unseen demos, so it goes when they are seen or a rewind removes them. */
+	$effect(() => {
+		const demos = watched?.lessonDemos;
+		if (!demos) return;
+		const visible = tabVisible(LESSON_DEMOS_TAB);
+		const unseen = demos.hasUnseen;
+		untrack(() => {
+			if (visible) demos.markSeen();
+			else if (unseen)
+				sidePanelNotices.markUnseen(demos.sessionId, LESSON_DEMOS_TAB, 'New demo', false);
+			else sidePanelNotices.markSeen(demos.sessionId, LESSON_DEMOS_TAB);
 		});
 	});
 	/** Opens the tab a message pointed at, selecting its item, once that session's tab exists. */
@@ -667,7 +695,18 @@
 				</LazyView>
 			{/if}
 		{:else if value === 'demos'}
-			{#if watched?.demos}<DemosPanel demos={watched.demos} />{/if}
+			{#if watched?.demos}<DemosPanel demos={watched.demos} />
+			{:else if watched?.lessonDemos?.selected}
+				{@const lesson = watched}
+				{@const demo = lesson.lessonDemos!.selected!}
+				<LessonDemosPanel
+					demos={lesson.lessonDemos!}
+					active={tabVisible(LESSON_DEMOS_TAB)}
+					inverted={lesson.record?.artifact_views?.[demo.id] ?? false}
+					oninvert={(value) => lesson.setInverted(demo.id, value)}
+					onsenderror={(text) => lesson.sendDemoError(text)}
+				/>
+			{/if}
 		{:else if value === 'side-chat' && watched}
 			<SideChatPanel feed={watched.side} acceptsImages={watched.acceptsImages} />
 		{:else if panel && watched}

@@ -444,8 +444,16 @@ counted again when it is replaced or the pointer or focus leaves it, and has **O
 that session is watched and its tab exists, selects the item (`watched.demos.select`) and calls `openTab`,
 so it works from a closed panel, another tab, the main pane (left as it is) and the phone's full-screen
 tab. `afterNavigate` drops a request when navigation ends on another session. The sidebar row's dot is
-`sidePanelNotices.hasUnseen(session.id)`, a small primary-coloured dot named by the label ("New demo", or
+`sidePanelNotices.hasRowDot(session.id)`, a small primary-coloured dot named by the label ("New demo", or
 "New in <panel>") before the busy and waiting marks.
+
+**Lesson demos.** A teaching session's **Demos** tab (after Notes, once the lesson has a built demo, also
+for remote clients) is [`LessonDemosPanel`](jobs.md); its frame mounts only while `tabVisible('demos')`.
+A demo that arrives after the lesson opened (`LessonDemos.takeArrival`) only marks the tab unseen with
+`markUnseen(…, onRow = false)`: no message, the panel stays as it is, and `hasRowDot` (what the sidebar
+row reads) ignores it, while `hasUnseen` (tab, header button and panel toggle) shows it. The dot goes
+when the tab is in front or the lesson closes. A Demos choice left over from a Code session is reset
+when the lesson's first demo arrives, so the panel never jumps to it.
 
 **Plugin tabs.** The layout appends `pluginPanelTabs(kind)` to the core tabs (not on the syllabus; `code`
 only where the Code tabs show), each rendered by `PluginPanel` and kept in the same places as core tabs

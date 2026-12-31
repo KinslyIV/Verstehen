@@ -1,6 +1,6 @@
 <script lang="ts">
-	import { ChevronDown, FlaskConical } from '@lucide/svelte';
-	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
+	import { FlaskConical } from '@lucide/svelte';
+	import DemoChooser, { type DemoChoice } from '#lib/jobs/demo-chooser.svelte';
 	import DemoFrame from '#lib/jobs/demo-frame.svelte';
 	import type { CodeDemoItem } from '#lib/api/client.js';
 	import type { CodeDemosController } from './demos.svelte.js';
@@ -10,6 +10,14 @@
 
 	const stateLabel = (demo: CodeDemoItem) =>
 		demo.state === 'unchecked' ? 'not checked' : demo.state === 'rejected' ? 'failed check' : '';
+	const choices = $derived<DemoChoice[]>(
+		demos.demos.map((demo) => ({
+			id: demo.id,
+			title: demo.title,
+			note: stateLabel(demo),
+			failed: demo.state === 'rejected'
+		}))
+	);
 </script>
 
 <div class="flex h-full min-h-0 flex-col" data-testid="demos-panel">
@@ -24,51 +32,13 @@
 		</div>
 	{:else}
 		<div class="flex h-10 shrink-0 items-center gap-2 border-b px-3">
-			<DropdownMenu.Root onOpenChange={(open) => open && demos.chooserOpened()}>
-				<DropdownMenu.Trigger>
-					{#snippet child({ props })}
-						<button
-							{...props}
-							type="button"
-							aria-label="Choose demo"
-							data-testid="demo-chooser"
-							class="relative flex h-7 min-w-0 items-center gap-1.5 rounded-md px-1.5 text-[13px] font-medium hover:bg-muted"
-						>
-							<span class="truncate">{selected.title}</span>
-							{#if demos.chooserDot}
-								<span
-									class="size-1.5 shrink-0 rounded-full bg-primary"
-									role="status"
-									aria-label="A demo failed its check"
-									data-testid="chooser-dot"
-								></span>
-							{/if}
-							<ChevronDown class="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-						</button>
-					{/snippet}
-				</DropdownMenu.Trigger>
-				<DropdownMenu.Content align="start" class="max-h-80 min-w-56 overflow-y-auto">
-					{#each demos.demos as demo (demo.id)}
-						<DropdownMenu.Item
-							data-testid="demo-choice"
-							onSelect={() => demos.select(demo.id)}
-							class={demo.id === selected.id ? 'bg-accent' : undefined}
-						>
-							<span class="min-w-0 flex-1 truncate">{demo.title}</span>
-							{#if stateLabel(demo)}
-								<span
-									class={[
-										'shrink-0 text-xs',
-										demo.state === 'rejected' ? 'text-destructive' : 'text-muted-foreground'
-									]}
-								>
-									{stateLabel(demo)}
-								</span>
-							{/if}
-						</DropdownMenu.Item>
-					{/each}
-				</DropdownMenu.Content>
-			</DropdownMenu.Root>
+			<DemoChooser
+				{choices}
+				selectedId={selected.id}
+				onselect={(id) => demos.select(id)}
+				onopen={() => demos.chooserOpened()}
+				dotLabel={demos.chooserDot ? 'A demo failed its check' : undefined}
+			/>
 		</div>
 		{#if selected.state === 'rejected'}
 			<p

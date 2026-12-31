@@ -116,14 +116,37 @@ Step 2's second half refines the plan above where a live server differs from a s
 - **Check.** The same stages as lessons, but layout rules are warnings, the run limit is 60 s and the
   offline guard is off. **Trust local Python execution** is still required.
 
+## Demos tab in lessons, as built
+
+- **Data.** Nothing new is stored or fetched: the tab reads the session's entries (`lessonDemosOf` in
+  `jobs/lesson-demos.svelte.ts`). Every delivered demo marker whose page is not empty is listed, so
+  demos from before a compaction, from an import, and a demo the teacher built again (a separate
+  card, so a separate entry) list as the conversation shows them. A failed or running job has no
+  such marker and is not listed. Newest first; no remove action.
+- **Where.** Teaching sessions only, once there is one demo, after Notes. No Practice, Chat or Station
+  Practice. Remote clients get it too, because lesson demos work there. The Code Demos tab, plugin
+  tabs and their notices are unchanged.
+- **The tab.** The chooser and the frame are the Code Demos tab's (`demo-chooser.svelte`,
+  `demo-frame.svelte` in `fill` mode); the controls (invert, zoom, download) are the card's
+  (`demo-controls.svelte`). Send to teacher is `SessionController.sendDemoError`, the same call the
+  card makes. Invert is the card's saved setting for that demo, so both copies show it; nothing else
+  is shared: each has its own frame and playback state.
+- **Memory.** The frame is mounted only while the tab is in front (panel, main pane or phone screen)
+  and goes when it is not; the tab holds no HTML of its own.
+- **Arrival.** The panel never opens and no message shows. A demo that arrives while the learner
+  watches the lesson dots the Demos tab (and the panel toggle or header button while the panel is
+  closed) until the tab is in front. The sidebar row gets no dot. A lesson opened later makes no dots.
+- **Selection.** The newest demo is on show until the learner chooses; the demo on show stays while
+  the tab is in front; a demo that arrives while the learner is elsewhere is the one on show on return.
+
 ## Delivery
 
 1. HTML demos: `show_demo`, storage and migration, Demos tab, Code prompt, both MCP servers.
 2. Plugin panel API and Code agent tools (built), then Marimo: project servers, file-based notebooks, tab
    (built; see above).
-3. Demos tab in lessons (approved 2026-12-31): Teaching sessions list their HTML demos in the Demos
-   tab, shown once the lesson has one. The demos stay in the conversation as in LearnHarness. Chat and
-   Practice do not make demos.
+3. Demos tab in lessons (approved 2026-12-31; built, see below): Teaching sessions list their HTML
+   demos in the Demos tab, shown once the lesson has one. The demos stay in the conversation as in
+   LearnHarness. Chat and Practice do not make demos.
 
 Both PRs need tests for their failure paths, verify flows with screenshots, feature-map entries,
 plugin-authoring docs for the new API, and a check in the installed app with a real project.

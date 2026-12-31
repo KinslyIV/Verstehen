@@ -14,6 +14,27 @@ constraint. A new decision replaces the one it contradicts. History lives in git
 Orchestrator decisions made during implementation wait here, each with what was decided, the
 alternative, and the consequence, until the user reviews them at the end of the milestone.
 
+**Demos tab in lessons ([plan](plans/code-demos.md#demos-tab-in-lessons-as-built)).** Approved difference
+from LearnHarness (it has no side panel tab for demos; the cards stay as in LearnHarness). Implementer's
+choices, waiting for review:
+
+- The tab sits after Notes and appears when the first demo exists, shifting nothing before it.
+  Alternative: always listed, empty. Consequence: no empty tab, but the tab row changes once.
+- A demo that arrives dots the tab, and, with the panel closed, the header's Demos button and the panel
+  toggle (the same dots plugin tabs get); the sidebar row gets none (a `onRow` flag on the unseen state).
+  Alternative: tab dot only. Consequence: a closed panel on a narrow window still shows something.
+- Each demo marker is its own entry, so a demo the teacher built again with the same title lists twice,
+  as the transcript shows two cards. Alternative: collapse by title. Consequence: duplicate titles in the
+  chooser.
+- The invert switch is the card's saved setting, shared by both copies. Alternative: independent. The
+  frames, playback state and scroll stay independent.
+- The demo on show stays while the tab is in front and when the learner chose it; a demo that arrived
+  while the learner was elsewhere is the one shown on return (it replaces an earlier choice).
+- A Demos choice left from another session is reset when a lesson's first demo arrives, so the panel
+  never switches to it unasked. This touches only lessons.
+- The tab's controls row has zoom like the card; zoom opens the tab's own dialog in place.
+- Remote clients get the tab and its dot, because lesson demos work there.
+
 **Marimo notebooks in Code sessions ([plan](plans/code-demos.md#marimo-notebooks-as-built)).**
 
 - A generic `ctx.window_open()` was added to the plugin API so the tool adds the browser link only
@@ -1019,6 +1040,10 @@ stale grade.
   without progress. The destination checks model access, consent and sources before changing the
   attempt. A replacement applies to all links still waiting. Preview reuses the result card and
   leaves delivery to the lesson. LearnHarness has no peer restart or independent result preview.
+
+- **Demos tab in lessons.** A teaching session lists its built HTML demos in the right panel's Demos
+  tab, shown once there is one; the cards stay in the conversation as in LearnHarness. LearnHarness has
+  no side panel tab for demos.
 
 - **Worker errors appear at dispatch.** Unlike a failure card shown at delivery, the expandable
   error belongs to the attempt that failed. This avoids attributing an old error to a retry.
