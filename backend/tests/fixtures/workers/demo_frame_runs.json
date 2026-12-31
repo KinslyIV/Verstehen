@@ -78,6 +78,25 @@
     "needles": []
   },
   {
+    "name": "a probe reading a demo global named value",
+    "html": "<script>let value = 42;</script>",
+    "probe": "() => value",
+    "probe_result": 42,
+    "ok": true,
+    "needles": []
+  },
+  {
+    "name": "a probe returning an object literal",
+    "html": "<p>x</p>",
+    "probe": "{count: 3, label: 'ok'};",
+    "probe_result": {
+      "count": 3,
+      "label": "ok"
+    },
+    "ok": true,
+    "needles": []
+  },
+  {
     "name": "a probe that moves a slider",
     "html": "<body style=\"margin:0;background:#fff\"><canvas id=c width=600 height=100 style=\"display:block\"></canvas><input id=s type=range min=0 max=100 value=10><output id=v>10</output><script>const ctx=c.getContext('2d');function draw(){ctx.clearRect(0,0,600,100);ctx.fillStyle='rgb(0,128,0)';ctx.fillRect(0,0,s.value*6,100);v.textContent=s.value}s.oninput=()=>requestAnimationFrame(draw);draw()</script>",
     "probe": "async () => { s.value = 80; s.dispatchEvent(new Event('input')); await new Promise((resolve) => setTimeout(resolve, 200)); return v.textContent }",

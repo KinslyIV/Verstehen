@@ -49,6 +49,7 @@ from verstehen.jobs.workers.headless import (
     VIEWPORT_WIDTH,
     DemoRunResult,
     sandboxed_host_page,
+    sandboxed_probe,
     scheme_allowed,
     screenshot_height,
 )
@@ -120,11 +121,10 @@ REPORT_FAILED_RESOURCES = f"""
 
 RUN_PROBE = """
 window.__verstehenProbe = undefined;
-(async () => {{
-  const probed = {probed};
+Promise.resolve().then(() => {probed}).then(async (probed) => {{
   const value = await (typeof probed === 'function' ? probed() : probed);
   return JSON.stringify(value, (key, item) => typeof item === 'bigint' ? Number(item) : item) ?? null;
-}})().then(
+}}).then(
   (value) => {{ window.__verstehenProbe = {{ value }}; }},
   (error) => {{ window.__verstehenProbe = {{ error: String(error) }}; }}
 );
@@ -325,8 +325,7 @@ class DemoCheck(QObject):
             self._poll_probe()
             return
         # The frame refuses eval, so the probe is part of the script, which fails unseen if unparsable.
-        expression = self._probe.strip().rstrip(";")
-        script = RUN_PROBE.format(probed=f"(\n{expression}\n)")
+        script = RUN_PROBE.format(probed=sandboxed_probe(self._probe))
         self.page.runJavaScript(
             CHECK_SYNTAX.format(script=json.dumps(script)),
             lambda error: self._probe_parsed(script, error),

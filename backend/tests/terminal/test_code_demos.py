@@ -571,6 +571,23 @@ def test_an_external_agents_test_creates_no_code_session(
     assert window.runs[-1] == (None, False)
 
 
+def test_an_external_show_without_a_tested_draft_creates_no_code_session(
+    client: Backend, tmp_path: Path, window: Window
+):
+    project = tmp_path / "external"
+    project.mkdir()
+    published = []
+    client.app.state.notifications.publish = published.append
+
+    refused = call_tool(
+        client, "show_demo", {"title": "Slope", "cwd": str(project)}, external=True
+    )
+
+    assert refused["isError"] and "Send the complete `html`" in answer(refused)
+    assert code_sessions_of(client) == [] and published == []
+    assert window.checked == []
+
+
 def test_a_tested_draft_is_edited_probed_again_and_shown_by_its_title_alone(
     client: Backend, tmp_path: Path, window: Window
 ):

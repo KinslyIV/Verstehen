@@ -27,6 +27,10 @@ MAX_TITLE_LENGTH = 120
 MAX_DEMOS_PER_SESSION = 50
 MAX_TESTED_DRAFTS = 50
 MAX_PROBE_RESULT_LENGTH = 4000
+NO_TESTED_DRAFT = (
+    "There is no tested draft with this title (drafts are lost when "
+    "Verstehen restarts). Send the complete `html`."
+)
 
 DemoState = Literal["checked", "unchecked", "rejected"]
 # Runs (document, probe, screenshot) in a sandboxed frame in a window's engine; raises when none can.
@@ -157,12 +161,20 @@ class CodeDemoService:
         after: str | None,
     ) -> str:
         """An embedded pane's demo goes to its own session; an external agent's, to its project's."""
+        title = valid_title(title)
         session_id = pane_session_id
         owner = None
         if session_id is None:
             folder = project_folder(cwd)
             project, _ = await self.find_project(folder)
             owner = project_owner(project)
+            if (
+                html is None
+                and before is None
+                and after is None
+                and (owner, title) not in self._tested
+            ):
+                raise DemoRefused(NO_TESTED_DRAFT)
             session_id = await self.project_session(folder)
             self.notifications.publish(
                 Notification(type="chats-changed", session_id=session_id)
@@ -214,10 +226,7 @@ class CodeDemoService:
             tested = self._tested.get(tested_key)
             if html is None and before is None and after is None:
                 if tested is None:
-                    raise DemoRefused(
-                        "There is no tested draft with this title (drafts are lost when "
-                        "Verstehen restarts). Send the complete `html`."
-                    )
+                    raise DemoRefused(NO_TESTED_DRAFT)
                 html = tested
             document = self._document(demo, tested, html, before, after)
             if (

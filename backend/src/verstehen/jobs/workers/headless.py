@@ -66,6 +66,12 @@ def screenshot_height(demo_height: float) -> int:
     return min(max(int(demo_height), VIEWPORT_HEIGHT), SCREENSHOT_MAX_HEIGHT)
 
 
+def sandboxed_probe(probe: str) -> str:
+    """Wrap a sandboxed probe as one parenthesized expression so both engines evaluate it alike."""
+    expression = probe.strip().rstrip(";")
+    return f"(\n{expression}\n)"
+
+
 class DemoRunResult(BaseModel):
     console_errors: list[str] = Field(default_factory=list)
     page_errors: list[str] = Field(default_factory=list)
@@ -187,7 +193,7 @@ async def probe_page(
         if sandboxed:
             async with asyncio.timeout(LOAD_TIMEOUT_SECONDS):
                 frame = page.main_frame.child_frames[0]
-                result.probe_result = await frame.evaluate(probe)
+                result.probe_result = await frame.evaluate(sandboxed_probe(probe))
         else:
             result.probe_result = await page.evaluate(probe)
     except TimeoutError:
