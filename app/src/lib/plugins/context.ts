@@ -58,6 +58,14 @@ export function createContext(
 	attachSessionImages: (files: File[], target: AttachDestination) => Promise<AttachImagesResult>
 ): PluginFrontendContext {
 	const id = runtime.info.id;
+	const canMove = (panelId: string, sessionId: string) =>
+		layout.tier !== 'phone' &&
+		sidePanelHost.sessionId === sessionId &&
+		Boolean(
+			runtime.panels
+				.find((panel) => panel.id === panelId)
+				?.sessions.includes(sidePanelHost.sessionKind as never)
+		);
 	const app: PluginAppControls = {
 		pathname: () => window.location.pathname,
 		openSession: (sessionId) => {
@@ -87,10 +95,20 @@ export function createContext(
 			return unregister;
 		},
 		lessonItems: {
-			placement: () => lessonDemoPlacement.effective,
-			canMove: () => layout.tier !== 'phone',
+			placement: (panelId, sessionId) =>
+				canMove(panelId, sessionId) ? lessonDemoPlacement.effective : 'conversation',
+			canMove,
 			onChange: (listener) =>
-				runtime.watch(() => [lessonDemoPlacement.effective, layout.tier].join(), listener)
+				runtime.watch(
+					() =>
+						[
+							lessonDemoPlacement.effective,
+							layout.tier,
+							sidePanelHost.sessionId,
+							sidePanelHost.sessionKind
+						].join(),
+					listener
+				)
 		},
 		panelHosted: (panelId) => sidePanelHost.hosts(panelTab(id, panelId)),
 		onPanelHostChange: (panelId, listener) =>

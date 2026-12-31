@@ -105,7 +105,7 @@ async function setup(
 			return () => removals.delete(element);
 		},
 		lessonItems: {
-			placement: () => placement,
+			placement: () => (canMove ? placement : 'conversation'),
 			canMove: () => canMove,
 			onChange(listener: () => void) {
 				placementListeners.add(listener);
@@ -703,4 +703,16 @@ test('a_reset_that_fails_or_is_cancelled_still_ends_the_old_kernel', async () =>
 	cancelled.stopCard('nb-2');
 	await tick(50);
 	expect(cancelled.ended).toContain('s_first');
+});
+
+test('in_a_session_without_the_tab_a_notebook_stays_in_the_conversation_and_waits_for_load_notebook', async () => {
+	const { card, setCanMove } = await setup({ placement: 'panel' });
+	setCanMove(false);
+	const { cards } = page();
+	const [first] = cards(1);
+	card(first, 'nb-1', false);
+	await tick(300);
+	expect(visible(first, 'Move to panel')).toBeFalsy();
+	expect(dockShown(first)).toBe(false);
+	expect(visible(first, 'Load notebook')).toBeTruthy();
 });

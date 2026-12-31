@@ -4,6 +4,9 @@ import { untrack } from 'svelte';
 class SidePanelHost {
 	/** The side panel is open on a desktop or tablet. */
 	open = $state(false);
+	/** The session on screen and its kind (`teaching`, `practice`, `chat` or `code`). */
+	sessionId = $state<string | null>(null);
+	sessionKind = $state<string | null>(null);
 	/** The tab shown in the main pane instead of the lesson. */
 	mainTab = $state<string | null>(null);
 

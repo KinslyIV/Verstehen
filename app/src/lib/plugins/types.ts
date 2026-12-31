@@ -283,10 +283,10 @@ export interface PluginAppControls {
 	registerDrawingPadSender(sender: DrawingPadSender): () => void;
 	/** Where the learner shows a lesson's demos and notebooks, and whether they can go to the side panel. */
 	readonly lessonItems: {
-		/** `conversation` or `panel`; always `conversation` on the phone. */
-		placement(): LessonItemPlacement;
-		/** False on the phone, which has no side panel to move to. */
-		canMove(): boolean;
+		/** `conversation` or `panel`; `conversation` wherever the item cannot move (see `canMove`). */
+		placement(panelId: string, sessionId: string): LessonItemPlacement;
+		/** False on the phone and in a session of a kind the panel is not registered for: nowhere to move to. */
+		canMove(panelId: string, sessionId: string): boolean;
 		/** Calls `listener` when either changes. */
 		onChange(listener: () => void): () => void;
 	};

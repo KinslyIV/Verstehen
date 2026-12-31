@@ -42,7 +42,9 @@ class LessonSession {
         });
         ctx.signal.addEventListener("abort", () => { hosting(); setting(); }, { once: true });
     }
-    get inPanelSetting() { return this.ctx.app.lessonItems.placement() === "panel"; }
+    get inPanelSetting() { return this.ctx.app.lessonItems.placement(LESSON_PANEL, this.sessionId) === "panel"; }
+    /** False where there is no tab to move to: on the phone, or in a session without this tab. */
+    canMove() { return this.ctx.app.lessonItems.canMove(LESSON_PANEL, this.sessionId); }
     homeOf(id) {
         if (this.inPanelSetting)
             return this.returned.has(id) ? "card" : "panel";
@@ -89,7 +91,7 @@ class LessonSession {
         this.announced.add(item.id);
         this.ctx.announceItem({
             panelId: LESSON_PANEL, sessionId: this.sessionId, itemId: item.id,
-            label: `New notebook: ${item.title}`, opens: this.inPanelSetting && this.ctx.app.lessonItems.canMove(),
+            label: `New notebook: ${item.title}`, opens: this.inPanelSetting,
         });
     }
     /** The learner chose this notebook for the tab. */

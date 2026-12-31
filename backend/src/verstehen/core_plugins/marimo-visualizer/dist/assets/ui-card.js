@@ -264,7 +264,7 @@ function mountNotebook(body, bar, dot, store, signal, record, openSettings, tool
                 slot,
                 setDocked(docked) {
                     body.dataset.docked = String(docked);
-                    moveToPanel.hidden = docked || !store.ctx.app.lessonItems.canMove();
+                    moveToPanel.hidden = docked || !lesson.canMove();
                 },
                 beforeMove: () => expand.exit(),
                 focusMove: () => moveToPanel.focus({ preventScroll: true }),
