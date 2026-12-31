@@ -553,7 +553,7 @@
 	}
 
 	function onkeydown(event: KeyboardEvent) {
-		if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'f') {
+		if ((event.ctrlKey || event.metaKey) && !event.shiftKey && event.key.toLowerCase() === 'f') {
 			event.preventDefault();
 			void openSearch();
 		} else if (event.key === 'Escape' && selecting && event.target !== searchInput) {

@@ -39,9 +39,13 @@ alternative, and the consequence, until the user reviews them at the end of the 
   pointer events, the next pointer move also ends the hold if the end event was lost (a dropped row
   re-rendered away).
 - A click outside the sidebar ends a `Ctrl+B` opening unless a dialog or menu is open, and
-  `Escape` hides the sidebar while nothing else is open (the search field's own first `Escape`
-  still only leaves the field). Closing it moves focus out of it so focus does not keep it open.
+  `Escape` hides the sidebar while nothing else is open, before the page acts on it (it does not also
+  ask to abort a turn). A terminal keeps its `Escape`, and a sidebar field's `Escape` only leaves the
+  field. Closing it moves focus out of it so focus does not keep it open.
   In compact mode the sidebar's trigger no longer moves keyboard focus to the first trigger.
+  Both triggers (bar and sidebar) show in compact mode, whatever the saved sidebar state.
+- While a question is open, `Tab` from the page goes to its answers first, as in LearnHarness and
+  outside compact mode, so a hidden sidebar is then reached with `Ctrl+B`.
 - `Ctrl+B` is ignored while a rich-text editor (`contenteditable`) has focus, in compact mode or
   not. In a terminal it already never reached the window (the pane stops its keydown events), so
   the new guard there only makes that explicit. Inputs and text areas still toggle the sidebar.

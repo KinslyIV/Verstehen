@@ -59,14 +59,16 @@ export class HidingEdge {
 		this.revealed = true;
 	}
 
-	/** Hides after a short grace period unless the pointer, focus, or a menu holds the regions open. */
+	/** Hides after a short grace period unless the pointer, focus, or a menu holds the regions open.
+	 * A hide already on its way keeps its deadline, so page updates cannot postpone it.
+	 */
 	settle(): void {
 		if (this.latched || this.pointers.size > 0 || this.held()) {
 			if (this.revealed) this.cancel();
 			return;
 		}
-		if (this.revealed) this.schedule(() => (this.revealed = false), HIDE_DELAY_MS);
-		else this.cancel();
+		if (!this.revealed) this.cancel();
+		else if (this.timer === undefined) this.schedule(() => (this.revealed = false), HIDE_DELAY_MS);
 	}
 
 	/** Reveals at once and keeps the regions open until `release`, `dismiss` or `close`. */

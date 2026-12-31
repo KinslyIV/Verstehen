@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { isTerminalFocused } from '#lib/code/focus.js';
 	import { compactMode } from '#lib/layout/compact-mode.svelte.js';
 	import { hasOpenOverlay } from '#lib/questions/keyboard.js';
 	import EdgeWatch from './edge-watch.svelte';
@@ -45,9 +46,13 @@
 		edge.release();
 	}
 
+	/** Runs before the page's own Escape (such as aborting a turn), but leaves it to terminals and sidebar fields. */
 	function keyDown(event: KeyboardEvent) {
-		if (event.key !== 'Escape' || event.defaultPrevented || !edge.revealed || hasOpenOverlay())
-			return;
+		if (event.key !== 'Escape' || event.isComposing || !edge.revealed || hasOpenOverlay()) return;
+		if (isTerminalFocused(event.target)) return;
+		if (event.target instanceof HTMLInputElement && region?.contains(event.target)) return;
+		event.preventDefault();
+		event.stopPropagation();
 		edge.close();
 	}
 </script>
@@ -58,5 +63,5 @@
 <svelte:window
 	onpointerdowncapture={pointerDown}
 	onpointermovecapture={() => edge.pointerOver(dragging, false)}
-	onkeydown={keyDown}
+	onkeydowncapture={keyDown}
 />

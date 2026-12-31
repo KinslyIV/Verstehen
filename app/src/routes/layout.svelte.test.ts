@@ -1471,13 +1471,50 @@ test('tab_reaches_the_hidden_sidebar_and_reveals_it', async () => {
 	await expect.poll(floating).toBe('revealed');
 });
 
-test('the_sidebar_buttons_do_what_ctrl_b_does', async () => {
-	const screen = await renderCompact();
-	const toggle = () =>
-		(screen.getByRole('button', { name: 'Toggle Sidebar' }).element() as HTMLElement).click();
-	toggle();
+test.each(['true', 'false'])(
+	'the_sidebar_buttons_in_the_bar_and_the_sidebar_do_what_ctrl_b_does_when_it_was_saved_open_%s',
+	async (saved) => {
+		document.cookie = `sidebar_state=${saved}; path=/`;
+		onTestFinished(() => {
+			document.cookie = 'sidebar_state=; path=/; max-age=0';
+		});
+		await renderCompact();
+		const trigger = (within: Element) =>
+			within.querySelector<HTMLElement>('[data-slot="sidebar-trigger"]')!;
+		const inBar = trigger(bars().first().element());
+		const inSidebar = trigger(sidebarContainer());
+		inBar.click();
+		await expect.poll(floating).toBe('revealed');
+		expect(inBar.getAttribute('aria-expanded')).toBe('true');
+		inSidebar.click();
+		await expect.poll(floating).toBe('hidden');
+		expect(inSidebar.getAttribute('aria-expanded')).toBe('false');
+	}
+);
+
+test('escape_closes_the_sidebar_without_reaching_the_lesson_but_stays_with_a_terminal', async () => {
+	await renderCompact();
+	const reached = vi.fn();
+	document.body.addEventListener('keydown', reached);
+	const terminal = document.body.appendChild(document.createElement('div'));
+	terminal.className = 'xterm';
+	const field = terminal.appendChild(document.createElement('textarea'));
+	onTestFinished(() => {
+		document.body.removeEventListener('keydown', reached);
+		terminal.remove();
+	});
+	const escape = (target: HTMLElement) =>
+		target.dispatchEvent(
+			new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
+		);
+	await pressCtrlB();
 	await expect.poll(floating).toBe('revealed');
-	toggle();
+	reached.mockClear();
+	escape(field);
+	expect(reached).toHaveBeenCalledOnce();
+	expect(floating()).toBe('revealed');
+	escape(document.body);
+	expect(reached).toHaveBeenCalledOnce();
 	await expect.poll(floating).toBe('hidden');
 });
 
@@ -1522,6 +1559,14 @@ test('the_left_edge_of_a_frame_reveals_the_sidebar_with_a_strip_of_the_hosts_own
 	expect(box.left).toBe(0);
 	expect(floating()).toBe('hidden');
 
+	await userEvent.hover(strip);
+	strip.element().dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, buttons: 1 }));
+	await pause(400);
+	expect(floating()).toBe('hidden');
+
+	await userEvent.hover(document.body);
+	await expect.element(strip).not.toBeInTheDocument();
+	await userEvent.hover(page.getByTestId('frame'));
 	await userEvent.hover(strip);
 	await expect.poll(floating).toBe('revealed');
 	await userEvent.hover(document.body);

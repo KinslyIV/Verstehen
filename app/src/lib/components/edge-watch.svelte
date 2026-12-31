@@ -107,7 +107,8 @@
 	onpointermovecapture={trackEdge}
 	onpointerovercapture={trackFrame}
 	onresize={() => hovered && measureFrame()}
-	onpointerdowncapture={() => edge.pointerOver(atEdge, false)}
+	onpointerdowncapture={() =>
+		[atEdge, overFrameStrip].forEach((key) => edge.pointerOver(key, false))}
 	onpointerleavecapture={leftWindow}
 />
 
@@ -120,7 +121,7 @@
 		style:top="{strip.top}px"
 		style:width="{strip.width}px"
 		style:height="{strip.height}px"
-		onpointerenter={() => edge.pointerOver(overFrameStrip, true)}
+		onpointerenter={(event) => edge.pointerOver(overFrameStrip, event.buttons === 0)}
 		onpointerleave={() => edge.pointerOver(overFrameStrip, false)}
 	></div>
 {/if}

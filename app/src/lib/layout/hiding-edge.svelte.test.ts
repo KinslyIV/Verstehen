@@ -208,6 +208,17 @@ test('an_opened_edge_stays_until_released_or_the_pointer_enters_and_leaves', asy
 	expect(sidebar.revealed).toBe(false);
 });
 
+test('page_updates_do_not_postpone_hiding', async () => {
+	const sidebar = new HidingEdge(barHolds);
+	sidebar.open();
+	sidebar.release();
+	for (let elapsed = 0; elapsed < HIDE_DELAY_MS; elapsed += 50) {
+		sidebar.settle();
+		await vi.advanceTimersByTimeAsync(50);
+	}
+	expect(sidebar.revealed).toBe(false);
+});
+
 test('closing_hides_at_once_and_takes_focus_out_of_the_region', async () => {
 	const sidebar = new HidingEdge(barHolds);
 	const { button } = attachedBar(sidebar);

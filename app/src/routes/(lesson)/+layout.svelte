@@ -617,10 +617,10 @@
 		<Sidebar.Header class="gap-0.5 px-2.5 pt-[calc(var(--safe-top)+0.5rem)] pb-0.5">
 			<div class="mb-1 flex h-8 items-center justify-between gap-2 pr-0.5 pl-2">
 				<span class="truncate text-sm font-semibold tracking-tight text-foreground">Verstehen</span>
-				{#if drawer || sidebarOpen}
+				{#if drawer || sidebarOpen || compactMode.active}
 					<Sidebar.Trigger
 						title="Toggle sidebar (Ctrl+B)"
-						aria-expanded={drawer ? undefined : true}
+						aria-expanded={drawer ? undefined : !compactMode.active || compactMode.left.revealed}
 						class="text-muted-foreground hover:bg-sidebar-accent hover:text-foreground aria-expanded:bg-transparent"
 						onclick={restoreSidebarTriggerFocus}
 					/>
@@ -732,7 +732,7 @@
 			>
 				<div class="flex h-full min-w-0 flex-col">
 					<TopBar class={phone ? 'px-2' : 'px-3'} pin notices={topNotices}>
-						{#if drawer || !sidebarOpen}
+						{#if drawer || !sidebarOpen || compactMode.active}
 							<Sidebar.Trigger
 								title="Toggle sidebar (Ctrl+B)"
 								aria-expanded={drawer ? undefined : compactMode.active && compactMode.left.revealed}
