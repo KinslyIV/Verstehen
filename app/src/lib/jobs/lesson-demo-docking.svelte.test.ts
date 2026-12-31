@@ -1,6 +1,7 @@
 import '../../routes/layout.css';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
+import { page } from 'vitest/browser';
 import type { Entry } from '#lib/api/client.js';
 import { lessonDemoPlacement } from '#lib/layout/lesson-demo-placement.svelte.js';
 import { sidePanelNotices } from '#lib/layout/side-panel-notices.svelte.js';
@@ -30,8 +31,9 @@ function lesson(...ids: string[]) {
 
 beforeEach(() => lessonDemoPlacement.set('conversation'));
 
-afterEach(() => {
+afterEach(async () => {
 	vi.useRealTimers();
+	await page.viewport(1280, 800);
 	for (const demos of created.splice(0)) demos.dispose();
 	lessonDemoPlacement.set('conversation');
 	sidePanelNotices.forget('dock');
@@ -262,4 +264,101 @@ test('leaving_the_session_removes_every_frame_and_the_parking_lot', async () => 
 	demos.dispose();
 	expect(frames().length).toBe(0);
 	expect(document.querySelector('[data-testid="demo-frame-lot"]')).toBeNull();
+});
+
+test('on_a_phone_demos_stay_in_the_conversation_whatever_the_setting_and_have_no_move_button', async () => {
+	lessonDemoPlacement.set('panel');
+	await page.viewport(400, 800);
+	const { demos, entries } = lesson('d1');
+	const screen = await render(Harness, { demos, entries, open: false, visible: false });
+	await expect.poll(() => frames().length).toBe(1);
+	expect(inConversation(screen, frames()[0]!)).toBe(true);
+	expect(screen.getByTestId('demo-docked-row').elements()).toEqual([]);
+	expect(screen.getByTestId('demo-move-to-panel').elements()).toEqual([]);
+});
+
+test('a_card_passed_in_a_quick_scroll_never_creates_a_frame_and_one_that_stays_does', async () => {
+	const { demos, entries } = lesson('d1');
+	const screen = await render(Harness, { demos, entries, open: false, visible: false });
+	await expect.poll(() => frames().length).toBe(1);
+	demos.dispose();
+	await expect.poll(() => frames().length).toBe(0);
+	const fresh = lesson('d1');
+	const viewport = () => document.querySelector<HTMLElement>('[data-slot="message-scroller-viewport"]')!;
+	await screen.rerender({ demos: fresh.demos, entries: fresh.entries, open: false, visible: false });
+	const spacer = document.createElement('div');
+	spacer.style.height = '6000px';
+	viewport().prepend(spacer);
+	viewport().scrollTop = 0;
+	await new Promise((resolve) => setTimeout(resolve, 250));
+	frames().forEach((frame) => frame.remove());
+	viewport().scrollTop = 5000;
+	await new Promise((resolve) => setTimeout(resolve, 60));
+	viewport().scrollTop = 0;
+	await new Promise((resolve) => setTimeout(resolve, 500));
+	expect(fresh.demos.frames.running).toEqual([]);
+	viewport().scrollTop = 6100;
+	await expect.poll(() => fresh.demos.frames.running, { timeout: 3000 }).toEqual(['d1']);
+});
+
+test('zoom_closes_before_the_demo_moves_by_the_button_or_when_the_tab_takes_it', async () => {
+	const { demos, entries, screen } = await lessonWithRunningCard('d1');
+	const zoomedOpen = () => screen.getByTestId('demo-card').element().hasAttribute('open');
+	await screen.getByTestId('demo-zoom').click();
+	await expect.poll(zoomedOpen).toBe(true);
+	await screen.getByRole('button', { name: 'Move to panel' }).click();
+	await expect.poll(zoomedOpen).toBe(false);
+
+	await screen.getByTestId('demo-zoom').click();
+	await expect.poll(zoomedOpen).toBe(true);
+	await openPanelOn(screen, demos, entries);
+	await expect.poll(() => demos.homeOf('d1')).toBe('panel');
+	await expect.poll(zoomedOpen).toBe(false);
+});
+
+test('a_keyboard_move_puts_focus_on_the_control_at_the_destination_and_a_pointer_move_leaves_it', async () => {
+	const { demos, entries, screen } = await lessonWithRunningCard('d1');
+	await openPanelOn(screen, demos, entries);
+	demos.showInPanel('d1', true);
+	await expect
+		.poll(() => document.activeElement?.getAttribute('data-testid'))
+		.toBe('demo-move-back-to-conversation');
+	demos.moveBack('d1', true);
+	await expect
+		.poll(() => document.activeElement?.getAttribute('data-testid'))
+		.toBe('demo-move-to-panel');
+	(document.activeElement as HTMLElement).blur();
+	demos.showInPanel('d1');
+	await new Promise((resolve) => setTimeout(resolve, 200));
+	expect(document.activeElement).toBe(document.body);
+});
+
+test('a_card_above_the_reading_position_changing_height_does_not_move_the_text_being_read', async () => {
+	const { demos, entries, screen } = await lessonWithRunningCard('d1', 'd2');
+	await openPanelOn(screen, demos, entries);
+	const viewport = screen.getByTestId('harness-viewport').element();
+	const items = [...viewport.querySelectorAll<HTMLElement>('[data-slot="message-scroller-item"]')];
+	const first = items[0]!;
+	const second = items[1]!;
+	const room = viewport.appendChild(document.createElement('div'));
+	room.style.height = '2000px';
+	const tall = first.offsetHeight;
+	viewport.scrollTop = tall + 40;
+	await new Promise((resolve) => setTimeout(resolve, 100));
+	const before = second.getBoundingClientRect().top - viewport.getBoundingClientRect().top;
+	demos.showInPanel('d1');
+	await expect.poll(() => first.offsetHeight).toBeLessThan(tall);
+	const after = second.getBoundingClientRect().top - viewport.getBoundingClientRect().top;
+	expect(Math.abs(after - before)).toBeLessThanOrEqual(2);
+});
+
+test('a_docked_demo_fills_the_full_height_of_a_tall_tab', async () => {
+	const { demos, entries, screen } = await lessonWithRunningCard('d1');
+	demos.showInPanel('d1');
+	await openPanelOn(screen, demos, entries);
+	const panel = screen.getByTestId('harness-panel').element();
+	await expect.poll(() => inPanel(screen, demos.frames.frameOf('d1')!)).toBe(true);
+	const frame = demos.frames.frameOf('d1')!;
+	await expect.poll(() => frame.getBoundingClientRect().height).toBeGreaterThan(panel.clientHeight - 150);
+	expect(frame.getBoundingClientRect().bottom).toBeLessThanOrEqual(panel.getBoundingClientRect().bottom + 1);
 });
