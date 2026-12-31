@@ -282,6 +282,11 @@ class ScrollbackBuffer:
         """Every byte ever appended; the snapshot is the stream's newest `byte_count` bytes."""
         return self._appended_bytes
 
+    @property
+    def discard_state(self) -> tuple[_ImageKind | None, bool]:
+        """Unclosed discarded image state at the end of the buffer."""
+        return self._discard_image, self._discard_esc
+
 
 class TerminalSubscription:
     """Live stream plus output at attach: `scrollback` a client already got, `undelivered` none did.
@@ -295,6 +300,8 @@ class TerminalSubscription:
         max_pending_bytes: int,
         unsubscribe: Callable[["TerminalSubscription"], None],
         on_delivered: Callable[[int], None],
+        discard_image: _ImageKind | None = None,
+        discard_esc: bool = False,
     ) -> None:
         self.sized_scrollback = scrollback
         self.sized_undelivered = undelivered
@@ -304,6 +311,8 @@ class TerminalSubscription:
         self._max_pending_bytes = max_pending_bytes
         self._pending_bytes = 0
         self._unsubscribe = unsubscribe
+        self._discard_image = discard_image
+        self._discard_esc = discard_esc
         self._closed = False
 
     @property
@@ -316,6 +325,19 @@ class TerminalSubscription:
 
     def publish(self, event: TerminalEvent) -> None:
         if isinstance(event, TerminalOutput):
+            if self._discard_image is not None:
+                end, esc = _find_image_end(
+                    event.data, self._discard_image, self._discard_esc
+                )
+                if end is None:
+                    self._discard_esc = esc
+                    return
+                self._discard_image = None
+                self._discard_esc = False
+                remainder = event.data[end:]
+                if not remainder:
+                    return
+                event = TerminalOutput(remainder, event.end_offset)
             if self._pending_bytes + len(event.data) > self._max_pending_bytes:
                 self._drop_for_lag()
                 return
@@ -491,6 +513,7 @@ class PtyProcess:
         snapshot = self._scrollback.snapshot()
         snapshot_start = self._scrollback.appended_bytes - len(snapshot)
         replayed = max(0, min(len(snapshot), self._delivered_bytes - snapshot_start))
+        discard_image, discard_esc = self._scrollback.discard_state
         subscription = TerminalSubscription(
             self._sized(snapshot[:replayed], snapshot_start),
             self._sized(snapshot[replayed:], snapshot_start + replayed),
@@ -498,6 +521,8 @@ class PtyProcess:
             self._max_subscriber_bytes,
             self._subscribers.discard,
             self._mark_delivered,
+            discard_image=discard_image,
+            discard_esc=discard_esc,
         )
         if self.exited:
             subscription.publish(TerminalExit(self.exit_code))

@@ -230,13 +230,12 @@ export class LiveXterm {
 		let lagCloses = 0;
 		let everOpened = false;
 		let exited = false;
-		let gate: ReturnType<typeof createReplayGate>;
+		let gate: ReturnType<typeof createReplayGate> | undefined;
 
 		const connect = () => {
+			gate?.dispose();
 			this.#replaying = false;
 			this.#sentSize = undefined;
-			term.reset();
-			this.#image.reset();
 			const ws = new WebSocket(terminalWebSocketUrl(this.terminalId, this.#lastFit));
 			let closed = false;
 			const current = () => !disposed && !closed && this.#socket === ws;
@@ -251,6 +250,7 @@ export class LiveXterm {
 				}
 				this.ready = true;
 			});
+			gate.reset(() => this.#image.reset());
 			ws.binaryType = 'arraybuffer';
 			this.#socket = ws;
 			let openedAt: number | null = null;
@@ -265,7 +265,7 @@ export class LiveXterm {
 			ws.addEventListener('message', (event) => {
 				if (!current()) return;
 				if (event.data instanceof ArrayBuffer) {
-					term.write(new Uint8Array(event.data));
+					gate?.write(new Uint8Array(event.data));
 					return;
 				}
 				if (typeof event.data !== 'string') return;
@@ -283,15 +283,15 @@ export class LiveXterm {
 				}
 				if (payload?.type === 'replay-start') {
 					this.#replaying = true;
-					gate.start(replaySize(payload.cols, payload.rows), payload.undelivered === true);
+					gate?.start(replaySize(payload.cols, payload.rows), payload.undelivered === true);
 				} else if (payload?.type === 'replay-size')
-					gate.resize(replaySize(payload.cols, payload.rows));
-				else if (payload?.type === 'replay-end') gate.end();
-				else if (payload?.type === 'replay-settled') gate.settle();
+					gate?.resize(replaySize(payload.cols, payload.rows));
+				else if (payload?.type === 'replay-end') gate?.end();
+				else if (payload?.type === 'replay-settled') gate?.settle();
 				else if (payload?.type === 'exit') {
 					exited = true;
 					term.options.cursorBlink = false;
-					term.write('\x1b[?25l');
+					gate?.write('\x1b[?25l');
 					this.onExit(typeof payload.code === 'number' ? payload.code : null);
 				}
 			});
@@ -299,6 +299,7 @@ export class LiveXterm {
 			ws.addEventListener('close', (event) => {
 				if (!current()) return;
 				closed = true;
+				gate?.dispose();
 				this.ready = false;
 				const decision = decideReconnect({
 					exited,
@@ -321,7 +322,7 @@ export class LiveXterm {
 		connect();
 		const sendInput = (encode: (data: string) => Uint8Array<ArrayBuffer>) => (data: string) => {
 			const ws = this.#socket;
-			if (!disposed && gate.allowsInput && ws?.readyState === WebSocket.OPEN) {
+			if (!disposed && gate?.allowsInput && ws?.readyState === WebSocket.OPEN) {
 				ws.send(encode(data));
 			}
 		};
@@ -333,6 +334,7 @@ export class LiveXterm {
 		this.#stopConnection = () => {
 			disposed = true;
 			clearTimeout(retryTimer);
+			gate?.dispose();
 			onData.dispose();
 			onBinary.dispose();
 			const ws = this.#socket;

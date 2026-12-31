@@ -853,3 +853,42 @@ def test_image_fitting_within_scrollback_bytes_is_preserved():
     image = b"\x1b]1337;File=inline=1;size=4:AAAA\x07\n"
     buffer.append(image)
     assert buffer.snapshot() == image
+
+
+def test_attaching_during_oversized_image_filters_only_the_new_subscribers_tail(
+    tmp_path: Path,
+):
+    backend = _ScriptedBackend()
+    terminal = PtyProcess(
+        terminal_id="t-mid",
+        session_id="s-1",
+        pane_kind="shell",
+        pane_id="p-1",
+        cwd=tmp_path,
+        rows=24,
+        cols=80,
+        backend=backend,
+        max_scrollback_bytes=64,
+    )
+    existing = terminal.attach()
+    chunk1 = b"\x1b_Ga=T,f=100;" + b"A" * 80
+    chunk2 = b"more\x1b"
+    chunk3 = b"\\prompt$ "
+    backend.output(chunk1)
+    assert terminal._scrollback.snapshot() == b""
+    late = terminal.attach()
+    assert late.scrollback == b""
+    assert late.undelivered == b""
+    backend.output(chunk2)
+    backend.output(chunk3)
+
+    assert asyncio.run(existing.receive()) == TerminalOutput(chunk1, len(chunk1))
+    assert asyncio.run(existing.receive()) == TerminalOutput(
+        chunk2, len(chunk1) + len(chunk2)
+    )
+    assert asyncio.run(existing.receive()) == TerminalOutput(
+        chunk3, len(chunk1) + len(chunk2) + len(chunk3)
+    )
+    assert asyncio.run(late.receive()) == TerminalOutput(
+        b"prompt$ ", terminal._scrollback.appended_bytes
+    )

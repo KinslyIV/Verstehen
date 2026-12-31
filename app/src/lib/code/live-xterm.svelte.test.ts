@@ -173,7 +173,7 @@ test('the_socket_connects_at_the_fitted_size_and_refits_after_replay_while_detac
 	socket.open();
 	expect(socket.send).not.toHaveBeenCalled();
 	socket.receive({ type: 'replay-start', cols: 80, rows, undelivered: false });
-	expect(resize).toHaveBeenLastCalledWith(80, rows);
+	await vi.waitFor(() => expect(resize).toHaveBeenLastCalledWith(80, rows));
 	socket.receive({ type: 'replay-end' });
 	await vi.waitFor(() => expect(live.ready).toBe(true));
 	expect(resize).toHaveBeenLastCalledWith(cols, rows);
@@ -519,4 +519,57 @@ test('reconnect_clears_transmit_only_kitty_images', async () => {
 		expect(binaryReplies(secondSocket)).toContain('\x1b_Gi=42;ENOENT:image not found\x1b\\')
 	);
 	expect(imageLayerColors(element).anyOpaque).toBe(false);
+});
+
+test('reconnect_resets_an_interrupted_osc_image_so_the_next_prompt_is_visible', async () => {
+	const pane = startSession();
+	const { live, element } = attachSizedTerminal('s1', pane.terminalId);
+	const firstSocket = TestSocket.instances[0]!;
+	const encoder = new TextEncoder();
+	firstSocket.open();
+	firstSocket.receive({ type: 'replay-start', cols: 80, rows: 24 });
+	firstSocket.receive({ type: 'replay-end' });
+	await vi.waitFor(() => expect(live.ready).toBe(true));
+
+	firstSocket.receive(encoder.encode('\x1b]1337;File=inline=1;size=100:AAAA').buffer);
+	live.reconnect();
+	const secondSocket = TestSocket.instances[1]!;
+	secondSocket.open();
+	secondSocket.receive({ type: 'replay-start', cols: 80, rows: 24 });
+	secondSocket.receive(encoder.encode('prompt$ ').buffer);
+	secondSocket.receive({ type: 'replay-end' });
+
+	await vi.waitFor(() => expect(live.ready).toBe(true));
+	await vi.waitFor(() =>
+		expect(element.querySelector('.xterm-rows')?.textContent).toContain('prompt$ ')
+	);
+});
+
+test('replay_resize_waits_for_async_image_decoding_before_resizing', async () => {
+	const { live, element } = attachSizedTerminal('s1', startSession().terminalId);
+	const socket = TestSocket.instances[0]!;
+	const green = await solidPngBase64('#00ff00');
+	const encoder = new TextEncoder();
+	const resize = vi.spyOn(Terminal.prototype, 'resize');
+
+	socket.open();
+	socket.receive({ type: 'replay-start', cols: 60, rows: 24 });
+	socket.receive(
+		encoder.encode(
+			`\x1b]1337;File=inline=1;size=${green.size}:${green.base64}\x07\r\n` + 'p'.repeat(30)
+		).buffer
+	);
+	socket.receive({ type: 'replay-size', cols: 20, rows: 24 });
+	expect(resize.mock.calls).not.toContainEqual([20, 24]);
+
+	socket.receive(encoder.encode('\r\n\x1b[A\r\x1b[J' + 'q'.repeat(30)).buffer);
+	socket.receive({ type: 'replay-end' });
+	await vi.waitFor(() => expect(live.ready).toBe(true));
+	expect(resize.mock.calls).toContainEqual([20, 24]);
+	await vi.waitFor(() => {
+		expect(imageLayerColors(element).green).toBe(true);
+		const text = element.querySelector('.xterm-rows')?.textContent;
+		expect(text).toContain('q'.repeat(20));
+		expect(text).not.toContain('ppp');
+	});
 });

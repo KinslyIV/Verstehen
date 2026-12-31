@@ -20,12 +20,14 @@ alternative, and the consequence, until the user reviews them at the end of the 
   render in both DOM and GPU modes; alpha Kitty `z < 0` behind-text placements require DOM mode).
   Alternative: enable `allowTransparency: true`. Consequence: enabling it disables WebGL's opaque
   canvas fast path and subpixel glyph rasterization for all text.
-- Leave upstream `@xterm/addon-image`'s Kitty transmit-only upload cache unpatched (count-bounded at
-  256 images, 32 MiB each, separate from the 128 MB rendered bitmap cap; cleared on reconnect via
-  `ImageAddon.reset()` and on close/eviction). Alternative: monkey-patch private addon internals or
-  shrink `kittySizeLimit` below 4K uncompressed frames. Consequence: heavy undisplayed Kitty uploads
-  within one live connection are bounded by upstream's count/size limits rather than the 128 MB
-  rendered cap.
+- Leave upstream `@xterm/addon-image`'s Kitty source payload cache unpatched (it keeps source
+  `Blob`s up to 32 MiB each separately from the 128 MB rendered bitmap cap for both undisplayed and
+  placed images: its 256-entry threshold evicts only undisplayed entries down to 128, while placed
+  payloads stay until their rendered bitmap is evicted, deleted, reset on reconnect via `\x18\x1bc`
+  + `ImageAddon.reset()`, or disposed on close/eviction). Alternative: monkey-patch private addon
+  internals or shrink `kittySizeLimit` below 4K uncompressed frames. Consequence: heavy Kitty
+  uploads within one live connection are not strictly bounded by the 128 MB rendered cap when
+  entries have placements.
 
 **Terminal look.**
 

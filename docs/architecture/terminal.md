@@ -303,13 +303,18 @@ All under `/api/code`, `/api/terminal`, `/api/terminals`:
   images show in both DOM and GPU modes; alpha Kitty `z < 0` behind-text placements require the
   default DOM renderer because GPU rendering keeps `allowTransparency` off for text sharpness and
   performance). Rendered image bitmaps are bounded at 128 MB per terminal (FIFO-evicted with
-  placeholders); upstream `@xterm/addon-image`'s alpha Kitty handler stores undisplayed
-  transmit-only payloads separately by count (up to 256 images, each up to 32 MiB) until displayed,
-  deleted, reset on reconnect (`ImageAddon.reset()`), or disposed on close/eviction. The addon stays
-  idle until an image sequence arrives and suppresses query replies during scrollback replay.
-  Images replay on reload while their raw output fits inside the backend's scrollback byte cap;
-  when trimming or an oversized line drops an image's opening escape sequence, `ScrollbackBuffer`
-  discards the orphaned tail through its terminator while keeping stream offsets exact.
+  placeholders). Upstream `@xterm/addon-image`'s alpha Kitty handler also retains source payload
+  `Blob`s (up to 32 MiB per upload) in a separate map for both undisplayed (`a=t`) and placed
+  (`a=T`/`a=p`) images: its 256-entry threshold evicts only undisplayed entries (down to 128), while
+  placed entries keep their source payload until their rendered bitmap is evicted from the 128 MB
+  cache, deleted, reset on reconnect (`\x18\x1bc` + `ImageAddon.reset()`), or disposed on
+  close/eviction. The addon stays idle until an image sequence arrives and suppresses query replies
+  during scrollback replay; `replay-gate.ts` queues replay resizes behind write callbacks so async
+  image decoding finishes at the old width. Images replay on reload while their raw output fits
+  inside the backend's scrollback byte cap; when trimming or an oversized line drops an image's
+  opening escape sequence, `ScrollbackBuffer` discards the orphaned tail through its terminator and
+  carries that discard state into any subscription attached mid-image (existing subscribers keep
+  receiving verbatim bytes), keeping stream offsets exact.
 - **Renderer.** xterm uses the DOM renderer by default. **GPU rendering** loads the `webgl` addon
   on attachment, releases its context on detachment, and falls back to DOM on context loss.
   Its glyphs drew as black boxes on Linux/Wayland (xterm.js #5986, mipmapped glyph atlas), fixed
