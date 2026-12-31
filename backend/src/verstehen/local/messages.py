@@ -14,6 +14,7 @@ class DemoRun(Message):
     html: str
     probe: str | None = None
     sandboxed: bool = False
+    screenshot: bool = False
 
 
 class PickFolder(Message):

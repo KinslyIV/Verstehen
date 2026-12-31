@@ -1,4 +1,5 @@
 import asyncio
+import base64
 import contextlib
 import json
 import re
@@ -6,6 +7,7 @@ import sys
 import threading
 from collections import Counter
 from collections.abc import Awaitable, Callable
+from typing import Any, Literal
 
 from PySide6.QtCore import (
     QBuffer,
@@ -36,11 +38,19 @@ from PySide6.QtWebEngineWidgets import QWebEngineView
 from PySide6.QtWidgets import QApplication
 
 from verstehen.jobs.workers.headless import (
+    DEMO_HEIGHT,
     LOAD_TIMEOUT_SECONDS,
+    PROBE_TIMED_OUT,
+    SCREENSHOT_MAX_HEIGHT,
+    SCREENSHOT_SETTLE_SECONDS,
+    SCREENSHOT_TIMEOUT_SECONDS,
     SETTLE_SECONDS,
+    VIEWPORT_HEIGHT,
+    VIEWPORT_WIDTH,
     DemoRunResult,
     sandboxed_host_page,
     scheme_allowed,
+    screenshot_height,
 )
 
 SCHEME = b"verstehen-demo"
@@ -50,7 +60,7 @@ FAILED_REQUEST_MARK = "verstehen-failed-request:"
 HTTP_ERROR_MARK = "verstehen-http-error:"
 FAILED_REQUEST_REASON = "net::ERR_FAILED"
 PROBE_POLL_MILLISECONDS = 50
-VIEWPORT_SIZE = QSize(1280, 720)
+VIEWPORT_SIZE = QSize(VIEWPORT_WIDTH, VIEWPORT_HEIGHT)
 UNCAUGHT_PREFIX = re.compile(r"Uncaught (?:\(in promise\) )?(?:[A-Za-z]*Error: )?")
 
 REPORT_FAILED_RESOURCES = f"""
@@ -111,13 +121,18 @@ REPORT_FAILED_RESOURCES = f"""
 RUN_PROBE = """
 window.__verstehenProbe = undefined;
 (async () => {{
-  const probed = (0, eval)({probe});
+  const probed = {probed};
   const value = await (typeof probed === 'function' ? probed() : probed);
   return JSON.stringify(value, (key, item) => typeof item === 'bigint' ? Number(item) : item) ?? null;
 }})().then(
   (value) => {{ window.__verstehenProbe = {{ value }}; }},
   (error) => {{ window.__verstehenProbe = {{ error: String(error) }}; }}
 );
+"""
+
+# Compiles without running, in the host page, which unlike the demo's frame has no CSP.
+CHECK_SYNTAX = """
+(() => {{ try {{ new Function({script}); return ''; }} catch (error) {{ return String(error); }} }})()
 """
 
 
@@ -224,7 +239,7 @@ def visible_view(page: QWebEnginePage) -> QWebEngineView:
 
 
 class DemoCheck(QObject):
-    """One demo check on the Qt thread: load, settle, probe, then hand over the result and dispose."""
+    """One demo check on the Qt thread: load, settle, probe, screenshot, then hand over the result."""
 
     def __init__(
         self,
@@ -232,13 +247,17 @@ class DemoCheck(QObject):
         probe: str | None,
         finished: Callable[[DemoRunResult], None],
         sandboxed: bool = False,
+        screenshot: bool = False,
     ) -> None:
         super().__init__()
         self._probe = probe
         self._finished = finished
+        self._sandboxed = sandboxed
+        self._screenshot = screenshot
         self.result = DemoRunResult(probed=bool(probe))
         self._done = False
-        self._probing = False
+        self._stage: Literal["load", "probe", "screenshot"] = "load"
+        self._cut = False
         self.profile = QWebEngineProfile()
         self.profile.setHttpCacheType(QWebEngineProfile.HttpCacheType.NoCache)
         self.profile.installUrlSchemeHandler(
@@ -270,12 +289,17 @@ class DemoCheck(QObject):
 
     @Slot()
     def _timed_out(self) -> None:
-        self.result.page_errors.append(
-            "probe failed: the probe did not finish"
-            if self._probing
-            else f"Timeout {LOAD_TIMEOUT_SECONDS * 1000}ms exceeded."
-        )
-        self._finish()
+        match self._stage:
+            case "load":
+                self.result.page_errors.append(
+                    f"Timeout {LOAD_TIMEOUT_SECONDS * 1000}ms exceeded."
+                )
+                self._finish()
+            case "probe":
+                self.result.page_errors.append(PROBE_TIMED_OUT)
+                self._capture()
+            case "screenshot":
+                self._finish()
 
     @Slot(bool)
     def _loaded(self, ok: bool) -> None:
@@ -291,21 +315,46 @@ class DemoCheck(QObject):
         if self._done:
             return
         if not self._probe:
-            self._finish()
+            self._capture()
             return
-        self.page.runJavaScript(RUN_PROBE.format(probe=json.dumps(self._probe)))
-        self._probing = True
+        self._stage = "probe"
         self._timeout.start(LOAD_TIMEOUT_SECONDS * 1000)
+        if not self._sandboxed:
+            probed = f"(0, eval)({json.dumps(self._probe)})"
+            self.page.runJavaScript(RUN_PROBE.format(probed=probed))
+            self._poll_probe()
+            return
+        # The frame refuses eval, so the probe is part of the script, which fails unseen if unparsable.
+        expression = self._probe.strip().rstrip(";")
+        script = RUN_PROBE.format(probed=f"(\n{expression}\n)")
+        self.page.runJavaScript(
+            CHECK_SYNTAX.format(script=json.dumps(script)),
+            lambda error: self._probe_parsed(script, error),
+        )
+
+    def _probe_parsed(self, script: str, error: str) -> None:
+        if self._done or self._stage != "probe":
+            return
+        if error:
+            self.result.page_errors.append(f"probe failed: {error}")
+            self._capture()
+            return
+        self._run_in_demo(script, lambda _: None)
         self._poll_probe()
 
+    def _run_in_demo(self, script: str, answered: Callable[[Any], None]) -> None:
+        """Run `script` where the demo is: its sandboxed frame, or the page itself."""
+        target = self.page.mainFrame().children()[0] if self._sandboxed else self.page
+        target.runJavaScript(script, answered)
+
     def _poll_probe(self) -> None:
-        if not self._done:
-            self.page.runJavaScript(
+        if not self._done and self._stage == "probe":
+            self._run_in_demo(
                 "JSON.stringify(window.__verstehenProbe)", self._probe_polled
             )
 
     def _probe_polled(self, encoded: str) -> None:
-        if self._done:
+        if self._done or self._stage != "probe":
             return
         if not encoded:
             QTimer.singleShot(PROBE_POLL_MILLISECONDS, self._poll_probe)
@@ -315,6 +364,38 @@ class DemoCheck(QObject):
             self.result.page_errors.append(f"probe failed: {outcome['error']}")
         elif outcome["value"] is not None:
             self.result.probe_result = json.loads(outcome["value"])
+        self._capture()
+
+    def _capture(self) -> None:
+        """Take the screenshot if asked; one that cannot be taken never fails the check."""
+        if not self._screenshot:
+            self._finish()
+            return
+        self._stage = "screenshot"
+        self._timeout.start(SCREENSHOT_TIMEOUT_SECONDS * 1000)
+        self._run_in_demo(DEMO_HEIGHT, self._resize_for_screenshot)
+
+    def _resize_for_screenshot(self, demo_height: float) -> None:
+        if self._done:
+            return
+        self._cut = demo_height > SCREENSHOT_MAX_HEIGHT
+        self.view.resize(VIEWPORT_WIDTH, screenshot_height(demo_height))
+        QTimer.singleShot(int(SCREENSHOT_SETTLE_SECONDS * 1000), self._grab)
+
+    def _grab(self) -> None:
+        if self._done:
+            return
+        pixmap = self.view.grab()
+        if pixmap.width() != VIEWPORT_WIDTH:  # A scaled display grabs device pixels.
+            pixmap = pixmap.scaledToWidth(
+                VIEWPORT_WIDTH, Qt.TransformationMode.SmoothTransformation
+            )
+        buffer = QBuffer()
+        buffer.open(QIODevice.OpenModeFlag.WriteOnly)
+        if pixmap.save(buffer, "PNG"):
+            png = buffer.data().data()
+            self.result.screenshot = base64.b64encode(png).decode()
+            self.result.screenshot_cut = self._cut
         self._finish()
 
     def abort(self) -> None:
@@ -341,7 +422,7 @@ class DemoCheck(QObject):
 class DesktopDemoRunner(QObject):
     """Runs demo checks in hidden QtWebEngine pages; await it from the server thread."""
 
-    _requested = Signal(str, object, bool, object)
+    _requested = Signal(str, object, bool, bool, object)
     _cancelled = Signal(object)
 
     def __init__(self) -> None:
@@ -352,33 +433,40 @@ class DesktopDemoRunner(QObject):
         self._cancelled.connect(self._cancel, Qt.ConnectionType.QueuedConnection)
 
     async def __call__(
-        self, html: str, probe: str | None = None, sandboxed: bool = False
+        self,
+        html: str,
+        probe: str | None = None,
+        sandboxed: bool = False,
+        screenshot: bool = False,
     ) -> DemoRunResult:
-        if sandboxed and probe:
-            raise ValueError("A sandboxed demo cannot be probed.")
         outcome: asyncio.Future[DemoRunResult] = (
             asyncio.get_running_loop().create_future()
         )
-        self._requested.emit(html, probe, sandboxed, outcome)
+        self._requested.emit(html, probe, sandboxed, screenshot, outcome)
         try:
             return await outcome
         except asyncio.CancelledError:
             self._cancelled.emit(outcome)
             raise
 
-    @Slot(str, object, bool, object)
+    @Slot(str, object, bool, bool, object)
     def _start(
         self,
         html: str,
         probe: str | None,
         sandboxed: bool,
+        screenshot: bool,
         outcome: asyncio.Future[DemoRunResult],
     ) -> None:
         if self._closed:
             call_in_loop(outcome, outcome.cancel)
             return
         self.checks[outcome] = DemoCheck(
-            html, probe, lambda result: self._finished(outcome, result), sandboxed
+            html,
+            probe,
+            lambda result: self._finished(outcome, result),
+            sandboxed,
+            screenshot,
         )
 
     @Slot(object)

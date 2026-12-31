@@ -1,4 +1,6 @@
 import asyncio
+import base64
+import io
 import json
 import os
 import subprocess
@@ -9,8 +11,10 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
+from PIL import Image
 from playwright.sync_api import sync_playwright
 
+from verstehen.jobs.workers import headless
 from verstehen.jobs.workers.headless import (
     demo_frame_document,
     run_demo,
@@ -138,6 +142,33 @@ def assert_framed_verdict(fixture: dict, result: dict) -> None:
     assert ok is fixture["ok"], errors
     for needle in fixture["needles"]:
         assert needle in errors
+    assert result["probe_result"] == fixture.get("probe_result")
+    if shot := fixture.get("screenshot"):
+        assert_screenshot(shot, result)
+    else:
+        assert result["screenshot"] is None
+
+
+def assert_screenshot(expected: dict, result: dict) -> None:
+    image = Image.open(io.BytesIO(base64.b64decode(result["screenshot"])))
+    assert image.format == "PNG"
+    assert image.size == (1280, expected["height"])
+    assert result["screenshot_cut"] is expected["cut"]
+    if "pixel" in expected:
+        x, y, colour = expected["pixel"]
+        pixel = image.convert("RGB").getpixel((x, y))
+        assert pixel == pytest.approx(colour, abs=3)
+
+
+def framed_demo(fixture: dict) -> dict:
+    """The fixture as the desktop probe script reads it."""
+    return {
+        "name": fixture["name"],
+        "html": demo_frame_document(fixture["html"]),
+        "probe": fixture.get("probe"),
+        "sandboxed": True,
+        "screenshot": "screenshot" in fixture,
+    }
 
 
 @pytest.fixture(scope="module")
@@ -174,7 +205,13 @@ def test_playwright_checks_a_code_demo_inside_the_sandboxed_frame(fixture: dict)
     with sync_playwright() as playwright:
         executable = playwright.chromium.executable_path
     result = asyncio.run(
-        run_demo(demo_frame_document(fixture["html"]), executable, None, True)
+        run_demo(
+            demo_frame_document(fixture["html"]),
+            executable,
+            fixture.get("probe"),
+            True,
+            "screenshot" in fixture,
+        )
     )
     assert_framed_verdict(fixture, result.model_dump())
 
@@ -183,17 +220,7 @@ def test_playwright_checks_a_code_demo_inside_the_sandboxed_frame(fixture: dict)
 def desktop_frame_results() -> dict[str, dict]:
     done = subprocess.run(
         [sys.executable, str(PROBE)],
-        input=json.dumps(
-            [
-                {
-                    "name": f["name"],
-                    "html": demo_frame_document(f["html"]),
-                    "probe": None,
-                    "sandboxed": True,
-                }
-                for f in FRAME_FIXTURES
-            ]
-        ),
+        input=json.dumps([framed_demo(f) for f in FRAME_FIXTURES]),
         env=DESKTOP_ENVIRONMENT,
         capture_output=True,
         text=True,
@@ -219,6 +246,45 @@ def test_a_check_asked_for_over_the_server_channel_gives_the_same_result(server:
     assert summarize(results[fixture["name"]]) == expected(
         fixture, DESKTOP_REASON, server
     )
+
+
+@pytest.mark.slow
+def test_a_screenshot_crosses_the_server_channel():
+    fixture = next(
+        f for f in FRAME_FIXTURES if f["name"] == "a probe that moves a slider"
+    )
+    done = subprocess.run(
+        [sys.executable, str(PROBE), "--channel"],
+        input=json.dumps([framed_demo(fixture)]),
+        env=DESKTOP_ENVIRONMENT,
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    assert done.returncode == 0, done.stderr
+    results = json.loads(done.stdout.splitlines()[-1])
+    assert_framed_verdict(fixture, results[fixture["name"]])
+
+
+@pytest.mark.slow
+def test_a_sandboxed_probe_that_never_answers_fails_and_is_still_photographed(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    monkeypatch.setattr(headless, "LOAD_TIMEOUT_SECONDS", 3)
+    with sync_playwright() as playwright:
+        executable = playwright.chromium.executable_path
+    result = asyncio.run(
+        run_demo(
+            demo_frame_document("<p>x</p>"),
+            executable,
+            "new Promise(() => {})",
+            True,
+            True,
+        )
+    )
+    assert result.page_errors == ["probe failed: the probe did not finish"]
+    assert result.screenshot
 
 
 @pytest.mark.slow

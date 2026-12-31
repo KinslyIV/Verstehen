@@ -31,7 +31,11 @@ class Window:
         self.answers_wait = False
 
     async def demo_runner(
-        self, html: str, probe: str | None = None, sandboxed: bool = False
+        self,
+        html: str,
+        probe: str | None = None,
+        sandboxed: bool = False,
+        screenshot: bool = False,
     ) -> DemoRunResult:
         if html == "wait":
             self.started.set()

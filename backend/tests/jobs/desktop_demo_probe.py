@@ -39,23 +39,27 @@ def through_the_channel(runner: DesktopDemoRunner):
     return windows.demo_runner
 
 
+def run(runner: DesktopDemoRunner, demo: dict):
+    return runner(
+        demo["html"],
+        demo["probe"],
+        demo.get("sandboxed", False),
+        demo.get("screenshot", False),
+    )
+
+
 async def check_all(runner: DesktopDemoRunner) -> dict[str, dict]:
     if "--channel" in sys.argv:
         runner = through_the_channel(runner)  # type: ignore[assignment]
     if "--concurrent" in sys.argv:
-        results = await asyncio.gather(
-            *(
-                runner(demo["html"], demo["probe"], demo.get("sandboxed", False))
-                for demo in DEMOS
-            )
-        )
+        results = await asyncio.gather(*(run(runner, demo) for demo in DEMOS))
         return {
             demo["name"]: result.model_dump()
             for demo, result in zip(DEMOS, results, strict=True)
         }
     results = {}
     for demo in DEMOS:
-        result = await runner(demo["html"], demo["probe"], demo.get("sandboxed", False))
+        result = await run(runner, demo)
         results[demo["name"]] = result.model_dump()
     return results
 
