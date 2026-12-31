@@ -14,6 +14,54 @@ constraint. A new decision replaces the one it contradicts. History lives in git
 Orchestrator decisions made during implementation wait here, each with what was decided, the
 alternative, and the consequence, until the user reviews them at the end of the milestone.
 
+**Marimo notebooks in Code sessions ([plan](plans/code-demos.md#marimo-notebooks-as-built)).**
+
+- A generic `ctx.window_open()` was added to the plugin API so the tool adds the browser link only
+  when no window is open. Alternative: always include the link. Consequence: core still knows nothing
+  about notebooks; a plugin can ask whether a window exists.
+- The project server runs `uv run --no-project --python <project>/.venv/bin/python --with
+  marimo==<pinned>`, not uv's project mode, so the project, its lock file and `pyproject.toml` are never
+  read or written. A `.venv` is looked for only in the project folder itself, not a workspace root.
+  Alternative: `uv run --project`. Consequence: a project whose venv lives elsewhere uses the plugin's
+  own venv, and the tab says so.
+- Each notebook has its own 256-bit token in the link, new for every server run; there are no stable
+  links. A page open in an outside browser keeps its revision until refreshed. Alternative: stable
+  links with auto-reload. Consequence: after a server restart the agent calls the tool again.
+- The project server is the lesson server's code with a `project` entry (`project_app.py`) and
+  `private_api.py` split out of `app.py`; it has no bridge, theme or widget patches.
+- At most 50 notebooks per session, and only the newest copy of each file is kept.
+- A server may take up to 120 s to start, so the tool can take about 180 s. `includeCode` and
+  `sessionTtlSeconds` are read when a server starts only.
+- The server's working directory is the project folder; whether a notebook's own relative paths work
+  is marimo's behavior and was not verified. uv's own configuration is not disabled (mirrors work).
+- `keep_alive` is held while a server is up and not idle for 15 minutes (so also during the grace
+  period). Force-stopping a server marks the runtime's descendants uncertain: its data stays locked
+  until the next start.
+- The tab reuses the lesson consent card and **Open Settings** for **Trust local Python execution**.
+- With no usable venv or no uv, the plugin's own venv is bootstrapped (`Runtime.ensure_environment`)
+  without starting the lesson server.
+- `app/vite.config.ts` lets Vite serve `backend/src` (`server.fs.allow`) so Vitest can import plugin
+  assets.
+- **Accepted limit: notebooks of one project share the files they generate.** Two notebooks of the
+  same project (and the user's own shell) can read and overwrite each other's files, because they run as
+  the same user in the same folder. Alternative: a private working directory per notebook, which would
+  break notebooks that read the project's own files. Consequence: none beyond what any script in the
+  project can already do; the links are loopback-only and unguessable.
+- **A notebook's server may be stopped under an open tab.** Adopting staged packages in the plugin's
+  own environment stops the servers that run in it (they would lose the environment they run from),
+  and the tab then offers **Start again**; it never restarts a server by itself. Alternative: keep the
+  old environment until the servers stop. Consequence: an open notebook of such a project closes once.
+- **A newer revision closes the old page's connection (code 1012) and its sessions** instead of keeping
+  it half working; the page reconnects to the new revision. Whether the page then reloads cleanly is
+  marimo's behavior and was not checked in a browser. The same revision published again changes nothing.
+- **"Open in browser" asks for the link each time** (and starts the server if needed) instead of
+  keeping the link from the frame, and the tab says when the desktop shell refused. A plain browser that blocks the pop-up cannot be detected.
+- **Accepted limit: a full disk.** If the plugin's disk fills between serving a reloaded notebook and
+  saving its index, the page shows the new version while the tab still lists the old one.
+- **Desktop link policy:** one more exact shape is opened in the system browser,
+  `http://127.0.0.2:<port>/n/<64 hex>/`; core does not know what serves it
+  ([plugin authoring](plugin-authoring.md#embedding-a-local-web-app)).
+
 **Compact mode ([plan](plans/compact-mode.md)).** <a id="compact-mode-plan"></a>
 
 - The top-left corner belongs to the top edge: the top row of the window reveals the bars, and the
@@ -254,9 +302,9 @@ with the alternative:
 - **On screen means a live Demos controller.** A session counts as on screen while its
   `CodeDemosController` exists. In the moment between opening a session and its record loading, an
   arrival still shows a message, which the controller removes when it starts.
-- **One message per session and tab.** The latest wins and replaces its predecessor (and restarts its
-  8 seconds), so two different demos of one session show one message, while a later notebook tab would
-  show its own. Alternative: one per session. At most three show, newest first.
+- **One message per session.** The latest wins whatever its tab and replaces its predecessor (and
+  restarts its 8 seconds), as the plan says; the dots stay per tab. Alternative: one per session and
+  tab. At most three show, newest first.
 - **One flag for row and tab.** The row dot is `DemoNotices.unseen`, the tab's own flag. That flag is
   also set when a demo fails while the panel is hidden, so a session the learner left in that state
   keeps a dot on its row, though a failure that happened off screen shows nothing. Alternative: a
@@ -782,6 +830,48 @@ stale grade.
   which scrolls to and rings that problem.
 - **The Instructions… menu item is on every client, remote included**, because the text syncs
   (unlike **Files…**, which is laptop-only).
+
+**Plugin side-panel tabs and Code tools ([plan](plans/code-demos.md), step 2).** <a id="plugin-panels"></a>
+
+- A plugin tab's value is `plugin:<plugin id>:<panel id>`. Alternative: a number or the bare panel
+  id. Consequence: no clash with a core tab or another plugin, but the value is long.
+- A tool gets its session from `await ctx.code_call()` (only inside a Code tool, so the tool must be
+  `async`), not from an argument. Alternative: a `session` argument on every tool, or `turn.session_id`.
+  Consequence: a pane tool reads the same as an external one and the session is resolved only when
+  asked; `turn.session_id` is `None` for the `code` agent.
+- The host adds an optional `cwd` argument to every Code plugin tool (a tool declaring `cwd` is
+  refused), the same argument `show_demo` has. Alternative: plugins declare it themselves.
+  Consequence: every plugin tool schema shows it, also where it is ignored (embedded panes).
+- A name clash refuses the whole plugin for Code agents, against `CODE_TOOL_NAMES` plus the server's own
+  names; the warning is kept apart from the lesson agents' warnings. Alternative: refuse only the tool.
+  Consequence: same rule as the other agents; one clash removes all of that plugin's Code tools.
+- `register_toolset(["code"], …)` is refused with a message. Alternative: support toolsets.
+  Consequence: a plugin that wraps an MCP server cannot reach Code agents yet.
+- `session-deleted` is a new notification published when a session is released (deleted, or a Code
+  session deleted by sync). Sessions that sync deletes otherwise are not announced; a plugin asks
+  `ctx.existing_sessions(ids)` when it activates. Alternative: announce every sync deletion.
+  Consequence: a plugin must reconcile at activation, which also covers deletions while disabled.
+- `ctx.keep_alive()` is `Activity.touch` through `app.state.touch_activity`; the plugin calls it for
+  each request its own outside-browser server gets. Alternative: reuse the HTML demo link mechanism.
+  Consequence: the plugin owns its server and must call it, but core knows nothing about its pages.
+- The on-screen set is a counted registry that the layout and the demos controller both join, so an
+  arrival in a session whose layout is mounted but whose demos controller is not yet created counts
+  as on screen. Alternative: only the controller. Consequence: a rare race now shows no message.
+- A plugin tab's dot reads "New in <panel name>". Alternative: a generic "New". Consequence: none.
+- A running pane keeps the instructions it was launched with, and an MCP client may cache the tool
+  list; the stateless Code MCP server cannot send a list-changed message. Calls to a removed tool
+  fail with a clear message. Alternative: restart panes on enable and disable. Consequence: a new
+  plugin's tools may need a new agent run to be seen.
+- A Code plugin tool with `requires_approval`, an `args_validator` or a `prepare` function is refused
+  (whole plugin, with a warning), because Code agents run none of them. Alternative: run them.
+  Consequence: such a tool must be written without them for Code.
+- An arrival in the session on screen waits for its tab until the layout knows the tabs (then it opens
+  or is dropped), and at most 10 seconds when they never become known. Alternative: wait without limit.
+  Consequence: an item whose tab never appears is lost after 10 s.
+- `code_call()` ends with the tool call (`CodeToolCall.running`), so a background task a tool started
+  gets the outside-a-tool error. Consequence: such a task must keep the session id itself.
+- In-flight cancellation on disable is tested at the service level, not through an HTTP client
+  that disconnects.
 
 ## Constraints
 

@@ -302,7 +302,7 @@ def test_a_codex_pane_gets_its_instructions_tools_and_hook_as_config_overrides(
             started = await rig_.started("codex")
             argv = started["argv"]
             [directory] = launch_directories(tmp_path)
-            assert argv[0::2] == ["-c"] * 5
+            assert argv[0::2] == ["-c"] * 6
             overrides = {
                 key: tomllib.loads(f"v = {value}")["v"]
                 for key, _, value in (pair.partition("=") for pair in argv[1::2])
@@ -312,6 +312,7 @@ def test_a_codex_pane_gets_its_instructions_tools_and_hook_as_config_overrides(
                 "mcp_servers.verstehen.url": f"http://127.0.0.1:{HOOK_PORT}/api/code/mcp",
                 "mcp_servers.verstehen.bearer_token_env_var": "VERSTEHEN_CODE_TOKEN",
                 "mcp_servers.verstehen.default_tools_approval_mode": "approve",
+                "mcp_servers.verstehen.tool_timeout_sec": 300,
                 "notify": [
                     "curl",
                     "-q",

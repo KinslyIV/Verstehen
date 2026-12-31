@@ -4188,6 +4188,7 @@ export interface components {
 				| 'turn-started'
 				| 'turn-settled'
 				| 'chats-changed'
+				| 'session-deleted'
 				| 'code-demos-changed'
 				| 'compaction-changed'
 				| 'jobs-changed'

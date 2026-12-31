@@ -1,8 +1,9 @@
 import re
 from typing import Literal
 
+PRIVATE_PLUGIN_PAGE = r"http://127\.0\.0\.2:[1-9][0-9]{0,4}/n/[0-9a-f]{64}/"
 ALLOWED_EXTERNAL_URL = re.compile(
-    r"https://auth\.openai\.com/.*|https://code\.claude\.com/docs/en/setup"
+    rf"https://auth\.openai\.com/.*|https://code\.claude\.com/docs/en/setup|{PRIVATE_PLUGIN_PAGE}"
 )
 BLANK_PAGES = ("about:blank", "about:srcdoc")
 

@@ -82,6 +82,15 @@ WIDGETS = re.compile(
 )
 
 
+CODE_INSTRUCTIONS = (
+    "`marimo_show_notebook` shows an interactive marimo notebook beside the terminal. Write the "
+    "notebook as a marimo .py file in the project, then pass its path and a short title. It runs "
+    "in the project's environment and is checked first; fix the errors it names and call again "
+    "with the same path to update it. Use it when an interactive view explains data or code "
+    "better than text. It needs the learner to have turned on Trust local Python execution."
+)
+
+
 def teacher_instructions(settings: PluginSettings) -> str:
     routing = PREFER_OVER_DEMO if settings.prefer_over_demo else ALONGSIDE_DEMO
     return f"{routing}\n{TEACHER_RULES}"

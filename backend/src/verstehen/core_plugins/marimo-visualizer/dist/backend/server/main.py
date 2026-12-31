@@ -1,6 +1,7 @@
 """`python -I -X utf8 main.py PORT INCLUDE_CODE TTL MATH_DIR CAPABILITY`, cwd = data dir.
 CAPABILITY `-` reads LH_MARIMO_CAPABILITY; LH_MARIMO_SECRET is required. On stdin,
-`Q` stops cleanly (exit 73) and EOF stops with exit 1, so keep it open."""
+`Q` stops cleanly (exit 73) and EOF stops with exit 1, so keep it open.
+`main.py project ...` serves one project's notebooks instead (see `project_app.py`)."""
 
 import importlib.util
 import sys
@@ -23,6 +24,9 @@ def load_package() -> None:
 if __name__ == "__main__":
     sys.dont_write_bytecode = True
     load_package()
-    # The offline guard goes in first, so it covers marimo and everything it imports.
-    importlib.import_module(f"{PACKAGE}.offline")
-    importlib.import_module(f"{PACKAGE}.app").main(sys.argv[1:])
+    if sys.argv[1:2] == ["project"]:
+        importlib.import_module(f"{PACKAGE}.project_app").main(sys.argv[2:])
+    else:
+        # The offline guard goes in first, so it covers marimo and everything it imports.
+        importlib.import_module(f"{PACKAGE}.offline")
+        importlib.import_module(f"{PACKAGE}.app").main(sys.argv[1:])

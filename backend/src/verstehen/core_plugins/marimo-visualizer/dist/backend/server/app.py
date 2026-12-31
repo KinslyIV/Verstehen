@@ -1,16 +1,9 @@
 """The ASGI app: the private API and notebooks under a capability path on 127.0.0.2."""
 
-import asyncio
 import atexit
-import hashlib
-import hmac
-import json
 import os
-import re
-import secrets
 import sys
 import threading
-from importlib.metadata import distributions
 from pathlib import Path
 
 import marimo
@@ -22,43 +15,13 @@ from starlette.responses import JSONResponse
 from starlette.routing import Mount, Route
 
 from . import virtual_files, widget_patches  # noqa: F401 (patches apply on import)
-from .assets import SharedStatic, localized_scripts
+from .assets import page_assets
 from .normalizer import normalize_source
 from .perimeter import LocalPerimeter
+from .private_api import HOST, TOKEN, health_endpoint, is_authorized, limited_json
 from .shutdown import serve_owned
 from .validation import MAX_SOURCE_BYTES, validate
 from .validators import Validators
-
-# A loopback address apart from the desktop's, whose cookie must not reach notebooks.
-HOST = "127.0.0.2"
-TOKEN = re.compile(r"[0-9a-f]{32,}")
-
-
-def installed_packages():
-    return sorted({name.lower() for d in distributions() if (name := d.name)})
-
-
-async def limited_json(request):
-    limit = MAX_SOURCE_BYTES * 6 + 4096
-
-    async def read():
-        body = bytearray()
-        async for chunk in request.stream():
-            if len(body) + len(chunk) > limit:
-                raise HTTPException(413, "Validation body too large")
-            body.extend(chunk)
-        data = json.loads(body)
-        code = data.get("code") if isinstance(data, dict) else None
-        if not isinstance(code, str):
-            raise ValueError("Expected notebook source")
-        if len(code.encode()) > MAX_SOURCE_BYTES:
-            raise HTTPException(413, "Notebook too large")
-        return data
-
-    try:
-        return await asyncio.wait_for(read(), timeout=10)
-    except asyncio.TimeoutError:
-        raise HTTPException(408, "Validation body timed out")
 
 
 def create_app(
@@ -66,30 +29,12 @@ def create_app(
 ):
     """Writes into the working directory, where `notebooks/` must already exist."""
     data_dir = Path.cwd()
-    packages = installed_packages()
     admission = threading.BoundedSemaphore(2)
 
     def authorized(request):
-        sent = request.headers.get("x-lh-secret", "").encode()
-        return hmac.compare_digest(sent, secret.encode())
+        return is_authorized(request, secret)
 
-    def health(request):
-        nonlocal packages
-        if request.query_params.get("refresh") == "1":
-            packages = installed_packages()
-        state = dict(
-            ok=True,
-            marimoVersion=marimo.__version__,
-            packages=packages,
-            pid=os.getpid(),
-        )
-        if authorized(request):
-            state.update(
-                validatorCount=len(validators.active),
-                standbyPid=validators.standby_pid(),
-            )
-        instance = hashlib.sha256(secret.encode()).hexdigest()
-        return JSONResponse(state, headers={"X-LH-Instance": instance})
+    health = health_endpoint(secret, validators)
 
     async def source_request(request):
         if not authorized(request):
@@ -115,17 +60,9 @@ def create_app(
         finally:
             admission.release()
 
-    # A tag per run, so a browser never mixes cached files of two installations.
-    tag = f"{marimo.__version__}-{secrets.token_hex(6)}"
-    asset_root, math_root = f"/lh-assets/marimo-{tag}", f"/lh-assets/math-{tag}"
-    static_dir = Path(marimo.__file__).parent / "_static"
-    replaced = localized_scripts(static_dir, data_dir / "_lh_marimo_assets", math_root)
-
-    def marimo_files(immutable):
-        return SharedStatic(static_dir, immutable=immutable, replaced=replaced)
-
-    def math_files(immutable):
-        return SharedStatic(math_dir, immutable=immutable, check_dir=False)
+    assets = page_assets(math_dir, data_dir / "_lh_marimo_assets")
+    asset_root, math_root = assets.asset_root, assets.math_root
+    marimo_files, math_files = assets.marimo_files, assets.math_files
 
     bridge = Path(__file__).with_name("bridge.html").read_text(encoding="utf-8")
     notebooks = (

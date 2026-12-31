@@ -11,10 +11,8 @@ import sys
 import tempfile
 import threading
 import time
-from contextlib import ExitStack
+from contextlib import ExitStack, nullcontext
 from pathlib import Path
-
-from .offline import allow_process
 
 RUNNER = Path(__file__).with_name("validator_runner.py")
 SENSITIVE = re.compile(
@@ -58,8 +56,20 @@ class LogTail:
         return self.tail.decode("utf-8", "replace")
 
 
-def spawn_validator(directory, log, args, standby):
+def launch_permission(project):
+    """The offline guard is only imported, so only installed, for lessons."""
+    if project is not None:
+        return nullcontext()
+    from .offline import allow_process
+
+    return allow_process()
+
+
+def spawn_validator(directory, log, args, standby, project=None):
+    """A project's validator runs in the project folder, with no offline guard."""
     env = {k: v for k, v in os.environ.items() if not SENSITIVE.search(k)}
+    if project is not None:
+        env["LH_PROJECT_DIR"] = str(project)
     env.update(
         MPLBACKEND="Agg",
         PYTHONIOENCODING="utf-8",
@@ -70,10 +80,10 @@ def spawn_validator(directory, log, args, standby):
         VECLIB_MAXIMUM_THREADS="1",
         BLIS_NUM_THREADS="1",
     )
-    with allow_process():
+    with launch_permission(project):
         return subprocess.Popen(
             [sys.executable, "-I", "-B", "-X", "utf8", str(RUNNER), *args],
-            cwd=directory,
+            cwd=directory if project is None else project,
             env=env,
             stdin=subprocess.PIPE if standby else subprocess.DEVNULL,
             bufsize=0,
@@ -103,10 +113,23 @@ def kill_validator(proc):
         raise
 
 
-class Validators:
-    """Owns every validator process and its temporary directory until it exits."""
+def forget_group(proc, listing):
+    """Unlist a validator group once its processes are gone."""
+    if proc.poll() is not None:
+        listing.unlink(missing_ok=True)
 
-    def __init__(self):
+
+class Validators:
+    """Owns every validator process and its temporary directory until it exits.
+    With a `project`, notebooks run in that folder and no process is kept warm, and the group
+    of each running validator is listed in `groups`, so its owner can end them if this server dies.
+    """
+
+    def __init__(self, project=None, groups=None):
+        self.project = project
+        self.groups = groups
+        if groups is not None:
+            groups.mkdir(parents=True, exist_ok=True)
         self.lock = threading.Lock()
         self.closed = False
         self.active = {}
@@ -129,10 +152,17 @@ class Validators:
                 else:
                     directory = path.parent
                 proc = worker.enter_context(
-                    spawn_validator(directory, worker.log, args, path is None)
+                    spawn_validator(
+                        directory, worker.log, args, path is None, self.project
+                    )
                 )
+                if self.groups is not None:
+                    listing = self.groups / str(proc.pid)
+                    worker.callback(forget_group, proc, listing)
                 worker.callback(kill_validator, proc)
                 self.active[worker] = proc
+                if self.groups is not None:
+                    listing.touch()
                 return worker
         except BaseException:
             self._close(worker)
@@ -146,7 +176,7 @@ class Validators:
 
     def _prepare(self):
         with self.lock:
-            if self.closed or self.standby or len(self.active) >= 2:
+            if self.closed or self.standby or len(self.active) >= 2 or self.project:
                 return
             worker = self.standby = self._spawn()
             proc = self.active[worker]
@@ -200,7 +230,8 @@ class Validators:
             if worker in self.active:
                 self._close(worker)
             if not self.closed and not self.standby and len(self.active) < 2:
-                threading.Thread(target=self._prepare, daemon=True).start()
+                if self.project is None:
+                    threading.Thread(target=self._prepare, daemon=True).start()
 
     def standby_pid(self):
         worker = self.standby
@@ -238,10 +269,10 @@ class RunLease:
                 kill_validator(self.proc)
 
 
-def dry_run(validators, code, timeout, lease):
+def dry_run(validators, code, timeout, lease, filename="visualizer.py"):
     """Run the notebook once. Returns the failure output, or None."""
     with tempfile.TemporaryDirectory() as tmp, ExitStack() as stack:
-        path = Path(tmp) / "visualizer.py"
+        path = Path(tmp) / filename
         path.write_bytes(code.encode("utf-8"))
         notes, receipt = (
             path.with_name("_lh_notes.json"),
@@ -267,11 +298,13 @@ def dry_run(validators, code, timeout, lease):
             pass
 
 
-async def run_connected(validators, request, code, timeout, report):
+async def run_connected(
+    validators, request, code, timeout, report, filename="visualizer.py"
+):
     """`dry_run` on a thread, cancelled if the client goes away."""
     lease = RunLease(report)
     job = asyncio.create_task(
-        asyncio.to_thread(dry_run, validators, code, timeout, lease)
+        asyncio.to_thread(dry_run, validators, code, timeout, lease, filename)
     )
     try:
         while not job.done():

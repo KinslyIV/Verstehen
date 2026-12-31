@@ -87,6 +87,7 @@ from verstehen.jobs.workers.headless import DemoRunner, DemoRunResult
 from verstehen.lh_transfer.service import TransferService
 from verstehen.memory import trim_memory
 from verstehen.pdf.client import pdf_worker
+from verstehen.plugins.context import CodeCall
 from verstehen.plugins.core import CORE_PLUGINS
 from verstehen.plugins.mcp_servers import read_mcp_access
 from verstehen.plugins.service import PluginService
@@ -108,6 +109,7 @@ from verstehen.providers.search_keys import SearchKeysService
 from verstehen.providers.service import ProviderService
 from verstehen.session.antigravity import AntigravityService
 from verstehen.session.antigravity_mcp import ANTIGRAVITY_MCP_PATH, antigravity_mcp_app
+from verstehen.session.code_calls import CodeCallResolver
 from verstehen.session.code_demos import CodeDemoService
 from verstehen.session.events import Notification, Notifications
 from verstehen.session.external_conversations import ExternalConversationService
@@ -171,7 +173,10 @@ from verstehen.teaching.chat import (
     chat_tools,
 )
 from verstehen.teaching.chat.demo_tool import demo_tool
-from verstehen.teaching.chat.knowledge_tools import knowledge_mcp_server
+from verstehen.teaching.chat.knowledge_tools import (
+    current_mcp_context,
+    knowledge_mcp_server,
+)
 from verstehen.teaching.chat.session_search import SessionSearch
 from verstehen.teaching.prompts import compose_instructions
 from verstehen.teaching.session_evidence.tools import SessionEvidenceService
@@ -452,8 +457,11 @@ def create_app(
             )
 
             async def code_instructions() -> str:
-                return await compose_instructions(
-                    settings_store, settings.data_dir, "code", prompt_edit_lock
+                return (
+                    await compose_instructions(
+                        settings_store, settings.data_dir, "code", prompt_edit_lock
+                    )
+                    + plugin_service.code_instructions()
                 )
 
             state.terminal_service = terminal_service = TerminalService(
@@ -575,6 +583,17 @@ def create_app(
                 check_graph_session,
             )
 
+            external_conversations = ExternalConversationService(database)
+            code_calls = CodeCallResolver(
+                external_conversations.project_session,
+                code_sessions_store.get,
+                notifications,
+            )
+
+            async def resolve_plugin_code_call(cwd: str | None) -> CodeCall:
+                caller = current_mcp_context.get()
+                return await code_calls.resolve(caller.session_id, cwd or caller.cwd)
+
             state.plugin_service = plugin_service = PluginService(
                 PluginsStore(settings.data_dir),
                 settings.data_dir / "plugins",
@@ -590,6 +609,12 @@ def create_app(
                     )
                 ),
                 core_plugins=CORE_PLUGINS,
+                resolve_code_call=resolve_plugin_code_call,
+                existing_sessions=sessions_store.existing_ids,
+                touch_activity=lambda: getattr(
+                    app.state, "touch_activity", lambda: None
+                )(),
+                window_count=lambda: getattr(app.state, "window_count", lambda: 0)(),
             )
 
             async def read_accounts_status() -> list[ChatAccountStatus]:
@@ -788,18 +813,16 @@ def create_app(
 
             async def watch_settled_turns() -> None:
                 async for event in notifications.subscribe():
-                    if (
-                        event
-                        and event.type == "turn-settled"
-                        and event.session_id
-                        and event.kind != "chat"
-                    ):
+                    if not event or not event.session_id:
+                        continue
+                    if event.type == "turn-settled" and event.kind != "chat":
                         await plugin_service.turn_settled(event.session_id)
+                    elif event.type == "session-deleted":
+                        await plugin_service.session_deleted(event.session_id)
 
             delivery_service.start_watching(job_runner.reconcile)
             settled_watcher = asyncio.create_task(watch_settled_turns())
             shutdown.push_async_callback(cancel_task, settled_watcher)
-            external_conversations = ExternalConversationService(database)
 
             async def check_demo(document: str) -> DemoRunResult | None:
                 settings_now = await settings_store.read()
@@ -811,7 +834,7 @@ def create_app(
                 notifications,
                 check_demo,
                 lambda: terminal_service.api_url,
-                external_conversations.project_session,
+                code_calls,
             )
             shutdown.push_async_callback(code_demo_service.close)
             code_demo_service.start_pending_checks()
@@ -832,6 +855,7 @@ def create_app(
                 read_code_messages=read_code_messages,
                 session_search=session_search,
                 code_tools=(demo_tool(code_demo_service.show_for_agent),),
+                offer_tools=plugin_service.code_tools,
             )
             state.code_mcp = code_mcp = LazyMcpApp(
                 lambda: knowledge_server().streamable_http_app(

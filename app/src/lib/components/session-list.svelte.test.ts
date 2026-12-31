@@ -4,6 +4,7 @@ import { render } from 'vitest-browser-svelte';
 import { page, userEvent } from 'vitest/browser';
 import type { SessionItem, SourceDirectory } from '#lib/api/client.js';
 import { demoArrived, forgetDemoNotices } from '#lib/code/demos.svelte.js';
+import { sidePanelNotices } from '#lib/layout/side-panel-notices.svelte.js';
 import { sessionKindFilter } from '#lib/session/session-kind-filter.svelte.js';
 import SessionList from './session-list.svelte';
 
@@ -258,4 +259,14 @@ test('a_new_demo_mark_sits_beside_the_waiting_mark_and_goes_when_the_demos_are_s
 	forgetDemoNotices('s4');
 	await expect.element(row.getByTestId('session-demo-dot')).not.toBeInTheDocument();
 	await expect.element(row.getByTestId('session-waiting')).toBeVisible();
+});
+
+test('a_plugin_tabs_unseen_item_marks_the_row_with_its_own_words_until_it_is_seen', async () => {
+	mockApi.sessions = [makeSession({ id: 's5', title: 'Code App', kind: 'code' })];
+	render(SessionList);
+	const row = page.getByTestId('sidebar-row-tree:s5');
+	sidePanelNotices.markUnseen('s5', 'plugin:nb:book', 'New in Notebook');
+	await expect.element(row.getByRole('img', { name: 'New in Notebook' })).toBeVisible();
+	sidePanelNotices.markSeen('s5', 'plugin:nb:book');
+	await expect.element(row.getByTestId('session-demo-dot')).not.toBeInTheDocument();
 });

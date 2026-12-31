@@ -67,3 +67,20 @@ test('a_reconnect_never_replays_old_demos_as_new', () => {
 	expect(sidePanelNotices.messages).toEqual([]);
 	expect(hasUnseenDemo('s2')).toBe(false);
 });
+
+test('a_deleted_session_loses_its_messages_dots_and_pending_open', () => {
+	render(NotificationBridge);
+	sidePanelNotices.arrivedOffScreen({
+		sessionId: 's2',
+		tab: 'plugin:nb:book',
+		itemId: 'n1',
+		label: 'New notebook'
+	});
+	sidePanelNotices.arrivedOffScreen({ sessionId: 's3', tab: 'demos', itemId: 'd', label: 'Demo' });
+	sidePanelNotices.request = { sessionId: 's2', tab: 'plugin:nb:book', itemId: 'n1', label: '' };
+	send({ type: 'session-deleted' });
+	expect(sidePanelNotices.messages.map((item) => item.sessionId)).toEqual(['s3']);
+	expect(sidePanelNotices.hasUnseen('s2')).toBe(false);
+	expect(sidePanelNotices.request).toBeNull();
+	sidePanelNotices.forget('s3');
+});

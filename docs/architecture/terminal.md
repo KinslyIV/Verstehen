@@ -200,6 +200,19 @@ Code session, preferring the session that already owns the embedded conversation
 with an empty terminal layout. The project binding, conversation state and prose stay in the local
 database.
 
+### Plugin tools for Code agents
+
+Plugins add tools and instructions to both Code MCP endpoints through `register_tools(["code"], …)`
+(see [plugins](plugins.md#code-agent-tools-and-side-panel-tabs)). The calling session is resolved by
+`CodeCallResolver` exactly as `show_demo` resolves it: an embedded pane's token names it and `cwd` is
+ignored; an external agent's `cwd` argument, else the folder its `verstehen mcp` bridge sends in
+`X-Verstehen-Cwd`, goes through `project_session`. Listing creates no session. A running pane keeps the
+instructions it started with, and an MCP client may keep a tool list it already read.
+
+The built-in Marimo Visualizer uses this path for `marimo_show_notebook` (see
+[plugins](plugins.md#notebooks-in-code-sessions)); the Code agents' instructions carry its short
+description only while the plugin is enabled.
+
 ### Demos from Code agents
 
 - **`show_demo`** is a tool on both Code MCP servers (`/api/code/mcp` and `/api/code/external/mcp`),
