@@ -1,6 +1,10 @@
 import { afterEach, expect, test, vi } from 'vitest';
-import { registerCodePanel } from '../../../../backend/src/verstehen/core_plugins/marimo-visualizer/dist/assets/ui-code.js';
 import type { PanelMountContext, PanelRegistration } from './types.js';
+
+const codePanelModule = import.meta.glob<{
+	registerCodePanel: (ctx: unknown, store: unknown) => void;
+}>('../../../../backend/src/verstehen/core_plugins/marimo-visualizer/dist/assets/ui-code.js');
+const { registerCodePanel } = await Object.values(codePanelModule)[0]();
 
 type Notebook = Record<string, unknown>;
 type Settings = { trustLocalPython: boolean };

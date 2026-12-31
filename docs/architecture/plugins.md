@@ -103,6 +103,49 @@ Neither provides an OS sandbox.
   for the configured retention time on browsers supporting `moveBefore`.
   `ToolCallCard` uses the ordinary expandable view after disable or a renderer failure.
 
+### Notebooks in Code sessions
+
+The same plugin offers Code agents one tool, `marimo_show_notebook(path, title)`, and the **Marimo**
+tab of `code` sessions. It uses only the public API above (`register_tools(["code"])`, `code_call`,
+`registerPanel`, `announceItem`, `keep_alive`, `window_open`, `session-deleted`, `existing_sessions`);
+core knows nothing about notebooks. Lessons and practice keep their venv, offline guard, layout errors,
+12 s limit, tools and prompts.
+
+- **Tool** (`code_notebooks.py`, `CodeNotebookService.show`). It refuses while **Trust local Python
+  execution** is off (the message says Settings → Plugins → Marimo Visualizer). The path must resolve
+  inside the session's project folder (symlinks followed), be a UTF-8 `.py` file of at most 200 KB.
+  The source is checked by the project server (syntax, marimo lint, layout rules as warnings, a real
+  run of at most 60 s); on success a copy is saved for the session (`code_store.py`: `code-notebooks.json`
+  and `code-notebooks/<id>-v<revision>.py`, one record and one copy per project file, the older copy
+  deleted) and published on the server. A failed check changes nothing and the error names the stage,
+  the line and, for `ModuleNotFoundError`, the package to install in the project. A session keeps at
+  most 50 notebooks; updating one is always allowed. Copies are deleted with the session
+  (`session-deleted`, and at activation for sessions deleted while the plugin was off).
+- **Project servers** (`project_servers.py`, `ProjectServers`). One `server/main.py project …` process per
+  project folder, started on first use. With a working `<project>/.venv` and `uv`, the command is
+  `uv run --no-project --python <project>/.venv/bin/python --with marimo==<pinned> -- python -I …`: uv
+  layers marimo on top of the venv in a cached overlay and never syncs, locks or creates anything in
+  the project (a real test hashes a uv project and a plain `.venv` before and after). Without a venv
+  or without uv, the server runs in the plugin's own venv (`Runtime.ensure_environment`) with its
+  approved packages, and the tab and the tool result say so. The project folder is the working directory
+  and is put on the import path; the offline guard is off; children get the plugin's filtered
+  environment (no credentials, no `VERSTEHEN_*`). `server/project_app.py` serves each published copy
+  at `/n/<token>/` (one 256-bit token per notebook and server run, constant-time lookup, an unknown token
+  a bodiless 404, no cookie, `no-referrer`, `no-store`); its private API sits under `/r/<capability>/lh-api`
+  with the secret header. The validators run in the project folder without a warm standby.
+- **Lifetime.** `ProjectServers.supervise` polls each server's `/lh-api/status` every 10 s: open notebook
+  connections (an idle websocket counts) and seconds since the last one closed. While a server is up and
+  below 15 idle minutes it calls `ctx.keep_alive()`; at 15 minutes it stops it. Turning trust off
+  (`MarimoService.update_settings`), disabling the plugin and stopping the backend stop every project
+  server by a `Q` on its stdin, then its process group; a force stop marks the runtime's descendants
+  uncertain, like a lesson server. The link is served only on `127.0.0.2` behind the fresh token, so it
+  grants no app route, cookie or pane token.
+- **Tab** (`assets/ui-code.js`). Lists the session's notebooks (newest first), shows the selected one in a
+  frame, **Reload** (the plugin rereads and checks the project file; on failure the last good copy
+  stays and the error shows) and **Open in browser**. There is no Remove action. A new notebook announces
+  `New notebook: <title>` (`code-notebook-new` → `announceItem`). With trust off the tab shows the
+  consent card of the lesson cards and **Open Settings**.
+
 The `marimo` verify flow checks consent, reload and disabling with the fake teacher. To exercise
 a real notebook with the same scripted teacher, run
 `VERSTEHEN_VERIFY_MARIMO=1 make verify FLOW=marimo`. This opts into downloading packages and

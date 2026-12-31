@@ -209,6 +209,10 @@ ignored; an external agent's `cwd` argument, else the folder its `verstehen mcp`
 `X-Verstehen-Cwd`, goes through `project_session`. Listing creates no session. A running pane keeps the
 instructions it started with, and an MCP client may keep a tool list it already read.
 
+The built-in Marimo Visualizer uses this path for `marimo_show_notebook` (see
+[plugins](plugins.md#notebooks-in-code-sessions)); the Code agents' instructions carry its short
+description only while the plugin is enabled.
+
 ### Demos from Code agents
 
 - **`show_demo`** is a tool on both Code MCP servers (`/api/code/mcp` and `/api/code/external/mcp`),

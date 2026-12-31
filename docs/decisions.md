@@ -14,6 +14,35 @@ constraint. A new decision replaces the one it contradicts. History lives in git
 Orchestrator decisions made during implementation wait here, each with what was decided, the
 alternative, and the consequence, until the user reviews them at the end of the milestone.
 
+**Marimo notebooks in Code sessions ([plan](plans/code-demos.md#marimo-notebooks-as-built)).**
+
+- A generic `ctx.window_open()` was added to the plugin API so the tool adds the browser link only
+  when no window is open. Alternative: always include the link. Consequence: core still knows nothing
+  about notebooks; a plugin can ask whether a window exists.
+- The project server runs `uv run --no-project --python <project>/.venv/bin/python --with
+  marimo==<pinned>`, not uv's project mode, so the project, its lock file and `pyproject.toml` are never
+  read or written. A `.venv` is looked for only in the project folder itself, not a workspace root.
+  Alternative: `uv run --project`. Consequence: a project whose venv lives elsewhere uses the plugin's
+  own venv, and the tab says so.
+- Each notebook has its own 256-bit token in the link, new for every server run; there are no stable
+  links. A page open in an outside browser keeps its revision until refreshed. Alternative: stable
+  links with auto-reload. Consequence: after a server restart the agent calls the tool again.
+- The project server is the lesson server's code with a `project` entry (`project_app.py`) and
+  `private_api.py` split out of `app.py`; it has no bridge, theme or widget patches.
+- At most 50 notebooks per session, and only the newest copy of each file is kept.
+- A server may take up to 120 s to start, so the tool can take about 180 s. `includeCode` and
+  `sessionTtlSeconds` are read when a server starts only.
+- The server's working directory is the project folder; whether a notebook's own relative paths work
+  is marimo's behavior and was not verified. uv's own configuration is not disabled (mirrors work).
+- `keep_alive` is held while a server is up and not idle for 15 minutes (so also during the grace
+  period). Force-stopping a server marks the runtime's descendants uncertain: its data stays locked
+  until the next start.
+- The tab reuses the lesson consent card and **Open Settings** for **Trust local Python execution**.
+- With no usable venv or no uv, the plugin's own venv is bootstrapped (`Runtime.ensure_environment`)
+  without starting the lesson server.
+- `app/vite.config.ts` lets Vite serve `backend/src` (`server.fs.allow`) so Vitest can import plugin
+  assets.
+
 **Compact mode ([plan](plans/compact-mode.md)).** <a id="compact-mode-plan"></a>
 
 - The top-left corner belongs to the top edge: the top row of the window reveals the bars, and the

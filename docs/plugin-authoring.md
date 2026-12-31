@@ -119,6 +119,8 @@ def activate(ctx):
 - **`ctx.on("session-deleted", fn)`** receives a session id when a Code or other session is deleted.
   A session deleted while your plugin was disabled (or removed by sync) is not announced: ask
   `await ctx.existing_sessions(ids)`, which returns the ids that still exist, when you activate.
+- **`ctx.window_open()`** says whether a Verstehen window is attached right now. A plugin that serves
+  pages to an outside browser offers its link only when none is.
 - **`ctx.keep_alive()`** counts as activity for the app's idle shutdown. Call it for each request your
   own local server receives for a page open in an outside browser; without it the app may stop while
   that page is in use. It does nothing once the plugin is disabled.

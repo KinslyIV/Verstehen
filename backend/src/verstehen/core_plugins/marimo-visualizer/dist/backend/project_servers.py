@@ -2,6 +2,7 @@
 Nothing here syncs, locks or creates a project's venv: uv only layers marimo on top of it."""
 
 import asyncio
+import atexit
 import hashlib
 import logging
 import os
@@ -185,6 +186,7 @@ class ProjectServers:
         self.epoch = 0
         self.closed = False
         self.unverified = False
+        atexit.register(self.kill_all)
 
     def running(self, folder: Path) -> ProjectServer | None:
         server = self.servers.get(folder.resolve())
@@ -359,8 +361,15 @@ class ProjectServers:
         for server in [*self.servers.values(), *self.starting]:
             await self.stop(server)
 
+    def kill_all(self) -> None:
+        """The last resort when the backend exits without having stopped them."""
+        for server in [*self.servers.values(), *self.starting]:
+            if server.process.returncode is None:
+                kill_group(server.process)
+
     async def close(self) -> None:
         self.closed = True
         await self.stop_all()
+        atexit.unregister(self.kill_all)
         if self.unverified:
             raise RuntimeError(UNVERIFIED)

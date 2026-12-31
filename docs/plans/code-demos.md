@@ -91,10 +91,35 @@ sidebar gets a dot until the learner has seen its Demos tab (the same flag as th
   sends `Referrer-Policy: no-referrer`, so a CDN never sees the link, and `Cache-Control: no-store`.
 - The token stays out of the logs. Deleting the session ends the link.
 
+## Marimo notebooks, as built
+
+Step 2's second half refines the plan above where a live server differs from a saved demo.
+
+- **Tool and tab.** `marimo_show_notebook(path, title)` and a **Marimo** tab with the list, the running
+  notebook, **Reload** and **Open in browser**. Calling the tool again with the same project file, or
+  pressing **Reload**, updates that entry (one copy per file); a failed check or reload keeps the last
+  good copy and shows the error. There is no Remove action; deleting the session deletes the copies,
+  also when it happened while the plugin was off. A session keeps at most 50 notebooks.
+- **Browser link.** `http://127.0.0.2:<port>/n/<token>/`: a 256-bit token per notebook and per server run,
+  opening only that notebook, with no cookie, no app route and no pane token, `Referrer-Policy:
+  no-referrer`, `no-store`, never in the logs. Unlike a demo's link it is **not stable**: a new
+  server run has new tokens, so the agent calls the tool again (or the tab's Reload or **Open in
+  browser** starts it). The tool result includes the link only when no window is open
+  (`ctx.window_open()`). A page already open in an outside browser keeps its revision until it is refreshed.
+- **Server life.** An open notebook, in the app or outside it (an idle websocket counts), keeps the
+  server and, through `ctx.keep_alive()`, the backend running; the server stops 15 minutes after the
+  last one closes, and at once when trust is turned off, the plugin is disabled or the backend stops.
+- **Project environment.** `uv run --no-project --python <project>/.venv/bin/python --with marimo==<pinned>`
+  from the project folder: nothing in the project's venv, lock file or `pyproject.toml` changes. A project
+  with no working `.venv` (or no `uv`) uses the plugin's own venv and the tab says so.
+- **Check.** The same stages as lessons, but layout rules are warnings, the run limit is 60 s and the
+  offline guard is off. **Trust local Python execution** is still required.
+
 ## Delivery
 
 1. HTML demos: `show_demo`, storage and migration, Demos tab, Code prompt, both MCP servers.
-2. Plugin panel API and Code agent tools, then Marimo: project servers, file-based notebooks, tab.
+2. Plugin panel API and Code agent tools (built), then Marimo: project servers, file-based notebooks, tab
+   (built; see above).
 3. Demos tab in lessons (approved 2026-12-31): Teaching sessions list their HTML demos in the Demos
    tab, shown once the lesson has one. The demos stay in the conversation as in LearnHarness. Chat and
    Practice do not make demos.

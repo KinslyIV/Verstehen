@@ -38,8 +38,10 @@ See [storage](architecture/store.md#learnharness-import-and-export).
   the plugin side-panel tab API and plugin tools for Code agents (see
   [plugins](architecture/plugins.md#code-agent-tools-and-side-panel-tabs) and
   [plugin authoring](plugin-authoring.md#code-agents)); its flow `code-panel` is written but has not
-  been run. The Marimo notebooks (the second half) are not started. Not yet checked with a real Claude Code, Codex or pi
-  or on the laptop's desktop window.
+  been run. The second half is built: Marimo notebooks in Code sessions (a `marimo_show_notebook` tool and a
+  **Marimo** tab, see [plugins](architecture/plugins.md#notebooks-in-code-sessions)); its flow
+  `marimo-code` is written but have not been run. Not yet checked with a
+  real Claude Code, Codex or pi, an installed app, or on the laptop's desktop window.
 - **[Custom endpoints](plans/custom-endpoints.md)** are available in desktop Settings → Accounts.
   Add multiple OpenAI-compatible servers, correct model metadata, and select their models in
   Main, Cheap, or Vision. Address edits keep model picks and rotate the reasoning identity. See [providers](architecture/providers.md#custom-endpoints).
