@@ -165,9 +165,7 @@ async def serve(control: Control, lock: int, previous_port: int) -> None:
 
     background = Background(control, activity, fastapi, settings.data_dir, stop)
     fastapi.state.background = background
-    check_demos_when_a_window_attaches(
-        windows, app, loop, background.window_attached
-    )
+    check_demos_when_a_window_attaches(windows, app, loop, background.window_attached)
     closing: set[asyncio.Task] = set()
     idle: asyncio.Task[None] | None = None
 

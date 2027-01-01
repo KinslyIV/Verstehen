@@ -33,7 +33,9 @@ def starts(record: Path, count: int) -> list[dict[str, str]]:
 
 
 @pytest.fixture
-def launcher(tmp_path: Path) -> Iterator[Callable[[float], tuple[WindowLauncher, Control]]]:
+def launcher(
+    tmp_path: Path,
+) -> Iterator[Callable[[float], tuple[WindowLauncher, Control]]]:
     """A launcher whose window is the probe, waiting the given number of seconds."""
     controls: list[Control] = []
 
@@ -66,7 +68,9 @@ def test_clicks_while_a_window_starts_start_only_one(tmp_path: Path, launcher):
     asyncio.run(scenario())
 
 
-def test_a_window_that_died_while_starting_does_not_block_the_next(tmp_path: Path, launcher):
+def test_a_window_that_died_while_starting_does_not_block_the_next(
+    tmp_path: Path, launcher
+):
     async def scenario() -> None:
         opener, _ = launcher(0)
         opener.open()

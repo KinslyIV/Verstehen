@@ -115,9 +115,7 @@ def test_the_menu_shows_what_is_current_and_reports_clicks(session_bus: str):  #
     asyncio.run(scenario())
 
 
-def test_without_a_session_bus_the_tray_does_not_start(
-    monkeypatch, tmp_path: Path
-):
+def test_without_a_session_bus_the_tray_does_not_start(monkeypatch, tmp_path: Path):
     monkeypatch.setenv("DBUS_SESSION_BUS_ADDRESS", f"unix:path={tmp_path}/none")
 
     async def scenario() -> None:

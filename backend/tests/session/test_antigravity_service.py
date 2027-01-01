@@ -95,16 +95,17 @@ def test_releasing_idle_processes_spares_the_one_a_turn_is_using():
 
     async def scenario():
         idle, running = conversation([]), conversation([])
-        for existing in (idle, running):
+        kills = {}
+        for name, existing in (("idle", idle), ("running", running)):
             existing.agy.close = AsyncMock()
-            existing.agy.kill = Mock()
+            existing.agy.kill = kills[name] = Mock()
         service = AntigravityService()
         service.conversations = {"idle": idle, "running": running}
         service.keep("idle", idle)
         await service.release_idle()
         assert service.conversations == {"running": running}
-        idle.agy.kill.assert_called_once()
-        running.agy.kill.assert_not_called()
+        kills["idle"].assert_called_once()
+        kills["running"].assert_not_called()
 
     asyncio.run(scenario())
 

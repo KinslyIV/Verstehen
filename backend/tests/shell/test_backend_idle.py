@@ -59,9 +59,7 @@ def test_a_kept_backend_stays_and_then_gets_the_whole_idle_time(tmp_path: Path):
 
     async def watch() -> None:
         idle = asyncio.create_task(
-            wait_until_idle(
-                control, activity, lambda: False, TIMEOUT, wait_while_kept
-            )
+            wait_until_idle(control, activity, lambda: False, TIMEOUT, wait_while_kept)
         )
         await asyncio.sleep(TIMEOUT * 3)
         assert not idle.done()

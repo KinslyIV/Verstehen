@@ -157,7 +157,9 @@ def test_a_window_that_attaches_calls_off_a_waiting_quit(tmp_path: Path):
     asyncio.run(scenario())
 
 
-def test_the_switch_holds_the_backend_until_it_is_turned_off(tmp_path: Path, monkeypatch):
+def test_the_switch_holds_the_backend_until_it_is_turned_off(
+    tmp_path: Path, monkeypatch
+):
     monkeypatch.delenv("DBUS_SESSION_BUS_ADDRESS", raising=False)
 
     async def scenario() -> None:

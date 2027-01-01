@@ -49,7 +49,9 @@ class Background:
         self.launcher = WindowLauncher(control, data_dir)
         self.quitting = Quitting(control, self._unfinished, stop, self._changed)
         self.release = IdleRelease(
-            lambda: not control.windows.count and not is_needed(activity, app.state.busy),
+            lambda: (
+                not control.windows.count and not is_needed(activity, app.state.busy)
+            ),
             lambda: app.state.release_idle_memory(),
         )
 

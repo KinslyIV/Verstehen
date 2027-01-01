@@ -5,7 +5,7 @@ import logging
 import threading
 from collections.abc import Callable
 from concurrent.futures import Future
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Protocol
 
 from pydantic import BaseModel
 from pydantic_core import to_jsonable_python
@@ -27,11 +27,17 @@ from verstehen.local.messages import (
 )
 
 if TYPE_CHECKING:
-    from verstehen.desktop.window_controls import WindowControls
     from verstehen.jobs.workers.headless import DemoRunner
     from verstehen.terminal.folder_picker import FilePicker, FolderPicker, NotePicker
 
 logger = logging.getLogger(__name__)
+
+
+class WindowActions(Protocol):
+    """The window itself, as the backend's tray acts on it."""
+
+    async def bring_forward(self, activation_token: str | None) -> None: ...
+    async def close(self) -> bool: ...
 
 
 class NativeHost:
@@ -43,7 +49,7 @@ class NativeHost:
         folder_picker: FolderPicker,
         file_picker: FilePicker,
         note_picker: NotePicker,
-        window: WindowControls,
+        window: WindowActions,
     ) -> None:
         self._demo_runner = demo_runner
         self._folder_picker = folder_picker

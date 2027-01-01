@@ -47,7 +47,10 @@ class MenuEntry:
     def properties(self) -> dict[str, Variant]:
         if self.separator:
             return {"type": Variant("s", "separator")}
-        return {"label": Variant("s", self.label), "enabled": Variant("b", self.enabled)}
+        return {
+            "label": Variant("s", self.label),
+            "enabled": Variant("b", self.enabled),
+        }
 
 
 def load_pixmaps(directory: Path) -> list[list]:
