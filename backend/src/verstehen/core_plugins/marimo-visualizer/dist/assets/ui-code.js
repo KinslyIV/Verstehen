@@ -10,6 +10,8 @@ export function registerCodePanel(ctx, store) {
         mount: (container, mount) => mountCodePanel(ctx, store, container, mount),
     });
 }
+/** The notebook each session last ran in the tab, and its server run: coming back to the tab shows it again. */
+const running = new Map();
 /** Without an opener the call never says whether it worked: the desktop shell reports a refusal by event. */
 export function openInBrowser(url) {
     window.open(url, "_blank", "noopener,noreferrer");
@@ -30,6 +32,7 @@ function mountCodePanel(ctx, store, container, { sessionId, itemId, signal, onSe
     const stage = element(root, "div", "code-stage");
     let data = { trusted: false, serving: false, instance: null, notebooks: [], note: null, environment: null };
     let selected = itemId;
+    let wanted = itemId; // The notebook the learner asked to run; opening the tab alone starts nothing.
     let shown; // The notebook and revision the frame was loaded for.
     let shownInstance; // The server run that frame came from; its links die with it.
     let stopped; // The one whose server exited while it was shown; it starts again only when asked.
@@ -78,6 +81,9 @@ function mountCodePanel(ctx, store, container, { sessionId, itemId, signal, onSe
         if (shown === key && !data.serving && loading === 0) return serverStopped(key);
         if (shown === key && loading === 0 && data.instance !== shownInstance) shown = undefined;
         if (shown === key || stopped === key) return render();
+        const last = running.get(sessionId);
+        if (wanted !== notebook.id && !(data.serving && last?.id === notebook.id && last.instance === data.instance)) return offerLoad(notebook);
+        wanted = notebook.id;
         shown = key;
         loading += 1;
         render();
@@ -86,6 +92,7 @@ function mountCodePanel(ctx, store, container, { sessionId, itemId, signal, onSe
             if (shown !== key || signal.aborted) return;
             url = opened.url;
             shownInstance = opened.instance;
+            running.set(sessionId, { id: notebook.id, instance: opened.instance });
             data = { ...data, serving: true, instance: opened.instance, note: opened.note };
             const frame = element(stage, "iframe", "code-frame");
             frame.title = notebook.title;
@@ -104,6 +111,15 @@ function mountCodePanel(ctx, store, container, { sessionId, itemId, signal, onSe
             loading -= 1;
             if (!signal.aborted) render();
         }
+    }
+    function offerLoad(notebook) {
+        shown = undefined;
+        url = null;
+        const offer = element(stage, "div", "code-stopped");
+        element(offer, "p", "caption", "This notebook runs when you load it.");
+        button(offer, "Load notebook", signal, () => select(notebook.id));
+        stage.replaceChildren(offer);
+        render();
     }
     function serverStopped(key) {
         shown = undefined;
@@ -154,7 +170,7 @@ function mountCodePanel(ctx, store, container, { sessionId, itemId, signal, onSe
         await show();
     }
     function select(id) {
-        selected = id;
+        selected = wanted = id;
         void show();
     }
     async function reloadFile() {

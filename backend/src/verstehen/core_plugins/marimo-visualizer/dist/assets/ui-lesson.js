@@ -145,7 +145,7 @@ class LessonSession {
         const own = new AbortController();
         const saved = store.state.visualizers.find(visualizer => visualizer.id === item.details.visualizerId);
         const record = saved && saved.revision - item.details.revision >= KEPT_REVISIONS ? saved : { ...item.details, id: item.details.visualizerId };
-        const api = mountMarimoFrame(host, { ...record, store, signal: AbortSignal.any([this.ctx.signal, own.signal]), openSettings, place, start: "now", owner: item.owner });
+        const api = mountMarimoFrame(host, { ...record, store, signal: AbortSignal.any([this.ctx.signal, own.signal]), openSettings, place, start: item.asked || item.wantsRunning ? "now" : "click", owner: item.owner });
         return { api, stop: () => own.abort() };
     }
     /** A new notebook: dot the tab, and with the Side panel setting open a closed panel on it. */
@@ -163,6 +163,7 @@ class LessonSession {
         if (!this.items.has(id))
             return;
         this.returned.delete(id);
+        this.items.get(id).ask();
         this.selected = id;
         if (!this.inPanelSetting)
             this.docked = id;
@@ -233,9 +234,15 @@ export class LessonItem {
         this.rank = -1; // Where the lesson saved it; -1 while only a card that is still arriving shows it.
         this.owner = `${session.sessionId}|${id}`;
         this.wantsRunning = false; // The last frame was running or opening, so the next place starts it too.
+        this.asked = false; // The learner chose it for the tab; merely opening the tab starts nothing.
         this.place = null;
         this.host = null;
         this.instance = null;
+    }
+    ask() {
+        this.asked = true;
+        if (this.place === "panel")
+            this.instance?.api.load();
     }
     attach({ title, order, card, build }) {
         Object.assign(this, { title, order, card, build });
@@ -268,6 +275,7 @@ export class LessonItem {
     release() {
         this.instance?.stop();
         this.instance = this.host = this.place = null;
+        this.asked = this.wantsRunning = false;
         dropParkedOwned(this.owner);
     }
     /** Moves the running frame: the old copy is parked and stopped, and the new one takes it, so there is only one. */
@@ -283,7 +291,7 @@ export class LessonItem {
         this.host = want?.host ?? null;
         this.place = want?.place ?? null;
         if (want)
-            this.instance = this.card ? this.build(want.host, want.place, this.wantsRunning) : this.session.buildWithoutCard(this, want.host, want.place);
+            this.instance = this.card ? this.build(want.host, want.place, this.wantsRunning, this.asked) : this.session.buildWithoutCard(this, want.host, want.place);
     }
 }
 
