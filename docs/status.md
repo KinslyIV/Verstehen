@@ -488,7 +488,7 @@ See [storage](architecture/store.md#learnharness-import-and-export).
   Offscreen shell checks cover startup, failures, DevTools, downloads, and link blocking; live
   laptop memory remains a hand check.
 
-- **Desktop/backend memory & turn latency:** the desktop HTTP cache is capped at 128 MiB on disk, unused
+- **Desktop/backend memory & turn latency:** the desktop HTTP cache is capped at 8 MiB, unused
   browser services are disabled, and demo checks keep isolated profiles without HTTP caches. Linux
   desktop and Chromium children use bounded glibc heap defaults (`MALLOC_ARENA_MAX=4`, applied via
   `mallopt` before `QApplication` as well as in the environment, with `MALLOC_TRIM_THRESHOLD_` and

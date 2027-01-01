@@ -63,8 +63,6 @@ WHEEL_SCROLL_LINES = 6
 NOTES_SILENCE_SECONDS = 15.0
 # How often the stopped page looks for a backend that someone else started.
 BACKEND_POLL_SECONDS = 1.0
-# On disk, not in memory. One Marimo notebook with a chart loads about 11 MiB of scripts.
-HTTP_CACHE_BYTES = 128 * 1024 * 1024
 REPOSITORY_ICONS_DIR = Path(__file__).resolve().parents[4] / "packaging" / "icons"
 logger = logging.getLogger(__name__)
 
@@ -286,7 +284,7 @@ class DesktopShell(QObject):
         self.demo_runner = DesktopDemoRunner()
         self.profile = QWebEngineProfile("verstehen", self)
         self.profile.setPersistentStoragePath(str(self._data_dir / "webengine"))
-        self.profile.setHttpCacheMaximumSize(HTTP_CACHE_BYTES)
+        self.profile.setHttpCacheMaximumSize(8 * 1024 * 1024)
         self.profile.setCachePath(str(self._data_dir / "webengine-cache"))
         self.view = ShellView(self)
         self.folder_picker = DesktopFolderPicker(self.view)
