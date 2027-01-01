@@ -132,6 +132,7 @@ export default defineConfig(
 		files: [
 			'src/lib/files/pdf-viewer.svelte.test.ts',
 			'src/lib/jobs/lesson-demos.svelte.test.ts',
+			'src/lib/plugins/plugin-panel.svelte.test.ts',
 			'src/lib/questions/answered-card.svelte.test.ts',
 			'src/lib/questions/dock-height.svelte.test.ts',
 			'src/lib/questions/question-layout.svelte.test.ts',
