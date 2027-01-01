@@ -15,7 +15,7 @@
 	} from '@lucide/svelte';
 	import { Popover } from 'bits-ui';
 	import type { PDFDocumentProxy, PDFPageProxy } from 'pdfjs-dist';
-	import { tick, untrack } from 'svelte';
+	import { flushSync, tick, untrack } from 'svelte';
 	import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 	import { folderFileContentUrl, sessionFileContentUrl } from '#lib/api/client.js';
 	import { scheduleCleanup } from '#lib/layout/idle-cleanup.js';
@@ -105,6 +105,7 @@
 		ready?: boolean;
 		task?: { cancel: () => void };
 		textLayer?: { cancel: () => void };
+		canvas?: HTMLCanvasElement;
 	};
 
 	let attempt = $state(0);
@@ -140,6 +141,10 @@
 	let handledJump = untrack(() => jumpToken);
 	let redrawTimer: ReturnType<typeof setTimeout> | undefined;
 	let scrolledAt = -Infinity;
+	/** Wakes the text layers waiting for scrolling to pause. */
+	let press = Promise.withResolvers<void>();
+	/** Where the view stood when the place was last noted or restored. */
+	let placedTop = 0;
 
 	const numPages = $derived(doc?.numPages ?? 0);
 	const activeMatch = $derived(
@@ -261,6 +266,7 @@
 		const element = pageEls[found];
 		if (!element) return;
 		const into = (top - element.offsetTop) / Math.max(element.offsetHeight, 1);
+		placedTop = top;
 		keepPlace({ page: found + 1, into, shown: currentPage });
 	}
 
@@ -270,7 +276,15 @@
 		keepPlace(target);
 		if (!scroller?.clientHeight || !element) return;
 		scroller.scrollTop = element.offsetTop + target.into * element.offsetHeight;
-		programmaticScrollTop = scroller.scrollTop;
+		programmaticScrollTop = placedTop = scroller.scrollTop;
+	}
+
+	/** A page's real size moves what is below it, so the place is applied again unless scrolled away. */
+	function resizePage(number: number, size: { width: number; height: number }) {
+		const unmoved = !!scroller && Math.abs(scroller.scrollTop - placedTop) < 2;
+		sizes = sizes.map((old, index) => (index === number - 1 ? size : old));
+		flushSync();
+		if (unmoved) restorePlace(reading);
 	}
 
 	function observePages() {
@@ -314,11 +328,11 @@
 			entry.pdfPage = pdfPage;
 			const { width, height } = pdfPage.getViewport({ scale: 1 });
 			if (sizes[number - 1]?.width !== width || sizes[number - 1]?.height !== height) {
-				sizes = sizes.map((size, index) => (index === number - 1 ? { width, height } : size));
+				resizePage(number, { width, height });
 			}
 			const viewport = pdfPage.getViewport({ scale: entry.scale });
 			const ratio = Math.min(window.devicePixelRatio || 1, 2);
-			const canvas = document.createElement('canvas');
+			const canvas = (entry.canvas = document.createElement('canvas'));
 			canvas.width = Math.floor(viewport.width * ratio);
 			canvas.height = Math.floor(viewport.height * ratio);
 			canvas.style.width = `${Math.floor(viewport.width)}px`;
@@ -337,16 +351,17 @@
 				viewport,
 				transform: ratio === 1 ? undefined : [ratio, 0, 0, ratio, 0, 0]
 			});
-			const textLayer = new pdfjs.TextLayer({
-				textContentSource: pdfPage.streamTextContent(),
-				container: textContainer,
-				viewport
-			});
 			entry.task = task;
-			entry.textLayer = textLayer;
 			// Built detached: a measurement in the live page restyles it after every inserted span.
-			const text = scrollSettled().then(async () => {
+			const text = scrollSettled(entry).then(async () => {
 				if (entry.cancelled) return;
+				// Opened only now: cancelling a layer that never rendered leaves its stream open.
+				const textLayer = new pdfjs.TextLayer({
+					textContentSource: pdfPage.streamTextContent(),
+					container: textContainer,
+					viewport
+				});
+				entry.textLayer = textLayer;
 				await textLayer.render();
 				if (entry.cancelled || redraw) return;
 				element.append(textContainer);
@@ -370,15 +385,21 @@
 		}
 	}
 
-	/** Text layers wait for the learner's scrolling to pause, unless text is being selected. */
-	async function scrollSettled() {
-		for (;;) {
+	/** Text layers wait for scrolling to pause, unless text is being selected or a page is pressed. */
+	async function scrollSettled(entry: RenderedPage) {
+		while (!entry.cancelled) {
 			const wait = scrolledAt + SCROLL_SETTLE_MS - performance.now();
 			const selection = window.getSelection();
 			const selectingText = !selection?.isCollapsed && scroller?.contains(selection!.anchorNode);
 			if (wait <= 0 || selectingText) return;
-			await new Promise((done) => setTimeout(done, wait));
+			await Promise.race([press.promise, new Promise((done) => setTimeout(done, wait))]);
 		}
+	}
+
+	function onpointerdown() {
+		scrolledAt = -Infinity;
+		press.resolve();
+		press = Promise.withResolvers();
 	}
 
 	function highlightPage(number: number): HTMLElement | null {
@@ -411,7 +432,8 @@
 	$effect(() => {
 		void [searchOpen, result, resultQuery, activeMatch];
 		untrack(() => {
-			for (const [number, entry] of rendered) if (entry.ready) highlightPage(number);
+			// An attached layer is complete, also the old one a page shows while it is redrawn.
+			for (const number of rendered.keys()) highlightPage(number);
 		});
 	});
 
@@ -429,13 +451,17 @@
 		entry.cancelled = true;
 		entry.task?.cancel();
 		entry.textLayer?.cancel();
+		// A redraw's canvas that never reached its page would keep its pixels until collected.
+		if (entry.canvas && !entry.canvas.isConnected) releaseCanvas(entry.canvas);
+	}
+
+	function releaseCanvas(canvas: HTMLCanvasElement) {
+		canvas.width = 0;
+		canvas.height = 0;
 	}
 
 	function releaseCanvases(element: HTMLElement) {
-		for (const canvas of element.querySelectorAll('canvas')) {
-			canvas.width = 0;
-			canvas.height = 0;
-		}
+		element.querySelectorAll('canvas').forEach(releaseCanvas);
 	}
 
 	function unloadPage(number: number) {
@@ -723,6 +749,7 @@
 		data-testid="pdf-viewer"
 		data-page={currentPage}
 		{onkeydown}
+		{onpointerdown}
 	>
 		<div
 			class="flex shrink-0 flex-wrap items-center gap-1 border-b px-1.5 py-0.5 text-xs text-muted-foreground coarse:py-1"

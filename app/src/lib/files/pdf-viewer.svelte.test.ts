@@ -450,7 +450,58 @@ test('a_resize_keeps_a_rotated_text_layer_on_its_page', async () => {
 		expect(Math.abs(layer[side] - box[side])).toBeLessThan(2);
 });
 
+test('a_kept_place_survives_pages_turning_out_shorter_than_the_first', async () => {
+	vi.mocked(api.sessionFileContentUrl).mockReturnValue(
+		pdfUrl(
+			buildPdf(
+				Array.from({ length: 12 }, (_, i) => `Page ${i + 1}`),
+				(index) => (index ? '/CropBox [0 396 612 792]' : '')
+			)
+		)
+	);
+	const screen = await mount({ page: 6, place: { page: 6, into: 0.8, shown: 6 } });
+	const pageEl = (number: number) =>
+		screen.container.querySelector<HTMLElement>(`[data-page-number="${number}"]`)!;
+	await expect
+		.poll(() => pageEl(6)?.querySelector('.textLayer span'), { timeout: 10_000 })
+		.toBeTruthy();
+	await frames(8);
+	expect(readingPlace(screen).page).toBe(6);
+	expect(readingPlace(screen).into).toBeCloseTo(0.8, 1);
+});
+
+test('stepping_to_a_match_while_the_page_is_redrawn_moves_the_mark', async () => {
+	const proxy = await pageProxyPrototype();
+	vi.mocked(api.sessionFileContentUrl).mockReturnValue(
+		pdfUrl(
+			buildPdf(
+				['x'],
+				'',
+				() =>
+					'BT /F1 24 Tf 50 700 Td (find me) Tj ET BT /F1 24 Tf 50 300 Td (then find me again) Tj ET'
+			)
+		)
+	);
+	const screen = await mount();
+	await screen.getByTestId('pdf-search-toggle').click();
+	await screen.getByTestId('pdf-search-input').fill('find');
+	await expect.poll(() => screen.container.querySelectorAll('mark.pdf-match').length).toBe(2);
+	const active = () => screen.container.querySelector('[data-testid="pdf-search-active"]')!;
+	const first = active();
+	const redraw = vi
+		.spyOn(proxy, 'render')
+		.mockReturnValue({ promise: new Promise<void>(() => {}), cancel() {} } as never);
+	(screen.container as HTMLElement).style.width = '360px';
+	await expect.poll(() => redraw.mock.calls.length).toBe(1);
+	const before = active().getBoundingClientRect().top;
+	await screen.getByRole('button', { name: 'Next match' }).click();
+	await expect.element(screen.getByTestId('pdf-search-count')).toHaveTextContent('2 / 2');
+	await expect.poll(() => active().getBoundingClientRect().top).toBeGreaterThan(before);
+	expect(active()).not.toBe(first);
+});
+
 test('a_page_scrolled_into_view_gets_its_text_layer_once_scrolling_pauses', async () => {
+	const proxy = await pageProxyPrototype();
 	vi.mocked(api.sessionFileContentUrl).mockReturnValue(
 		pdfUrl(buildPdf(Array.from({ length: 30 }, (_, i) => `Page ${i + 1}`)))
 	);
@@ -460,6 +511,8 @@ test('a_page_scrolled_into_view_gets_its_text_layer_once_scrolling_pauses', asyn
 	await expect
 		.poll(() => pageEl(1).querySelector('.textLayer span'), { timeout: 10_000 })
 		.toBeTruthy();
+	await frames();
+	const opened = vi.spyOn(proxy, 'streamTextContent');
 	const scroller = screen.container.querySelector<HTMLElement>('[data-testid="pdf-scroller"]')!;
 	for (let step = 0; step < 24; step++) {
 		scroller.scrollTop += pageEl(1).offsetHeight / 4;
@@ -468,6 +521,10 @@ test('a_page_scrolled_into_view_gets_its_text_layer_once_scrolling_pauses', asyn
 	const reached = Number(readingPlace(screen).page);
 	expect(pageEl(reached + 1).querySelector('canvas')).toBeTruthy();
 	expect(pageEl(reached + 1).querySelector('.textLayer span')).toBeNull();
+	expect(opened).not.toHaveBeenCalled();
+	pageEl(reached).dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+	await new Promise((done) => setTimeout(done));
+	expect(opened).toHaveBeenCalled();
 	await expect
 		.poll(() => pageEl(reached + 1).querySelector('.textLayer span')?.textContent)
 		.toContain('Page');
@@ -741,7 +798,10 @@ async function pageProxyPrototype() {
 	const probe = await openPdfDocument(buildPdf());
 	const prototype = Object.getPrototypeOf(await probe.getPage(1));
 	await probe.loadingTask.destroy();
-	return prototype as { render: (...args: unknown[]) => { promise: Promise<void> } };
+	return prototype as {
+		render: (...args: unknown[]) => { promise: Promise<void> };
+		streamTextContent: () => ReadableStream;
+	};
 }
 
 test('without_ask_or_side_chat_the_toggle_offers_copy_and_the_pad_only_when_it_is_open', async () => {
