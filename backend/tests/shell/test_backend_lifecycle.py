@@ -131,11 +131,26 @@ def test_no_process_gets_a_token_or_the_backends_sockets_and_lock(
     private = open_sockets(backend)
     lock = environment / "data" / "backend.lock"
     assert holds_file(backend, lock)
-    for pid in [backend, *below]:
-        assert read_proc(pid, "environ"), pid
+    backend_env = read_proc(backend, "environ")
+    assert backend_env, backend
+    for token in tokens:
+        assert token not in read_proc(backend, "cmdline")
+        assert token not in backend_env
+    inspected = 0
+    for pid in below:
+        try:
+            environ = Path(f"/proc/{pid}/environ").read_bytes()
+            cmdline = Path(f"/proc/{pid}/cmdline").read_bytes()
+        except FileNotFoundError, ProcessLookupError:
+            continue
+        if not alive(pid):
+            continue
+        assert environ, pid
+        inspected += 1
         for token in tokens:
-            assert token not in read_proc(pid, "cmdline")
-            assert token not in read_proc(pid, "environ")
+            assert token not in cmdline
+            assert token not in environ
+    assert inspected >= 1, "the terminal should still be running"
     for pid in below:
         assert not private & open_sockets(pid)
         assert not holds_file(pid, lock)
