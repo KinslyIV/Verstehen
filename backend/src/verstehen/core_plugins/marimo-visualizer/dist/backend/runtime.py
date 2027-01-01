@@ -57,6 +57,8 @@ MAX_PACKAGES_PER_CALL = 8
 STARTUP_SECONDS = 25.0
 STOP_SECONDS = 5.0
 PROBE_SECONDS = 4.0
+# A server busy with a notebook answers late; replacing it breaks every page still loading.
+BUSY_SECONDS = 20.0
 SERVER_SCRIPT = Path(__file__).resolve().parent / "server" / "main.py"
 MATH_DIRECTORY = Path(__file__).resolve().parent / "math"
 
@@ -482,7 +484,7 @@ class Runtime:
         if self._server is not None and self._status["phase"] == "ready":
             if time.monotonic() - self._last_verified <= 10:
                 return self.status
-            health = await self._health(self._status["baseUrl"], 1.5)
+            health = await self._health(self._status["baseUrl"], BUSY_SECONDS)
             if health and self._server is not None:
                 return self.status
         if not self._status["venvReady"]:
@@ -789,7 +791,9 @@ class Runtime:
     async def _health(self, base_url: str, timeout: float) -> dict[str, Any] | None:
         try:
             async with local_client() as client, asyncio.timeout(timeout):
-                response = await client.get(f"{base_url}/lh-api/health")
+                response = await client.get(
+                    f"{base_url}/lh-api/health", timeout=timeout
+                )
             instance = hashlib.sha256(self._secret.encode()).hexdigest()
             if (
                 response.status_code == 200

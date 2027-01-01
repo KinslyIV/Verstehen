@@ -97,7 +97,7 @@ manual refresh), `components/settings-accounts.svelte`, `components/codex-accoun
   `sonnet`, `haiku`, `fable`, with versioned display names read from CLI init metadata (falling back
   to `Claude Opus` / `Claude Sonnet` / `Claude Haiku` / `Claude Fable`). The system prompt is only our instructions, and our code always passes the
   full lockdown options (including `permission_mode="default"` so a user's `defaultMode` cannot break sessions). Context limits come only from the CLI's runtime report. Version
-  detection accepts four-part and `claude`-prefixed versions. A refusal ends the stream with its
+  detection accepts four-part and `claude`-prefixed versions. Claude accepts only `[a-zA-Z0-9_-]` in tool call ids, so `_messages.py` sends any other id (ChatGPT's and imported lessons' `call|item`) as a hash of it, the same for the call and its result; valid ids and the stored history are unchanged. A refusal ends the stream with its
   `stop_details` category and explanation, ahead of any later result or process error. An `error`
   event that cuts a reply short fails it with the provider's message, and a passed idle or total
   deadline says which. The Claude Code login is personal use only; Verstehen is never distributed

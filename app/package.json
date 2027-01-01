@@ -118,6 +118,9 @@
 		"unist-util-visit": "5.1.0"
 	},
 	"overrides": {
+		"rehype-katex": {
+			"katex": "$katex"
+		},
 		"openapi-typescript": {
 			"typescript": "$typescript"
 		}

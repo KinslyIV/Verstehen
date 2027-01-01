@@ -153,6 +153,9 @@ function observeStage(stage, child, origin, signal, onResize) {
     signal.addEventListener("abort", () => { observer.disconnect(); cancel(); }, { once: true });
 }
 // Tall enough for a stacked lesson at chat width without a second scrollbar.
+/** The browser could not load one of the page's own script or style files. */
+export const isScriptLoadFailure = text => typeof text === "string" &&
+    /dynamically imported module|importing a module script failed|unable to preload css/i.test(text);
 const MAX_HEIGHT = 2200;
 function addResizeGrip(root, initial, signal, onAuto) {
     const footer = element(root, "div", "size");
@@ -368,9 +371,11 @@ export function mountMarimoFrame(container, options) {
     let settling;
     let started = options.start === "now";
     let near = place === "panel" || started || typeof win.IntersectionObserver !== "function";
+    let reloadedForScript = false;
     let evicted = false; // The notebook was let go to save memory while its card stays.
     let io;
-    const loadHere = button(status, "Load notebook", signal, () => {
+    const loadHere = button(status, "Load notebook", signal, load);
+    function load() {
         if (!trusted() || loadHere.hidden)
             return;
         holdTop(root, () => {
@@ -378,7 +383,7 @@ export function mountMarimoFrame(container, options) {
             evicted = false;
             render();
         });
-    });
+    }
     loadHere.hidden = true;
     if (!near) {
         function containerOf(el) {
@@ -777,6 +782,12 @@ export function mountMarimoFrame(container, options) {
                         applyHeight();
                     break;
                 case "lh-marimo-error":
+                    // A page never fetches a failed script again, so only a new page can recover; once, and never while in use.
+                    if (!reloadedForScript && isScriptLoadFailure(data.message) && doc.activeElement !== child) {
+                        reloadedForScript = true;
+                        reload();
+                        break;
+                    }
                     if (!renderFailed) {
                         renderFailed = true;
                         freeSlot();
@@ -869,5 +880,5 @@ export function mountMarimoFrame(container, options) {
     store.subscribe(signal, render);
     // Running, or about to: a move to another place carries this on so it starts again there.
     const active = () => started || Boolean(frame);
-    return { reload, syncLayout, keep: kind => keep?.(kind) ?? false, active, root };
+    return { reload, load, syncLayout, keep: kind => keep?.(kind) ?? false, active, root };
 }

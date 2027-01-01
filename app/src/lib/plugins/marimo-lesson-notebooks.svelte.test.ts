@@ -442,6 +442,8 @@ test('with_the_side_panel_setting_every_notebook_shows_as_a_row_and_none_runs_in
 	expect(dockShown(second)).toBe(true);
 	mountPanel(content);
 	await tick(250);
+	press(content, 'Load notebook');
+	await tick(300);
 	expect(content.querySelectorAll('iframe')).toHaveLength(1);
 	expect(iframes()).toHaveLength(1);
 });
@@ -452,6 +454,8 @@ test('move_back_keeps_that_notebook_in_the_conversation_for_this_visit', async (
 	const [first] = cards(1);
 	card(first, 'nb-1', true);
 	mountPanel(content);
+	await tick(300);
+	press(content, 'Load notebook');
 	await tick(300);
 	press(first, 'Move back');
 	await tick(300);
@@ -849,6 +853,8 @@ test('notebooks_above_load_previous_messages_are_listed_in_the_tab_and_open_with
 	expect(available.at(-1)).toEqual(['lesson-notebooks', SESSION, true]);
 	mountPanel(content);
 	await tick(300);
+	press(content, 'Load notebook');
+	await tick(300);
 	const options = [...content.querySelectorAll('option')].map((option) => option.textContent);
 	expect(options).toEqual(['Notebook nb-2', 'Notebook nb-1']);
 	expect(iframes()).toHaveLength(1);
@@ -985,4 +991,59 @@ test('a_deleted_notebook_leaves_the_tab_though_the_lesson_saved_it', async () =>
 	notify(TOPICS.visualizerDeleted, { id: 'nb-2' });
 	await tick(100);
 	expect(available.at(-1)).toEqual(['lesson-notebooks', SESSION, false]);
+});
+
+test('opening_the_tab_starts_nothing_until_load_notebook', async () => {
+	const { setSaved, mountPanel } = await setup();
+	const { content } = page();
+	setSaved(['nb-1', 'nb-2']);
+	mountPanel(content);
+	await tick(300);
+	expect(iframes()).toHaveLength(0);
+	press(content, 'Load notebook');
+	await tick(300);
+	expect(iframes()).toHaveLength(1);
+	expect(content.contains(iframes()[0])).toBe(true);
+});
+
+test('choosing_a_notebook_in_the_tab_starts_it_even_when_it_was_already_on_show', async () => {
+	const { setSaved, mountPanel } = await setup();
+	const { content } = page();
+	setSaved(['nb-1']);
+	const panel = mountPanel(content);
+	await tick(300);
+	expect(iframes()).toHaveLength(0);
+	panel.select('nb-1');
+	await tick(300);
+	expect(iframes()).toHaveLength(1);
+});
+
+test('a_notebook_whose_script_failed_to_load_reloads_once_by_itself_then_shows_the_error', async () => {
+	const { card } = await setup();
+	const { cards } = page();
+	const [first] = cards(1);
+	card(first, 'nb-1', true);
+	await tick(300);
+	const fail = async () => {
+		window.dispatchEvent(
+			new MessageEvent('message', {
+				data: {
+					type: 'lh-marimo-error',
+					message: 'Uncaught TypeError: Failed to fetch dynamically imported module: x/Plot.js'
+				},
+				origin: 'http://127.0.0.2:9',
+				source: iframes()[0].contentWindow
+			})
+		);
+		await tick(200);
+	};
+	const before = iframes()[0];
+	await fail();
+	expect(iframes()).toHaveLength(1);
+	expect(iframes()[0]).not.toBe(before);
+	expect(first.textContent).not.toContain("couldn't render");
+	const second = iframes()[0];
+	await fail();
+	expect(iframes()[0]).toBe(second);
+	expect(first.textContent).toContain("Notebook couldn't render");
 });

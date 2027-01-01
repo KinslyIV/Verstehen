@@ -100,7 +100,7 @@ os.execve(sys.executable, [sys.executable, *args], os.environ | {{"LH_FAKE_VENV"
 """
 
 FAKE_SERVER = r"""
-import hashlib, json, os, sys, threading
+import hashlib, json, os, sys, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -126,6 +126,8 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def do_GET(self):
+        if (venv / "busy").exists():
+            time.sleep(6)
         packages = json.loads((venv / "packages.json").read_text())
         self.reply(200, dict(ok=True, marimoVersion="0.25.2", packages=packages, pid=os.getpid()))
 
@@ -259,6 +261,21 @@ def test_first_use_installs_and_starts_one_private_server(harness, monkeypatch):
     phases = [status["phase"] for status in harness.statuses]
     assert phases.index("bootstrapping") < phases.index("starting")
     assert "ready" in phases
+
+
+def test_a_server_that_answers_late_is_kept_so_loading_pages_do_not_break(harness):
+    async def scenario() -> None:
+        async with harness.running() as instance:
+            first = await instance.ensure_ready(SETTINGS)
+            [busy] = [p.parent / "busy" for p in harness.data.rglob("packages.json")]
+            busy.touch()
+            instance._last_verified = 0
+            assert (await instance.ensure_ready(SETTINGS))["baseUrl"] == first[
+                "baseUrl"
+            ]
+            assert len(harness.launches()) == 1
+
+    asyncio.run(scenario())
 
 
 def test_source_requests_carry_the_secret_and_report_service_failures(harness):

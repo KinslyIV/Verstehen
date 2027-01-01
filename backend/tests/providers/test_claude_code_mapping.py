@@ -3,6 +3,7 @@
 import asyncio
 import base64
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -269,6 +270,31 @@ def test_history_reaches_the_sdk_as_native_messages(sdk: Sdk, model: ClaudeCodeM
         {"type": "text", "text": "Next."},
     ]
     assert sdk.options.system_prompt == "System rule.\nTeach."
+
+
+def test_ids_claude_rejects_are_rewritten_alike_for_a_call_and_its_result(
+    sdk: Sdk, model: ClaudeCodeModel
+):
+    # Imported ids (ChatGPT's "call|item") differ only after the sign Claude rejects.
+    ids = ["call_a|fc_1", "call_a|fc_2", "call_a_fc_1", "call:3.x"]
+    calls = [ToolCallPart("read", {}, call_id) for call_id in ids]
+    history: list[ModelMessage] = [
+        ModelRequest.user_text_prompt("Hi"),
+        ModelResponse(parts=list(calls)),
+        ModelRequest(parts=[ToolReturnPart("read", "ok", call_id) for call_id in ids]),
+    ]
+    run(model, history)
+    first = [frame["message"]["content"] for frame in sdk.frames]
+    sdk.frames.clear()
+    run(model, history)
+
+    assert [frame["message"]["content"] for frame in sdk.frames] == first
+    called = [block["id"] for block in first[1]]
+    assert called == [block["tool_use_id"] for block in first[2]]
+    assert all(re.fullmatch(r"[a-zA-Z0-9_-]+", call_id) for call_id in called)
+    assert len(set(called)) == len(ids)
+    assert called[2] == "call_a_fc_1"
+    assert [call.tool_call_id for call in calls] == ids
 
 
 def test_foreign_thinking_is_replayed_as_text_and_a_retry_as_an_error(

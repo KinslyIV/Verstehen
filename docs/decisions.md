@@ -51,6 +51,9 @@ choices, waiting for review:
 **One live copy of lesson demos and notebooks ([plan](plans/code-demos.md#one-live-copy-of-a-lesson-demo-or-notebook-as-built)).**
 Approved difference from LearnHarness (see its entry below). Implementer's choices, waiting for review:
 
+- Opening the Marimo tab, in a lesson or a Code session, starts nothing: the notebook shows **Load notebook**
+  unless it was running or the learner chose it (asked for by the user). A notebook whose own scripts failed to
+  load reloads once by itself. A server busy for up to 20 s is kept instead of restarted.
 - The tab docks the demo it shows when it opens (Conversation setting): opening the Demos or Marimo tab
   moves the newest, or the chosen, item from its card into the tab, because a second copy is not allowed.
   Alternative: open empty until the learner presses Move to panel. Consequence: today's tab behavior stays.
