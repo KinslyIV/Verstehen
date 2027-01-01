@@ -21,17 +21,23 @@ def expose_page_gc() -> None:
     """Expose page GC, limit dormant renderers, and disable unused browser services."""
     flags = shlex.split(os.environ.get("QTWEBENGINE_CHROMIUM_FLAGS", ""))
     js_flags = []
+    disabled_features = []
     other_flags = []
     for flag in flags:
         if flag.startswith("--js-flags="):
             js_flags.extend(flag.removeprefix("--js-flags=").replace(",", " ").split())
-        else:
+        elif flag.startswith("--disable-features="):
+            for feature in flag.removeprefix("--disable-features=").split(","):
+                if feature.strip():
+                    disabled_features.append(feature.strip())
+        elif not flag.startswith("--renderer-process-limit="):
             other_flags.append(flag)
+    disabled_features.append("IsolateSandboxedIframes")
     if "--expose-gc" not in js_flags:
         js_flags.append("--expose-gc")
     for flag in (
         "--disable-back-forward-cache",
-        "--renderer-process-limit=1",
+        "--site-per-process",
         "--disable-background-networking",
         "--disable-component-update",
         "--disable-extensions",
@@ -39,6 +45,10 @@ def expose_page_gc() -> None:
     ):
         if flag not in other_flags:
             other_flags.append(flag)
+    other_flags.append("--renderer-process-limit=1")
+    other_flags.append(
+        "--disable-features=" + ",".join(dict.fromkeys(disabled_features))
+    )
     other_flags.append("--js-flags=" + ",".join(js_flags))
     os.environ["QTWEBENGINE_CHROMIUM_FLAGS"] = shlex.join(other_flags)
 

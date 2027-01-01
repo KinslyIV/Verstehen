@@ -293,6 +293,10 @@ browser-only runs are unrelated and have neither.
   early attempt: a backend that failed, or died since, is not replaced there, and any loss before
   the first page load shows the failure panel. A SIGINT or SIGTERM before the window handles them
   exits with code 0.
+- **QtWebEngine renderers.** The app on `127.0.0.1` and its sandboxed HTML `srcdoc` demos share
+  the main renderer. Marimo frames on `127.0.0.2` share one separate renderer across notebook
+  ports. Moving a frame with `moveBefore` preserves its JavaScript state and messaging channel.
+  The Linux offscreen probe checks renderer PIDs through loading, moving and removing the frames.
 - **The window** is a plain widget (`ShellView`) with the `QWebEngineView` as its child under the
   outline. A window that shows before the web view exists must already composite on the GPU, or Qt
   destroys and recreates it when the view arrives, so `run_desktop` sets `QT_WIDGETS_RHI=1` with

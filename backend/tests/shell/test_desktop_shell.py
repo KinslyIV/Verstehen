@@ -324,6 +324,18 @@ def run_renderer_probe(
 
 
 @pytest.mark.slow
+@pytest.mark.skipif(
+    sys.platform != "linux", reason="counts renderer processes in /proc"
+)
+def test_marimo_frames_share_a_renderer_separate_from_html_demos(tmp_path: Path):
+    assert run_renderer_probe(tmp_path, "isolation") == {
+        "demo": 1,
+        "notebooks": 2,
+        "after_removal": 1,
+    }
+
+
+@pytest.mark.slow
 def test_a_dead_renderer_does_not_block_closing(tmp_path: Path):
     assert run_renderer_probe(tmp_path, "dead") == {"closed": True}
 
@@ -459,6 +471,11 @@ def test_desktop_file_picker_returns_paths_and_empty_list_on_cancel(tmp_path: Pa
         "",
         "--no-sandbox",
         "--no-sandbox --renderer-process-limit=1",
+        "--renderer-process-limit=3 --renderer-process-limit=1",
+        "--site-per-process",
+        "--disable-features=SomeFeature",
+        "--disable-features=SomeFeature,IsolateSandboxedIframes",
+        "--disable-features=SomeFeature --disable-features=Other,SomeFeature",
         "--no-sandbox --js-flags=--trace-gc",
         '--no-sandbox --js-flags="--trace-gc --use-strict"',
     ],
@@ -481,6 +498,11 @@ def test_the_page_can_collect_garbage_and_keeps_other_chromium_flags(
         assert "--no-sandbox" in flags
     assert "--disable-gpu" not in flags
     assert "--single-process" not in flags
+    assert "--renderer-process-limit=3" not in flags
+    disabled = [f for f in flags if f.startswith("--disable-features=")]
+    expected = [name for name in ("SomeFeature", "Other") if name in existing]
+    expected.append("IsolateSandboxedIframes")
+    assert disabled == ["--disable-features=" + ",".join(expected)]
     js_flags = [f for f in flags if f.startswith("--js-flags=")]
     assert len(js_flags) == 1
     assert js_flags[0].endswith("--expose-gc")
@@ -491,6 +513,7 @@ def test_the_page_can_collect_garbage_and_keeps_other_chromium_flags(
         assert "--use-strict" in js_flags[0]
     for flag in (
         "--disable-back-forward-cache",
+        "--site-per-process",
         "--renderer-process-limit=1",
         "--disable-background-networking",
         "--disable-component-update",

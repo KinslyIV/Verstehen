@@ -1,5 +1,8 @@
 # Status
 
+- Desktop Marimo frames share a separate renderer. The offline Linux Qt probe passed, including
+  state after a move and renderer exit after removal. Laptop GPU and real Marimo checks are pending.
+
 Desktop Side chat has a **Live** voice call for the current teaching segment through Codex.
 Completed speech is saved as side chat and follows its sharing switch. Real subscription
 access, sound quality and interruption timing still need a device check. See
