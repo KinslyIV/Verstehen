@@ -516,7 +516,8 @@ def test_repairing_same_laptop_transfers_sync_identity_without_ping_pong(
     app = create_app(Settings(tmp_path, server=True))
 
     with TestClient(app) as client:
-        schema = asyncio.run(app.state.sync_store.schema_version())
+        assert client.portal is not None
+        schema = client.portal.call(app.state.sync_store.schema_version)
         laptop_sync_id = "laptop-sync-identity-1"
 
         def pull(token: str, sync_id: str = laptop_sync_id):
@@ -531,7 +532,9 @@ def test_repairing_same_laptop_transfers_sync_identity_without_ping_pong(
 
         # Token 1 (SSH-authorized) binds the laptop sync identity.
         assert pull(minted1["token"]).status_code == 200
-        assert asyncio.run(app.state.devices_store.manages_files(minted1["device_id"]))
+        assert client.portal.call(
+            app.state.devices_store.manages_files, minted1["device_id"]
+        )
 
         # Re-pair with a pairing code (manages_files=False) while token 1 is unrevoked.
         pair_code = client.post(
@@ -545,26 +548,28 @@ def test_repairing_same_laptop_transfers_sync_identity_without_ping_pong(
         device2_id, token2 = redeemed["device_id"], redeemed["token"]
 
         assert pull(token2).status_code == 200
-        assert not asyncio.run(app.state.devices_store.manages_files(device2_id))
-        peers = asyncio.run(app.state.devices_store.sync_peers())
+        assert not client.portal.call(app.state.devices_store.manages_files, device2_id)
+        peers = client.portal.call(app.state.devices_store.sync_peers)
         assert peers[laptop_sync_id][0] == device2_id
 
         # Reusing old token 1 must not steal the identity back or break token 2's sync.
         assert pull(minted1["token"]).status_code == 409
         assert pull(token2).status_code == 200
-        peers = asyncio.run(app.state.devices_store.sync_peers())
+        peers = client.portal.call(app.state.devices_store.sync_peers)
         assert peers[laptop_sync_id][0] == device2_id
 
         # SSH setup minting a newer token 3 without revoking token 2 takes over cleanly.
-        minted3 = asyncio.run(mint_device_token("Laptop-SSH-3", tmp_path))
+        minted3 = client.portal.call(mint_device_token, "Laptop-SSH-3", tmp_path)
         assert pull(minted3["token"]).status_code == 200
-        assert asyncio.run(app.state.devices_store.manages_files(minted3["device_id"]))
+        assert client.portal.call(
+            app.state.devices_store.manages_files, minted3["device_id"]
+        )
         assert pull(token2).status_code == 409
         assert pull(minted3["token"]).status_code == 200
 
         # A newer pairing bound to another laptop cannot hijack this laptop's identity.
-        other_device, other_token = asyncio.run(
-            app.state.devices_store.create("Other-Laptop")
+        other_device, other_token = client.portal.call(
+            app.state.devices_store.create, "Other-Laptop"
         )
         assert pull(other_token, "other-laptop-sync-id").status_code == 200
         assert pull(other_token, laptop_sync_id).status_code == 409
