@@ -26,12 +26,16 @@ See [storage](architecture/store.md#learnharness-import-and-export).
 
 - **Desktop start-up** is built on `t3/faster-startup`: the backend starts before Qt is imported,
   the window paints an outline of the app before the web engine starts, and the outline stays until
-  the app has drawn ([how it works](architecture/frontend-shell.md#desktop-processes)). On Pixal from
-  source (Xvfb, software rendering) the first painted window went from 0.75 s to 0.54 s, but the time
-  to a usable app did not reliably improve (medians 3.55 s before, 3.64 s after; without the shimmer
-  it was between the same and 0.4 s faster than before, in small noisy sets).
-  **Next:** time it on the laptop's GPU, and drop the shimmer if it still costs there. Not checked:
-  the installed package, Wayland, macOS. The shell tests pass; verify flows were not run.
+  the app has drawn ([how it works](architecture/frontend-shell.md#desktop-processes)). On the GPU
+  laptop (Hyprland/Wayland, from source), cold start improved across 5 alternating runs (window
+  visible `0.705 s → 0.383 s`, navigation start `2.284 s → 1.689 s`, usable `3.004 s → 2.479 s`)
+  and warm start across 3 alternating runs (window visible `0.724 s → 0.416 s`, usable
+  `1.543 s → 1.421 s`). Shimmer ON vs OFF was indistinguishable on the GPU (`2.479 s` vs
+  `2.494 s` cold), so the shimmer stays. `QT_WIDGETS_RHI=1` produced 1 `openwindow` per launch across
+  all 26 launches (0 window recreations, 0 compositor or Qt/Wayland/RHI warnings), exact dark/light
+  theme colors, 0–1 px layout alignment, and no black flash. (Earlier on Pixal under Xvfb software
+  rendering, first paint dropped from `0.75 s` to `0.54 s`.) Not checked: the installed Arch package
+  and macOS.
 - **One live copy of lesson demos and notebooks** ([plan](plans/code-demos.md#one-live-copy-of-a-lesson-demo-or-notebook-as-built))
   is built on `t3/one-live-demo`: each demo or notebook has one live frame in its card or the side panel
   (**Move to panel**, **Move back**, **Show**), the device setting **Show lesson demos in**, a **Marimo**
