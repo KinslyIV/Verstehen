@@ -98,6 +98,25 @@ def test_an_open_window_is_raised_instead(tmp_path: Path, launcher):
     asyncio.run(scenario())
 
 
+def test_opening_falls_back_to_starting_a_window_if_the_open_one_detaches_during_raise(
+    tmp_path: Path, launcher
+):
+    async def scenario() -> None:
+        opener, control = launcher(0)
+
+        class DetachingWindow(Window):
+            async def bring_forward(self, activation_token: str | None) -> None:
+                channel.close()
+                await asyncio.Event().wait()
+
+        channel = connect(DetachingWindow(), control.windows)
+        opener.open("raise-token")
+        [environment] = await asyncio.to_thread(starts, tmp_path / "starts", 1)
+        assert environment["XDG_ACTIVATION_TOKEN"] == "raise-token"
+
+    asyncio.run(scenario())
+
+
 def test_without_a_display_the_compositors_socket_is_used_or_nothing(
     tmp_path: Path,
 ):

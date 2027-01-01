@@ -15,7 +15,7 @@ if TYPE_CHECKING:
 class WindowControls(QObject):
     """Its coroutines are awaited off the Qt thread; the window is touched on it."""
 
-    _front_requested = Signal(object)
+    _front_requested = Signal(object, object)
     _close_requested = Signal(object)
     _cancel_close_requested = Signal()
 
@@ -28,7 +28,9 @@ class WindowControls(QObject):
         self._cancel_close_requested.connect(self._cancel_close, queued)
 
     async def bring_forward(self, activation_token: str | None) -> None:
-        self._front_requested.emit(activation_token)
+        outcome: asyncio.Future[Any] = asyncio.get_running_loop().create_future()
+        self._front_requested.emit(activation_token, outcome)
+        await outcome
 
     async def close(self) -> bool:
         """False if unsaved notes keep the window open; a closed one never answers."""
@@ -40,11 +42,15 @@ class WindowControls(QObject):
             self._cancel_close_requested.emit()
             raise
 
-    @Slot(object)
-    def _bring_forward(self, activation_token: str | None) -> None:
+    @Slot(object, object)
+    def _bring_forward(
+        self, activation_token: str | None, outcome: asyncio.Future[Any] | None
+    ) -> None:
         view = self._view
         if view.close_refused:
             view.cancel_close()
+        if view.is_closing:
+            return
         view.setWindowState(view.windowState() & ~Qt.WindowState.WindowMinimized)
         view.show()
         view.raise_()
@@ -53,6 +59,8 @@ class WindowControls(QObject):
             os.environ["XDG_ACTIVATION_TOKEN"] = activation_token
         view.activateWindow()
         os.environ.pop("XDG_ACTIVATION_TOKEN", None)
+        if outcome is not None:
+            call_in_loop(outcome, resolve, outcome, None)
 
     @Slot(object)
     def _close(self, outcome: asyncio.Future[Any]) -> None:
@@ -61,7 +69,7 @@ class WindowControls(QObject):
 
         def refused() -> None:
             # Bring the note that could not be saved where the learner sees it.
-            self._bring_forward(None)
+            self._bring_forward(None, None)
             call_in_loop(outcome, resolve, outcome, False)
 
         self._view.close_refused.append(refused)

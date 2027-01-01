@@ -13,7 +13,7 @@ from pathlib import Path
 from verstehen.local.control import Control
 from verstehen.local.messages import RaiseWindow
 from verstehen.local.notify import send_notification
-from verstehen.local.window_link import WindowError
+from verstehen.local.window_link import WindowClosed, WindowError
 
 # How long a window that was just started may take to attach before a click starts another.
 OPENING_SECONDS = 30.0
@@ -109,12 +109,21 @@ class WindowLauncher:
         threading.Thread(target=process.wait, daemon=True).start()
 
     async def _raise(self, activation_token: str | None) -> None:
-        try:
-            await self._control.windows.call(
-                RaiseWindow(activation_token=activation_token)
-            )
-        except WindowError as error:
-            logger.warning("Could not raise the window: %s", error)
+        while self._control.windows.count:
+            try:
+                await self._control.windows.call(
+                    RaiseWindow(activation_token=activation_token)
+                )
+                return
+            except WindowClosed:
+                continue
+            except WindowError as error:
+                if not self._control.windows.count:
+                    break
+                logger.warning("Could not raise the window: %s", error)
+                return
+        if not self._opening():
+            self._start(activation_token)
 
     def _spawn_task(self, work) -> None:
         task = asyncio.create_task(work)

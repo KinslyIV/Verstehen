@@ -296,6 +296,10 @@ class ShellView(QWidget):
         self._shell.close()
         super().closeEvent(event)
 
+    @property
+    def is_closing(self) -> bool:
+        return self._notes_saved or self._shell.closing
+
     def cancel_close(self) -> None:
         """Abort a pending close while it still waits for notes to finish saving."""
         if not self._checking_notes or self._notes_saved:
