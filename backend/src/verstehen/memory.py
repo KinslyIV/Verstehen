@@ -24,10 +24,15 @@ def reclaim_pdf_memory() -> None:
     trim_heap()
 
 
+async def release_memory(database: Database) -> None:
+    """Release Python, SQLite and native caches now."""
+    await database.shrink_memory()
+    gc.collect()
+    trim_heap()
+
+
 async def trim_memory(database: Database, interval: float = 300) -> None:
-    """Periodically release Python, SQLite and native caches until the app shuts down."""
+    """Release memory periodically until the app shuts down."""
     while True:
         await asyncio.sleep(interval)
-        await database.shrink_memory()
-        gc.collect()
-        trim_heap()
+        await release_memory(database)

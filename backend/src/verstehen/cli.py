@@ -40,6 +40,21 @@ async def authorize_laptop(device_id: str, data_dir: Path) -> None:
             raise ValueError("No active pairing has that device ID.")
 
 
+def quit_desktop(force: bool, notify: bool) -> int:
+    """Stop the data directory's backend if one runs; the exit code is 1 if it stays."""
+    from verstehen.local.client import quit_backend
+
+    refusal = quit_backend(force)
+    if refusal is None:
+        return 0
+    print(refusal, file=sys.stderr)
+    if notify:
+        from verstehen.local.notify import send_notification
+
+        asyncio.run(send_notification(refusal))
+    return 1
+
+
 def main(arguments: argparse.Namespace | None = None) -> None:
     """Load launch settings and run the sidecar or CLI subcommand, parsing sys.argv unless given."""
     arguments = arguments or parse_arguments()
@@ -52,6 +67,8 @@ def main(arguments: argparse.Namespace | None = None) -> None:
         from verstehen.desktop.launch import launch_desktop
 
         raise SystemExit(launch_desktop())
+    if arguments.command == "quit":
+        raise SystemExit(quit_desktop(arguments.force, arguments.notify))
     if arguments.command == "mcp":
         from verstehen.agent_client import emit, serve_stdio
 

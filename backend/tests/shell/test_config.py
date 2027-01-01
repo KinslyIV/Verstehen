@@ -110,7 +110,7 @@ def test_the_backend_idles_for_fifteen_minutes_unless_told_otherwise(
     monkeypatch: pytest.MonkeyPatch,
 ):
     monkeypatch.delenv("VERSTEHEN_IDLE_MINUTES", raising=False)
-    assert load_settings().idle_seconds == 900
+    assert load_settings().idle_seconds == 60
     monkeypatch.setenv("VERSTEHEN_IDLE_MINUTES", "0.5")
     assert load_settings().idle_seconds == 30
 

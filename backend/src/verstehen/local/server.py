@@ -18,6 +18,7 @@ from fastapi.responses import JSONResponse
 from verstehen.config import load_settings
 from verstehen.listener import bind_listener
 from verstehen.local import ALREADY_RUNNING_EXIT_CODE, STOP_TIMEOUT_SECONDS
+from verstehen.local.background import Background
 from verstehen.local.control import Control, Peer, strip_session_markers
 from verstehen.local.endpoint import (
     Advertisement,
@@ -34,7 +35,7 @@ from verstehen.local.lifetime import (
     is_needed,
     wait_until_idle,
 )
-from verstehen.local.messages import Kept
+from verstehen.local.messages import Kept, QuitRefused
 from verstehen.local.window_link import WindowError, Windows
 from verstehen.logs import configure_logging
 from verstehen.serving import VerstehenServer, uvicorn_config
@@ -75,17 +76,20 @@ def bind_loopback_listener(previous: int) -> socket.socket:
 
 
 class LocalServer(VerstehenServer):
-    """Runs `on_ready` once listening, and stops listening for clients before shutting down."""
+    """Runs `on_ready` once listening and `on_stopping` first when shutting down, after it
+    stops listening for clients."""
 
     def __init__(
         self,
         config: uvicorn.Config,
         control: Control,
         on_ready: Callable[[], Awaitable[None]],
+        on_stopping: Callable[[], Awaitable[None]],
     ) -> None:
         super().__init__(config)
         self._control = control
         self._on_ready = on_ready
+        self._on_stopping = on_stopping
 
     async def startup(self, sockets: list[socket.socket] | None = None) -> None:
         await super().startup(sockets=sockets)
@@ -98,17 +102,22 @@ class LocalServer(VerstehenServer):
         watchdog = threading.Timer(STOP_TIMEOUT_SECONDS, os._exit, [1])
         watchdog.daemon = True
         watchdog.start()
+        await self._on_stopping()
         await super().shutdown(sockets=sockets)
 
 
 def check_demos_when_a_window_attaches(
-    windows: Windows, app: FastAPI, loop: asyncio.AbstractEventLoop
+    windows: Windows,
+    app: FastAPI,
+    loop: asyncio.AbstractEventLoop,
+    attached: Callable[[], None] = lambda: None,
 ) -> None:
     """A window is the engine that checks Code demos saved while none was open.
     A window that attaches before the app has started is covered by the check at startup.
     """
 
     def start() -> None:
+        attached()
         if service := getattr(app.state, "code_demo_service", None):
             service.start_pending_checks()
 
@@ -123,7 +132,7 @@ async def window_failure(_request: Request, error: Exception) -> JSONResponse:
 
 
 async def serve(control: Control, lock: int, previous_port: int) -> None:
-    """Run the app until SIGTERM, a newer build replaces it, or it has been idle long enough."""
+    """Run the app until SIGTERM, a quit, a newer build, or (unless kept) it has been idle."""
     windows, activity = control.windows, Activity()
     listener = bind_loopback_listener(previous_port)
     port = listener.getsockname()[1]
@@ -150,22 +159,44 @@ async def serve(control: Control, lock: int, previous_port: int) -> None:
     app.add_exception_handler(WindowError, window_failure)
     app.add_middleware(ActivityMiddleware, activity=activity)
     loop = asyncio.get_running_loop()
-    check_demos_when_a_window_attaches(windows, app, loop)
-    closing: set[asyncio.Task[None]] = set()
-    idle: asyncio.Task[None] | None = None
-
-    def close_terminals() -> None:
-        task = loop.create_task(app.state.terminal_service.close_open())
-        closing.add(task)
-        task.add_done_callback(closing.discard)
-
-    async def stop_when_idle() -> None:
-        await wait_until_idle(control, activity, app.state.busy, settings.idle_seconds)
-        logger.info("Idle for %g seconds; stopping", settings.idle_seconds)
-        server.should_exit = True
 
     def stop() -> None:
         server.should_exit = True
+
+    background = Background(control, activity, fastapi, settings.data_dir, stop)
+    fastapi.state.background = background
+    check_demos_when_a_window_attaches(
+        windows, app, loop, background.window_attached
+    )
+    closing: set[asyncio.Task] = set()
+    idle: asyncio.Task[None] | None = None
+
+    def keep(task: asyncio.Task) -> None:
+        closing.add(task)
+        task.add_done_callback(closing.discard)
+
+    def last_window_gone() -> None:
+        keep(loop.create_task(app.state.terminal_service.close_open()))
+        background.last_window_gone()
+
+    async def stop_when_idle() -> None:
+        await wait_until_idle(
+            control,
+            activity,
+            app.state.busy,
+            settings.idle_seconds,
+            background.wait_while_kept,
+        )
+        logger.info("Idle for %g seconds; stopping", settings.idle_seconds)
+        server.should_exit = True
+
+    async def quit_for(peer: Peer, force: bool) -> None:
+        refusal = await background.start_quit("now" if force else "if-finished")
+        if refusal:
+            peer.channel.send(QuitRefused(reason=refusal))
+
+    def quit_requested(peer: Peer, force: bool) -> None:
+        keep(loop.create_task(quit_for(peer, force)))
 
     def stop_if_unneeded(peer: Peer) -> None:
         if is_needed(activity, app.state.busy) or not control.stop_if_no_window(peer):
@@ -176,10 +207,16 @@ async def serve(control: Control, lock: int, previous_port: int) -> None:
 
     async def ready() -> None:
         nonlocal idle
-        control.on_last_window_gone = lambda: loop.call_soon_threadsafe(close_terminals)
+        control.on_last_window_gone = lambda: loop.call_soon_threadsafe(
+            last_window_gone
+        )
         control.on_stop_request = lambda peer: loop.call_soon_threadsafe(
             stop_if_unneeded, peer
         )
+        control.on_quit_request = lambda peer, force: loop.call_soon_threadsafe(
+            quit_requested, peer, force
+        )
+        await background.load()
         advertise(
             lock, Advertisement(pid=os.getpid(), socket=str(control.path), port=port)
         )
@@ -188,13 +225,15 @@ async def serve(control: Control, lock: int, previous_port: int) -> None:
         idle = loop.create_task(stop_when_idle())
 
     control.on_activity = activity.touch
-    server = LocalServer(config, control, ready)
+    server = LocalServer(config, control, ready, background.close)
     # Until here SIGTERM ends the process at once; uvicorn restores and repeats it after serving.
     for name in (signal.SIGTERM, signal.SIGINT):
         signal.signal(name, lambda *_: stop())
     await server.serve(sockets=[listener])
     if idle:
         idle.cancel()
+    # A quit that stopped the server has finished; one still waiting is given up.
+    background.cancel_quit()
     await asyncio.gather(*closing, return_exceptions=True)
     if not server.started and not server.should_exit:
         raise RuntimeError("the server stopped before it was ready")

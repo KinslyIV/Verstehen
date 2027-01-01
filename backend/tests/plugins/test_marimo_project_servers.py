@@ -438,7 +438,7 @@ def test_the_server_stops_once_the_last_notebook_has_been_closed_long_enough(
     harness: Harness,
 ):
     async def scenario():
-        harness.set_status(open=0, idleSeconds=0)
+        harness.set_status(open=1, idleSeconds=0)
         server = await harness.servers.ensure(harness.project())
         await until(lambda: len(harness.kept_alive) >= 2)
         harness.set_status(open=0, idleSeconds=1000)
@@ -447,6 +447,19 @@ def test_the_server_stops_once_the_last_notebook_has_been_closed_long_enough(
         await asyncio.sleep(0.3)
         assert len(harness.kept_alive) == stopped_after
         assert harness.servers.running(harness.project()) is None
+
+    run(harness, scenario)
+
+
+def test_a_server_with_no_notebook_open_does_not_keep_the_backend_alive(
+    harness: Harness,
+):
+    async def scenario():
+        harness.set_status(open=0, idleSeconds=0)
+        server = await harness.servers.ensure(harness.project())
+        await asyncio.sleep(0.6)
+        assert server.alive
+        assert harness.kept_alive == []
 
     run(harness, scenario)
 

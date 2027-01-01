@@ -13,18 +13,21 @@ from pydantic_core import to_jsonable_python
 from verstehen.local.messages import (
     Call,
     Cancelled,
+    CloseWindow,
     CreateNote,
     DemoRun,
     Failure,
     OpenNote,
     PickFiles,
     PickFolder,
+    RaiseWindow,
     Request,
     Response,
     ShowFolder,
 )
 
 if TYPE_CHECKING:
+    from verstehen.desktop.window_controls import WindowControls
     from verstehen.jobs.workers.headless import DemoRunner
     from verstehen.terminal.folder_picker import FilePicker, FolderPicker, NotePicker
 
@@ -40,11 +43,13 @@ class NativeHost:
         folder_picker: FolderPicker,
         file_picker: FilePicker,
         note_picker: NotePicker,
+        window: WindowControls,
     ) -> None:
         self._demo_runner = demo_runner
         self._folder_picker = folder_picker
         self._file_picker = file_picker
         self._note_picker = note_picker
+        self._window = window
         self._loop = asyncio.new_event_loop()
         threading.Thread(target=self._loop.run_forever, daemon=True).start()
 
@@ -85,3 +90,7 @@ class NativeHost:
                 return await self._note_picker.create()
             case ShowFolder():
                 return await self._note_picker.show_folder(call.path)
+            case RaiseWindow():
+                return await self._window.bring_forward(call.activation_token)
+            case CloseWindow():
+                return await self._window.close()

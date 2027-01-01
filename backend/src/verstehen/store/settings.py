@@ -305,6 +305,7 @@ def decode_file_access(encoded: str | None) -> FileAccessSettings:
 
 
 NOTES_DIR_KEY = "notes_dir"
+KEEP_RUNNING_KEY = "keep_running"
 
 
 class SettingsStore:
@@ -437,6 +438,13 @@ class SettingsStore:
         self, path: str, connection: Connection | None = None
     ) -> None:
         await self.set(NOTES_DIR_KEY, path, connection)
+
+    async def read_keep_running(self) -> bool:
+        """Whether this computer keeps the desktop's backend running; never synced."""
+        return await self.get(KEEP_RUNNING_KEY) is True
+
+    async def set_keep_running(self, on: bool) -> None:
+        await self.set(KEEP_RUNNING_KEY, on)
 
     async def get(self, key: str) -> JsonValue:
         encoded = await self._get_encoded(key)

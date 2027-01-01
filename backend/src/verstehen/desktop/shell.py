@@ -59,7 +59,8 @@ from verstehen.desktop.outline import (
     saved_theme,
 )
 from verstehen.desktop.pages import failure_page, server_stopped_page, stopped_page
-from verstehen.local import WINDOW_COOKIE
+from verstehen.desktop.window_controls import WindowControls
+from verstehen.local import WINDOW_COOKIE, icons_directory
 from verstehen.local.client import BackendUnavailable, find_backend
 
 WINDOW_SIZE = (1280, 800)
@@ -82,15 +83,12 @@ APP_FRAME_SCRIPT = (
     " return window.verstehenPainted === true; })()"
 )
 THEME_SCRIPT = "localStorage.getItem('mode-watcher-mode')"
-REPOSITORY_ICONS_DIR = Path(__file__).resolve().parents[4] / "packaging" / "icons"
 logger = logging.getLogger(__name__)
 
 
 def window_icon() -> QIcon:
-    """The app icon from VERSTEHEN_ICONS_DIR, else the repository's packaging/icons."""
-    directory = Path(os.environ.get("VERSTEHEN_ICONS_DIR", REPOSITORY_ICONS_DIR))
     icon = QIcon()
-    for file in sorted(directory.glob("*.png")):
+    for file in sorted(icons_directory().glob("*.png")):
         icon.addFile(str(file))
     return icon
 
@@ -208,6 +206,8 @@ class ShellView(QWidget):
         self._outline_limit.timeout.connect(self.hide_starting_overlay)
         self.starting_overlay: StartingOutline | None = None
         self.web: QWebEngineView | None = None
+        # Told False when unsaved notes keep the window open after a close.
+        self.close_refused: list[Callable[[], None]] = []
 
     def show_first_frame(self) -> None:
         """Show the window and paint it now, ahead of the slow start of the web engine."""
@@ -327,6 +327,9 @@ class ShellView(QWidget):
             self._finish_close()
         else:
             self._checking_notes = False
+            refused, self.close_refused = self.close_refused, []
+            for tell in refused:
+                tell()
 
 
 class DevToolsView(QWebEngineView):
@@ -380,8 +383,13 @@ class DesktopShell(QObject):
         self.folder_picker = DesktopFolderPicker(self.view)
         self.file_picker = DesktopFilePicker(self.view)
         self.note_picker = DesktopNotePicker(self.view)
+        self.window_controls = WindowControls(self.view)
         native_host = NativeHost(
-            self.demo_runner, self.folder_picker, self.file_picker, self.note_picker
+            self.demo_runner,
+            self.folder_picker,
+            self.file_picker,
+            self.note_picker,
+            self.window_controls,
         )
         self.page = ShellPage(self.profile, self)
         self.page.renderProcessTerminated.connect(self._renderer_ended)

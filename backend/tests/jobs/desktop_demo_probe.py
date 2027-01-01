@@ -18,7 +18,7 @@ def through_the_channel(runner: DesktopDemoRunner):
     from verstehen.local.messages import FROM_BACKEND, TO_BACKEND, Request
     from verstehen.local.window_link import WindowLink, Windows
 
-    host = NativeHost(runner, None, None, None)  # type: ignore[arg-type]
+    host = NativeHost(runner, None, None, None, None)  # type: ignore[arg-type]
     window, server = socket.socketpair()
 
     def received(message) -> None:

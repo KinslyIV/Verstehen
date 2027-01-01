@@ -2,7 +2,7 @@
 
 import asyncio
 import time
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 
 from starlette.requests import HTTPConnection
 from starlette.types import ASGIApp, Receive, Scope, Send
@@ -57,12 +57,16 @@ async def wait_until_idle(
     activity: Activity,
     busy: Callable[[], bool],
     timeout: float,
+    wait_while_kept: Callable[[], Awaitable[bool]],
 ) -> None:
-    """Return once nothing has needed the backend for `timeout` seconds; it then stops listening."""
+    """Return once nothing has needed the backend for `timeout` seconds; it then stops listening.
+    `wait_while_kept` returns True after a time in which the learner wanted it kept."""
     interval = min(1.0, max(0.05, timeout / 10))
     while True:
         await asyncio.sleep(interval)
-        if control.windows.count or is_needed(activity, busy):
+        if await wait_while_kept():
+            activity.touch()
+        elif control.windows.count or is_needed(activity, busy):
             activity.touch()
         elif activity.idle_seconds() >= timeout and control.stop_if_no_window():
             return
