@@ -281,8 +281,9 @@ browser-only runs are unrelated and have neither.
   backend loads while Qt does. `DesktopShell` then shows the window with the outline and paints it,
   and only then creates the web profile, which starts the web engine. A window closed during that
   first frame detaches and exits without starting the engine. The link gets its `NativeHost` last
-  (`serve`); what the backend asks before that is queued, never blocking the connection's reader,
-  and is dropped on a cancel or when its connection ends. The first `connect` only reports the
+  (`serve`). A request runs only once the host is there and its connection is the one chosen;
+  until then it is queued, never blocking the connection's reader, and dropped on a cancel, when
+  its connection ends, or when another one (an upgrade's new backend) is chosen. The first `connect` only reports the
   early attempt: a backend that failed, or died since, is not replaced there, and any loss before
   the first page load shows the failure panel. A SIGINT or SIGTERM before the window handles them
   exits with code 0.

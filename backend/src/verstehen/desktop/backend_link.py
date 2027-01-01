@@ -4,6 +4,7 @@ import logging
 import threading
 from collections.abc import Callable, Sequence
 from concurrent.futures import Future
+from functools import partial
 
 from verstehen.desktop.native_host import NativeHost
 from verstehen.local.client import (
@@ -33,7 +34,7 @@ class BackendLink:
     ) -> None:
         self._host = host
         self._on_lost = on_lost
-        # What the backend asked before there was a host, with where each answer goes.
+        # Requests not yet run for want of a host or a chosen connection, with their way back.
         self._queued: list[tuple[Request, Send]] = []
         self._early: Future[None] | None = None
         self._command = command
@@ -73,9 +74,7 @@ class BackendLink:
         """Give a link begun before the window its host, which takes the requests queued so far."""
         with self._lock:
             self._host, self._on_lost = host, on_lost
-            queued, self._queued = self._queued, []
-            for request, send in queued:
-                self._submit(request, send)
+            self._dispatch()
 
     def begin(self) -> None:
         """Start attaching on a thread; the next `connect` only reports how this attempt went."""
@@ -125,6 +124,7 @@ class BackendLink:
             with self._lock:
                 if not self._closed.is_set() and not link.channel.closed.is_set():
                     self._link, self._welcome = link, welcome
+                    self._dispatch()
                     logger.info("Attached to the backend, pid %s", welcome.pid)
                     return
             link.close()
@@ -135,10 +135,9 @@ class BackendLink:
         """Runs on the connection's reading thread, which must never wait for the window."""
         with self._lock:
             match message:
-                case Request() if self._host is None:
-                    self._queued.append((message, send))
                 case Request():
-                    self._submit(message, send)
+                    self._queued.append((message, send))
+                    self._dispatch()
                 case Cancel():
                     self._queued = [
                         (request, to)
@@ -148,11 +147,20 @@ class BackendLink:
                     if running := self._work.get(message.id):
                         running.cancel()
 
-    def _submit(self, request: Request, send: Send) -> None:
-        assert self._host is not None
-        work = self._host.submit(request, send)
-        self._work[request.id] = work
-        work.add_done_callback(lambda _: self._work.pop(request.id, None))
+    def _dispatch(self) -> None:
+        """Run the chosen connection's requests once there is a host; the caller holds `_lock`.
+        Another connection's, as of a backend being replaced, are dropped."""
+        if self._host is None or self._link is None:
+            return
+        queued, self._queued = self._queued, []
+        for request, send in queued:
+            if send == self._link.channel.send:
+                work = self._host.submit(request, send)
+                self._work[request.id] = work
+                work.add_done_callback(partial(self._forget, request.id))
+
+    def _forget(self, number: int, _: Future[None]) -> None:
+        self._work.pop(number, None)
 
     def _ended(self, link: ControlLink) -> None:
         with self._lock:
