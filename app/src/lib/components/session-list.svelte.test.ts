@@ -281,3 +281,30 @@ test('a_lessons_new_demo_dot_never_marks_its_sidebar_row', async () => {
 	await expect.element(row.getByTestId('session-demo-dot')).not.toBeInTheDocument();
 	sidePanelNotices.markSeen('s6', 'demos');
 });
+
+/** Chromium restyles a whole hovered block on every hover change if any `:hover` rule ends at a
+ * placeholder, which froze scrolling past messages full of math. */
+test('no_hover_rule_reaches_a_placeholder', () => {
+	const found: string[] = [];
+	const walk = (rules: CSSRuleList, outer: string) => {
+		for (const rule of rules) {
+			const own = 'selectorText' in rule ? (rule as CSSStyleRule).selectorText : '';
+			const selector = `${outer} ${own}`;
+			if (own && selector.includes(':hover') && selector.includes('::placeholder'))
+				found.push(selector);
+			if ('cssRules' in rule) walk((rule as CSSGroupingRule).cssRules, selector);
+		}
+	};
+	for (const sheet of document.styleSheets) walk(sheet.cssRules, '');
+	expect(found).toEqual([]);
+});
+
+test('hovering_the_search_row_still_brightens_its_placeholder', async () => {
+	render(SessionList);
+	const search = page.getByTestId('session-search');
+	await expect.element(search).toBeVisible();
+	const color = () => getComputedStyle(search.element(), '::placeholder').color;
+	const resting = color();
+	await search.hover();
+	await expect.poll(color).not.toBe(resting);
+});

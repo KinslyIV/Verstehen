@@ -235,6 +235,10 @@ cards in a preview dialog and displays source selection only when restart needs 
   newest 12 entries (`DeferredRow` `eager`) skip the placeholder, so the view opens pinned at the
   bottom without a frame where their real heights push it away. They still remember their height,
   so a long reply does not collapse and move the view when newer entries push it out of the 12.
+- **No hover rule may end at a placeholder:** Chromium then restyles the whole block under the
+  pointer on every hover change, so scrolling past a message full of math froze (about 10 000
+  elements each time). Change a CSS variable on hover and let `::placeholder` read it
+  (`session-list.svelte`; a test scans the stylesheet).
 - **Late content holds its space:** while an image loads, `image-placeholder.svelte` takes the
   image's size (the image card's stored size, or the figure SVG's own size), and a diagram whose
   renderer is already loaded draws in its first frame, so nothing pushes the text when it arrives.
