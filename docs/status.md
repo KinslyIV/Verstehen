@@ -17,13 +17,22 @@ notebooks stay local while paired records and images use normal sync.
 See [storage](architecture/store.md#learnharness-import-and-export).
 
 > One page: where the project is, the next step, and open questions. History lives in git and the
-> PRs. Last update: 2027-01-01 (desktop start-up and starting outline, agent session context, attached-files tool, MCP search, and embedded
+> PRs. Last update: 2027-01-01 (keep running in the background, desktop start-up and starting outline, agent session context, attached-files tool, MCP search, and embedded
 > Code prose storage, top bar, PDF Copy, local external agents, the desktop's server in its own
 > process, syllabus coverage refresh after a done block, saved answer drafts, Codex idle stop, Marimo
 > Visualizer).
 
 ## Where we are
 
+- **Keep running in the background** is built on `t3/run-in-background`, stacked on
+  `t3/faster-startup`: a Settings switch (off), a tray icon while on, quitting from the tray,
+  Settings or the launcher, a 1-minute idle stop instead of 15, and idle provider processes released
+  after the last window ([how it works](architecture/frontend-shell.md#keep-running-the-tray-and-quitting)).
+  Tested against a private D-Bus with a stand-in bar; on Pixal the tray adds about 6 MB and no
+  wakeups. The backend's own ~14 wakeups/s (uvicorn's tick, the database thread) are older and now
+  last as long as it is kept. **Next, on the laptop:** the icon, clicks, menu and window raise in
+  Noctalia on Hyprland, the launcher action, and the installed package. Verify flow `keep-running`
+  passed.
 - **Desktop start-up** is built on `t3/faster-startup`: the backend starts before Qt is imported,
   the window paints an outline of the app before the web engine starts, and the outline stays until
   the app has drawn ([how it works](architecture/frontend-shell.md#desktop-processes)). On Pixal from

@@ -1,8 +1,10 @@
 """Runs the desktop shell offscreen, probes the page, and prints the result as JSON."""
 
+import asyncio
 import json
 import os
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -134,9 +136,30 @@ def main() -> int:
         result["saved"] = {
             file.name: file.read_text() for file in sorted(SAVE_DIR.iterdir())
         }
+        if os.environ.get("PROBE_BACKEND_ASKS"):
+            shell.view.showMinimized()
+            ask_to_close()
+            QTimer.singleShot(100, wait_for_refusal)
+            return
         shell.view.close()
         if os.environ.get("PROBE_NOTE_CONFLICT"):
             QTimer.singleShot(500, resolve_note)
+
+    def ask_to_close() -> None:
+        async def ask() -> None:
+            await shell.window_controls.bring_forward("probe-token")
+            result["close_answer"] = await shell.window_controls.close()
+
+        threading.Thread(target=asyncio.run, args=(ask(),), daemon=True).start()
+
+    def wait_for_refusal() -> None:
+        if "close_answer" not in result:
+            QTimer.singleShot(100, wait_for_refusal)
+            return
+        result["kept_open"] = shell.view.isVisible()
+        result["minimized"] = shell.view.isMinimized()
+        result["token_left"] = "XDG_ACTIVATION_TOKEN" in os.environ
+        shell.page.runJavaScript("window.resolved = true", lambda _: ask_to_close())
 
     def resolve_note() -> None:
         result["kept_open"] = shell.view.isVisible()
