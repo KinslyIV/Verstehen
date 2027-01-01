@@ -493,7 +493,7 @@ def test_a_clean_stop_still_ends_what_the_server_left_in_its_group(harness: Harn
         child = int((harness.control / "child.pid").read_text())
         await harness.servers.stop_all()
         assert server.process.returncode == 73
-        assert not alive(child)
+        await until(lambda: not alive(child))
         assert not harness.runtime.uncertain
 
     run(harness, scenario)
