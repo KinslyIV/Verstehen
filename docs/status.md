@@ -1,8 +1,5 @@
 # Status
 
-- Desktop Marimo frames share a separate renderer. The offline Linux Qt probe passed, including
-  state after a move and renderer exit after removal. Laptop GPU and real Marimo checks are pending.
-
 Desktop Side chat has a **Live** voice call for the current teaching segment through Codex.
 Completed speech is saved as side chat and follows its sharing switch. Real subscription
 access, sound quality and interruption timing still need a device check. See
@@ -45,6 +42,8 @@ mounted or laid out.
   theme colors, 0–1 px layout alignment, and no black flash. (Earlier on Pixal under Xvfb software
   rendering, first paint dropped from `0.75 s` to `0.54 s`.) Not checked: the installed Arch package
   and macOS.
+- **Desktop Marimo frames** share a separate renderer. The offline Linux Qt probe passed, including
+  state after a move and renderer exit after removal. Laptop GPU and real Marimo checks are pending.
 - **One live copy of lesson demos and notebooks** ([plan](plans/code-demos.md#one-live-copy-of-a-lesson-demo-or-notebook-as-built))
   is built on `t3/one-live-demo`: each demo or notebook has one live frame in its card or the side panel
   (**Move to panel**, **Move back**, **Show**), the device setting **Show lesson demos in**, a **Marimo**

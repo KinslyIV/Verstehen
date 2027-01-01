@@ -144,6 +144,7 @@ def isolation(window: Window) -> dict[str, object]:
             document.body.append(left, right);
             const notebooks = [{first.server_port}, {second.server_port}].map(port => {{
                 const frame = document.createElement('iframe');
+                frame.sandbox = 'allow-scripts allow-same-origin allow-forms allow-downloads';
                 frame.src = 'http://127.0.0.2:' + port + '/';
                 left.append(frame);
                 return frame;

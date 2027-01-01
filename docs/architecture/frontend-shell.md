@@ -188,8 +188,9 @@ cards in a preview dialog and displays source selection only when restart needs 
   is ready). The app loads once
   the server says it is listening; the overlay resizes with the view and is deleted when that load
   finishes (immediately on startup failure). The page background stays dark during loading. Normal startup never loads
-  an HTML `data:` page. Chromium disables the Back-Forward Cache and requests a renderer process
-  limit of one, preserving existing flags alongside exposed page GC. The token is set as an
+  an HTML `data:` page. Chromium disables the Back-Forward Cache and enforces a renderer process
+  limit of one (replacing any user-supplied renderer limit), preserving other existing flags
+  alongside exposed page GC. The token is set as an
   HttpOnly, SameSite=Strict cookie in the window's cookie store, so the page never sees the token.
   The app's CSP is sent by FastAPI ([API and events](api-and-events.md#access)). `SinglePageFiles`
   sends `Cache-Control: no-cache` on `index.html` and non-immutable files so upgrades never serve a stale build from the persistent
