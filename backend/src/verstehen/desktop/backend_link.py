@@ -33,9 +33,8 @@ class BackendLink:
     ) -> None:
         self._host = host
         self._on_lost = on_lost
-        self._hosted = threading.Event()
-        if host:
-            self._hosted.set()
+        # What the backend asked before there was a host, with where each answer goes.
+        self._queued: list[tuple[Request, Send]] = []
         self._early: Future[None] | None = None
         self._command = command
         self._connecting = threading.Lock()
@@ -71,12 +70,15 @@ class BackendLink:
             return self._welcome.pid
 
     def serve(self, host: NativeHost, on_lost: Callable[[], None]) -> None:
-        """Give a link begun before the window its host; requests that came early wait for it."""
-        self._host, self._on_lost = host, on_lost
-        self._hosted.set()
+        """Give a link begun before the window its host, which takes the requests queued so far."""
+        with self._lock:
+            self._host, self._on_lost = host, on_lost
+            queued, self._queued = self._queued, []
+            for request, send in queued:
+                self._submit(request, send)
 
     def begin(self) -> None:
-        """Start attaching on a thread; the next `connect` takes this attempt's failure."""
+        """Start attaching on a thread; the next `connect` only reports how this attempt went."""
         early = self._early = Future()
 
         def attach() -> None:
@@ -92,9 +94,12 @@ class BackendLink:
     def connect(self, timeout: float = START_TIMEOUT_SECONDS) -> None:
         """Attach to the running backend or start one; returns at once if already attached."""
         early, self._early = self._early, None
-        if early:
-            early.result()
-        self._attach(timeout)
+        if early is None:
+            self._attach(timeout)
+            return
+        early.result()
+        if not self.attached and not self._closed.is_set():
+            raise BackendUnavailable("the server stopped")
 
     def _attach(self, timeout: float = START_TIMEOUT_SECONDS) -> None:
         with self._connecting:
@@ -127,20 +132,32 @@ class BackendLink:
                 raise BackendUnavailable("the server stopped")
 
     def _received(self, message: Request | Cancel, send: Send) -> None:
-        self._hosted.wait()
-        if self._host is None:
-            return
-        match message:
-            case Request():
-                work = self._host.submit(message, send)
-                self._work[message.id] = work
-                work.add_done_callback(lambda _: self._work.pop(message.id, None))
-            case Cancel():
-                if running := self._work.get(message.id):
-                    running.cancel()
+        """Runs on the connection's reading thread, which must never wait for the window."""
+        with self._lock:
+            match message:
+                case Request() if self._host is None:
+                    self._queued.append((message, send))
+                case Request():
+                    self._submit(message, send)
+                case Cancel():
+                    self._queued = [
+                        (request, to)
+                        for request, to in self._queued
+                        if (request.id, to) != (message.id, send)
+                    ]
+                    if running := self._work.get(message.id):
+                        running.cancel()
+
+    def _submit(self, request: Request, send: Send) -> None:
+        assert self._host is not None
+        work = self._host.submit(request, send)
+        self._work[request.id] = work
+        work.add_done_callback(lambda _: self._work.pop(request.id, None))
 
     def _ended(self, link: ControlLink) -> None:
         with self._lock:
+            gone = link.channel.send
+            self._queued = [(request, to) for request, to in self._queued if to != gone]
             if link is not self._link:
                 return
             self._link = None
@@ -155,7 +172,7 @@ class BackendLink:
         """Detach for good and give up a connection still being made; safe to call twice."""
         with self._lock:
             self._closed.set()
-            self._hosted.set()
+            self._queued.clear()
             link, self._link = self._link, None
         if link is not None:
             link.close()

@@ -279,14 +279,18 @@ browser-only runs are unrelated and have neither.
 - **Start order** (`desktop/launch.py`, no Qt). The window process writes its log, sets its heap
   limits and Chromium flags (the backend inherits both), and begins `BackendLink` on a thread, so the
   backend loads while Qt does. `DesktopShell` then shows the window with the outline and paints it,
-  and only then creates the web profile, which starts the web engine. The link gets its
-  `NativeHost` last (`serve`); what the backend asks before that waits. A failed early attempt is
-  what the first `connect` reports; it does not start a second backend. A SIGINT or SIGTERM before
-  the window handles them exits with code 0.
+  and only then creates the web profile, which starts the web engine. A window closed during that
+  first frame detaches and exits without starting the engine. The link gets its `NativeHost` last
+  (`serve`); what the backend asks before that is queued, never blocking the connection's reader,
+  and is dropped on a cancel or when its connection ends. The first `connect` only reports the
+  early attempt: a backend that failed, or died since, is not replaced there, and any loss before
+  the first page load shows the failure panel. A SIGINT or SIGTERM before the window handles them
+  exits with code 0.
 - **The window** is a plain widget (`ShellView`) with the `QWebEngineView` as its child under the
   outline. A window that shows before the web view exists must already composite on the GPU, or Qt
   destroys and recreates it when the view arrives, so `run_desktop` sets `QT_WIDGETS_RHI=1` with
-  `putenv` (the backend and its terminals do not get it).
+  `putenv`, and drops it once the first frame is painted, so neither the backend, its terminals
+  nor programs opened from the window get it. A value the user set is left alone.
 - **Starting outline** (`desktop/outline.py`): the New session page's sidebar, top bar and message
   box as grey shapes with the `layout.css` colors, drawn natively. Its numbers mirror the Svelte
   layout: the sidebar from 1280 px, a 36 px bar there and 48 px below. A shimmer repaints only the

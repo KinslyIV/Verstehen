@@ -214,7 +214,9 @@ class ShellView(QWidget):
         self.show()
         deadline = time.monotonic() + FIRST_FRAME_LIMIT_SECONDS
         events = QEventLoop.ProcessEventsFlag.ExcludeUserInputEvents
-        while not self.windowHandle().isExposed() and time.monotonic() < deadline:
+        while self.isVisible() and not self.windowHandle().isExposed():
+            if time.monotonic() >= deadline:
+                break
             QApplication.processEvents(events)
         QApplication.processEvents(events)
 
@@ -275,6 +277,11 @@ class ShellView(QWidget):
             QTimer.singleShot(FRAME_POLL_MS, self._look_for_frame)
 
     def closeEvent(self, event: QCloseEvent) -> None:
+        if self.web is None:
+            # Closed during the first frame: there is no page to ask, only a backend to leave.
+            self._shell.abandon()
+            super().closeEvent(event)
+            return
         page = self._shell.page
         # A dead renderer has no process id and never answers.
         if not self._notes_saved and page.origin and page.renderProcessPid():
@@ -348,7 +355,8 @@ class DesktopShell(QObject):
         super().__init__()
         app.setWheelScrollLines(WHEEL_SCROLL_LINES)
         self._data_dir = resolve_data_dir(create=False)
-        self._closing = False
+        self.closing = False
+        self.backend_link = backend_link or BackendLink()
         # Set from the moment the server dies until the next one has loaded this path.
         self._return_path: str | None = None
         self._stop_looking = threading.Event()
@@ -360,6 +368,11 @@ class DesktopShell(QObject):
         self.view.show_starting_overlay()
         # Creating the profile starts the web engine, which takes long enough to show first.
         self.view.show_first_frame()
+        if self.closing:
+            return
+        # Qt has read it by now, and programs opened from the window must not get it.
+        if "QT_WIDGETS_RHI" not in os.environ:
+            os.unsetenv("QT_WIDGETS_RHI")
         self.profile = QWebEngineProfile("verstehen", self)
         self.profile.setPersistentStoragePath(str(self._data_dir / "webengine"))
         self.profile.setHttpCacheMaximumSize(8 * 1024 * 1024)
@@ -383,8 +396,7 @@ class DesktopShell(QObject):
         self.server_failed.connect(self._show_failure)
         self.server_exited.connect(self._server_exited)
         self.backend_found.connect(self._restart_server)
-        # Last: a link begun before the window may answer the backend from here on.
-        self.backend_link = backend_link or BackendLink()
+        # Last: the requests a link begun before the window has queued run from here on.
         self.backend_link.serve(native_host, on_lost=self.server_exited.emit)
 
     def show(self) -> None:
@@ -402,15 +414,15 @@ class DesktopShell(QObject):
         threading.Thread(target=self._start_and_wait, daemon=True).start()
 
     def _start_and_wait(self) -> None:
-        if self._closing:
+        if self.closing:
             return
         try:
             self.backend_link.connect()
         except BackendUnavailable as error:
-            if not self._closing:
+            if not self.closing:
                 self.server_failed.emit(str(error))
         else:
-            if not self._closing:
+            if not self.closing:
                 self.server_started.emit()
 
     def _origin(self) -> str:
@@ -451,7 +463,7 @@ class DesktopShell(QObject):
 
     @Slot()
     def _renderer_ended(self) -> None:
-        if self._closing:
+        if self.closing:
             return
         logger.error("The page's renderer process ended")
         self.view.stop_waiting_for_notes()
@@ -459,7 +471,7 @@ class DesktopShell(QObject):
         QTimer.singleShot(0, self._show_stopped)
 
     def _show_stopped(self) -> None:
-        if self._closing or not self.page.origin:
+        if self.closing or not self.page.origin:
             return
         url = self.page.url().toString()
         if not url.startswith(f"{self.page.origin}/"):
@@ -470,10 +482,14 @@ class DesktopShell(QObject):
     @Slot()
     def _server_exited(self) -> None:
         """Keep the window open and offer a restart that returns to the same page."""
-        if self._closing or self.backend_link.attached:
+        if self.closing or self.backend_link.attached:
+            return
+        if not self.page.origin:
+            # Nothing has loaded to return to, so this is a start that failed.
+            self._show_failure("the server stopped")
             return
         url = self.page.url().toString()
-        if self.page.origin and url.startswith(f"{self.page.origin}/"):
+        if url.startswith(f"{self.page.origin}/"):
             self._return_path = url.removeprefix(self.page.origin)
         self._return_path = self._return_path or "/"
         self._show_server_stopped("Changes that had not been saved yet may be lost.")
@@ -500,7 +516,7 @@ class DesktopShell(QObject):
 
     @Slot()
     def _restart_server(self) -> None:
-        if self._closing or not self.page.server_stopped:
+        if self.closing or not self.page.server_stopped:
             return
         logger.info("Restarting the server")
         self._stop_looking.set()
@@ -525,11 +541,16 @@ class DesktopShell(QObject):
         download.setDownloadFileName(chosen.name)
         download.accept()
 
+    def abandon(self) -> None:
+        """Give up a window closed before the web engine started."""
+        self.closing = True
+        self.backend_link.close()
+
     def close(self) -> None:
         """Close DevTools and detach from the backend; called when the window closes."""
         if self.devtools is not None:
             self.devtools.close()
-        self._closing = True
+        self.closing = True
         self._stop_looking.set()
         # Detach first, so the backend reports a closed window, not a cancelled request.
         self.backend_link.close()
@@ -591,12 +612,15 @@ def run_desktop(backend_link: BackendLink) -> int:
     """Open the desktop window and run until it closes."""
     # A window painted before the web view exists must already composite on the GPU as the
     # view needs, or Qt replaces the window. `putenv` keeps this out of the backend.
-    os.putenv("QT_WIDGETS_RHI", os.environ.get("QT_WIDGETS_RHI", "1"))
+    if "QT_WIDGETS_RHI" not in os.environ:
+        os.putenv("QT_WIDGETS_RHI", "1")
     register_demo_scheme()
     app = QApplication(sys.argv)
     app.setApplicationName("Verstehen")
     app.setAttribute(Qt.ApplicationAttribute.AA_DontCreateNativeWidgetSiblings)
     shell = DesktopShell(app, backend_link)
+    if shell.closing:
+        return 0
     quit_on_signals(app)
     shell.show()
     shell.start_server()

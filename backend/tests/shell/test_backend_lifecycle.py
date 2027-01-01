@@ -1,3 +1,4 @@
+import contextlib
 import json
 import os
 import signal
@@ -6,9 +7,10 @@ import subprocess
 import sys
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
+import httpx2
 import pytest
 
 from backend.tests.shell.process_support import (
@@ -28,7 +30,13 @@ from verstehen.desktop.native_host import NativeHost
 from verstehen.local import BACKEND_FLAG, client
 from verstehen.local.client import BackendUnavailable, connect_backend, reach_backend
 from verstehen.local.endpoint import read_advertisement
-from verstehen.local.messages import Hello
+from verstehen.local.messages import (
+    Cancel,
+    Hello,
+    PickFolder,
+    Request,
+    Response,
+)
 
 pytestmark = pytest.mark.slow
 
@@ -329,6 +337,85 @@ def test_what_the_backend_asks_before_the_window_exists_waits_for_it(
         link.serve(host, lambda: None)
         asking.join(10)
         assert answers == [{"path": "/chosen"}]
+    finally:
+        link.close()
+
+
+def wait_for(done: Callable[[], object], seconds: float = 30) -> None:
+    deadline = time.monotonic() + seconds
+    while not done():
+        assert time.monotonic() < deadline, "timed out"
+        time.sleep(0.05)
+
+
+def test_a_request_from_before_the_window_never_hides_that_its_backend_went(
+    environment: Path,
+):
+    window = Window()
+    asked: list[bool] = []
+
+    async def pick_folder() -> str | None:
+        asked.append(True)
+        return None
+
+    link = BackendLink()
+    try:
+        link.begin()
+        wait_for(lambda: link.attached)
+
+        def ask() -> None:
+            with contextlib.suppress(httpx2.HTTPError):
+                with api(link.port, link.token) as http:
+                    http.post("/api/files/pick-folder")
+
+        threading.Thread(target=ask, daemon=True).start()
+        time.sleep(0.5)
+        pid = link.pid
+        assert pid is not None
+        os.kill(pid, signal.SIGKILL)
+        wait_for(lambda: not link.attached, 10)
+        host = NativeHost(window.demo_runner, pick_folder, window.pick_files, window)
+        link.serve(host, lambda: None)
+        time.sleep(0.5)
+        assert asked == []
+    finally:
+        link.close()
+
+
+def test_a_request_cancelled_before_the_window_exists_never_runs():
+    window = Window()
+    host = NativeHost(window.demo_runner, window.pick_folder, window.pick_files, window)
+    answers: list[object] = []
+    link = BackendLink()
+    try:
+        for number in (1, 2):
+            link._received(Request(id=number, call=PickFolder()), answers.append)
+        link._received(Cancel(id=1), answers.append)
+        link.serve(host, lambda: None)
+        wait_for(lambda: answers, 10)
+        time.sleep(0.2)
+        assert answers == [Response(id=2, result="/chosen")]
+    finally:
+        link.close()
+
+
+def test_a_backend_that_died_before_the_window_asked_is_a_failed_start(
+    environment: Path,
+):
+    link = BackendLink()
+    try:
+        link.begin()
+        wait_for(lambda: link.attached)
+        pid = link.pid
+        assert pid is not None
+        os.kill(pid, signal.SIGKILL)
+        wait_for(lambda: not link.attached, 10)
+        with pytest.raises(BackendUnavailable, match="the server stopped"):
+            link.connect()
+        assert not link.attached
+        # Only a later try starts another.
+        link.connect()
+        assert link.attached
     finally:
         link.close()
 

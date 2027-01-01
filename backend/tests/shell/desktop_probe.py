@@ -145,7 +145,9 @@ def main() -> int:
     deadline = time.monotonic() + STARTUP_TIMEOUT_SECONDS
 
     def probe_once_shown(text: str) -> None:
-        if EXPECTED_TEXT not in text and time.monotonic() < deadline:
+        # The outline goes a moment after the text shows, once the app's frame is painted.
+        loading = EXPECTED_TEXT not in text or shell.view.starting_overlay is not None
+        if loading and time.monotonic() < deadline:
             QTimer.singleShot(200, wait_until_shown)
         else:
             result["text"] = text

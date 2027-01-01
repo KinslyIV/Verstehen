@@ -15,6 +15,7 @@ PROBE = Path(__file__).with_name("desktop_probe.py")
 FOLDER_PICKER_PROBE = Path(__file__).with_name("folder_picker_probe.py")
 FILE_PICKER_PROBE = Path(__file__).with_name("file_picker_probe.py")
 RENDERER_PROBE = Path(__file__).with_name("renderer_probe.py")
+EARLY_PROBE = Path(__file__).with_name("early_probe.py")
 
 
 @pytest.mark.parametrize(
@@ -188,6 +189,37 @@ def test_the_outline_never_outlasts_a_page_without_the_apps_frame(tmp_path: Path
         "kept_after_load": True,
         "removed": True,
     }
+
+
+def run_early_probe(tmp_path: Path, scenario: str) -> dict:
+    spa = tmp_path / "spa"
+    spa.mkdir()
+    (spa / "index.html").write_text("<body data-app-frame>app</body>")
+    return run_probe(EARLY_PROBE, tmp_path, spa, scenario)
+
+
+@pytest.mark.slow
+def test_a_window_closed_during_its_first_frame_starts_no_web_engine(tmp_path: Path):
+    assert run_early_probe(tmp_path, "closed-while-painting") == {
+        "code": 0,
+        "engine_started": False,
+        "attached": False,
+    }
+
+
+@pytest.mark.slow
+def test_programs_opened_from_the_window_do_not_get_its_rendering_setting(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.delenv("QT_WIDGETS_RHI", raising=False)
+    assert run_early_probe(tmp_path, "child-environment") == {"rhi": "unset"}
+
+
+@pytest.mark.slow
+def test_a_backend_lost_before_the_first_page_is_a_failed_start(tmp_path: Path):
+    result = run_early_probe(tmp_path, "lost-before-load")
+    assert "couldn't start" in result["said"]
+    assert result["attached"] is False
 
 
 @pytest.mark.slow
