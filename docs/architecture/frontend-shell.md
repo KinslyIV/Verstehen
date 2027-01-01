@@ -192,7 +192,7 @@ cards in a preview dialog and displays source selection only when restart needs 
   The app's CSP is sent by FastAPI ([API and events](api-and-events.md#access)). `SinglePageFiles`
   sends `Cache-Control: no-cache` on `index.html` and non-immutable files so upgrades never serve a stale build from the persistent
   HTTP cache, while `_app/immutable/*` keeps `public, max-age=31536000, immutable`. The persistent
-  web profile lives under `<data dir>/webengine` and `webengine-cache`, with an 8 MiB HTTP cache.
+  web profile lives under `<data dir>/webengine` and `webengine-cache`, with a 128 MiB HTTP cache.
   The native PDF viewer, browser plugins and DNS prefetch are disabled (the app uses PDF.js).
   Chromium background networking, component updates, extensions and sync are disabled.
   Before QApplication, Linux defaults `MALLOC_ARENA_MAX=4`, `MALLOC_TRIM_THRESHOLD_=131072` and

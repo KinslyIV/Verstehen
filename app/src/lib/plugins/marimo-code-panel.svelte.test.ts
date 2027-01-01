@@ -88,10 +88,11 @@ function setup(initial: { notebooks?: Notebook[]; trusted?: boolean } = {}) {
 	const abort = new AbortController();
 	const selectors = new Set<(id: string) => void>();
 	const container = document.body.appendChild(document.createElement('div'));
-	const mount = (itemId?: string) =>
+	/** Opens the tab on a notebook the learner asked for; `null` only opens the tab. */
+	const mount = (asked: string | null = (initial.notebooks?.[0]?.id as string) ?? null) =>
 		panel!.mount(container, {
 			sessionId: 's1',
-			itemId,
+			itemId: asked ?? undefined,
 			signal: abort.signal,
 			onSelectItem: (listener) => {
 				selectors.add(listener);
@@ -338,4 +339,20 @@ test('a_failing_server_start_shows_its_error_in_the_tab', async () => {
 	await settle();
 	expect(container.textContent).toContain('uv could not download marimo');
 	expect(frame(container)).toBeNull();
+});
+
+test('opening_the_tab_starts_nothing_until_load_notebook_and_coming_back_shows_it_again', async () => {
+	const { mount, container, requests, ctx } = setup({ notebooks: [notebook('n7', 'Orbits')] });
+	const close = mount(null) as () => void;
+	await settle();
+	expect(requests.map((request) => request.op)).toEqual(['code-state']);
+	expect(frame(container)).toBeNull();
+	press(container, 'Load notebook');
+	await settle();
+	expect(frame(container)?.src).toContain('/n/n7/');
+	close();
+	mount(null);
+	await settle();
+	expect(frame(container)?.src).toContain('/n/n7/');
+	expect(ctx.backend.request).toHaveBeenCalled();
 });

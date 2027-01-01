@@ -240,12 +240,12 @@ function mountNotebook(body, bar, dot, store, signal, record, openSettings, tool
     let item = null;
     let current = null;
     let built = 0;
-    function build(host, place, resume = false) {
+    function build(host, place, resume = false, asked = false) {
         const own = new AbortController();
         // A notebook that arrives while the learner watches starts by itself, as does one that was running
-        // before it moved; others wait for Load notebook.
+        // before it moved and one the learner chose for the tab; others wait for Load notebook.
         const first = built++ === 0;
-        const start = place === "panel" ? "now" : resume || (first && tool.arrived) ? "near" : "click";
+        const start = place === "panel" ? (resume || asked ? "now" : "click") : resume || (first && tool.arrived) ? "near" : "click";
         const api = mountMarimoFrame(host, { ...record, store, signal: AbortSignal.any([signal, own.signal]), openSettings, place, start, owner: lesson && `${tool.sessionId}|${tool.toolCallId}`,
             onEscape: () => expand.exit(), onStep: by => expand.step(by), onState(state) {
                 dot.dataset.state = state;

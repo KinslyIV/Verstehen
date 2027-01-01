@@ -208,7 +208,7 @@ def test_the_window_loads_the_app_with_the_token_cookie(tmp_path: Path):
     assert result["text"] == "health 200"
     assert result["has_icon"] is True
     assert result["wheel_scroll_lines"] == 6
-    assert result["cache_limit"] == 8 * 1024 * 1024
+    assert result["cache_limit"] == 128 * 1024 * 1024
     assert result["unused_features"] == [False, False, False]
     assert result["can_copy"] is True
     assert result["can_paste"] is False
