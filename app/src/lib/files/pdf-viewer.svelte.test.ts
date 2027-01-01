@@ -332,6 +332,97 @@ test('opening_a_long_pdf_fetches_only_nearby_pages_and_unloading_releases_canvas
 	await probe.loadingTask.destroy();
 });
 
+/** The page at the top of the view, and how far down that page the view's top edge is (0..1). */
+function readingPlace(screen: { container: Element }) {
+	const scroller = screen.container.querySelector<HTMLElement>('[data-testid="pdf-scroller"]')!;
+	const top = scroller.getBoundingClientRect().top;
+	const pages = [...screen.container.querySelectorAll<HTMLElement>('[data-page-number]')];
+	const first = pages.find((page) => page.getBoundingClientRect().bottom > top)!;
+	const box = first.getBoundingClientRect();
+	return { page: Number(first.dataset.pageNumber), into: (top - box.top) / box.height };
+}
+
+const frames = (count = 4) =>
+	new Promise<void>((done) => {
+		const step = (left: number) =>
+			left ? requestAnimationFrame(() => step(left - 1)) : setTimeout(done, 50);
+		step(count);
+	});
+
+async function mountReadingPage79() {
+	vi.mocked(api.sessionFileContentUrl).mockReturnValue(
+		pdfUrl(buildPdf(Array.from({ length: 100 }, (_, i) => `Page ${i + 1}`)))
+	);
+	const onstatechange = vi.fn();
+	const screen = await mount({ onstatechange });
+	await expect.element(screen.getByTestId('pdf-page-input')).toBeVisible();
+	await screen.getByTestId('pdf-page-input').fill('79');
+	await userEvent.keyboard('{Enter}');
+	const scroller = screen.container.querySelector<HTMLElement>('[data-testid="pdf-scroller"]')!;
+	const pageHeight = screen.container
+		.querySelector('[data-page-number="79"]')!
+		.getBoundingClientRect().height;
+	scroller.scrollTop += pageHeight * 0.4;
+	await frames();
+	return { screen, scroller, onstatechange, place: readingPlace(screen) };
+}
+
+const savedPages = (onstatechange: ReturnType<typeof vi.fn>) =>
+	onstatechange.mock.calls.flatMap(([change]) => (change.page === undefined ? [] : [change.page]));
+
+test('hiding_and_showing_the_viewer_keeps_the_same_place_on_the_page', async () => {
+	const { screen, onstatechange, place } = await mountReadingPage79();
+	expect(place.page).toBe(79);
+	for (let round = 0; round < 2; round++) {
+		screen.container.setAttribute('hidden', '');
+		await frames();
+		screen.container.removeAttribute('hidden');
+		await frames();
+		expect(readingPlace(screen).page).toBe(79);
+		expect(readingPlace(screen).into).toBeCloseTo(place.into, 1);
+	}
+	expect(screen.container.querySelector('[data-testid="pdf-viewer"]')).toHaveAttribute(
+		'data-page',
+		'79'
+	);
+	expect(savedPages(onstatechange).at(-1)).toBe(79);
+});
+
+test('resizing_the_viewer_keeps_the_same_place_on_the_page', async () => {
+	const { screen, onstatechange, place } = await mountReadingPage79();
+	const host = screen.container as HTMLElement;
+	for (const width of [500, 900, 340, 1100]) {
+		host.style.cssText = `width: ${width}px; height: 700px`;
+		await frames(8);
+		expect(readingPlace(screen).page).toBe(79);
+		expect(readingPlace(screen).into).toBeCloseTo(place.into, 1);
+	}
+	expect(savedPages(onstatechange).at(-1)).toBe(79);
+});
+
+test('a_reopened_viewer_lands_at_the_place_kept_within_the_page', async () => {
+	const onplacechange = vi.fn();
+	vi.mocked(api.sessionFileContentUrl).mockReturnValue(
+		pdfUrl(buildPdf(Array.from({ length: 10 }, (_, i) => `Page ${i + 1}`)))
+	);
+	const first = await mount({ onplacechange });
+	await expect.element(first.getByTestId('pdf-page-input')).toBeVisible();
+	await first.getByTestId('pdf-page-input').fill('5');
+	await userEvent.keyboard('{Enter}');
+	const scroller = first.container.querySelector<HTMLElement>('[data-testid="pdf-scroller"]')!;
+	scroller.scrollTop += 300;
+	await frames();
+	const place = readingPlace(first);
+	const kept = onplacechange.mock.calls.at(-1)![0];
+	expect(kept.shown).toBe(place.page);
+	await first.unmount();
+	const second = await mount({ page: kept.shown, place: kept });
+	await expect.element(second.getByTestId('pdf-page-input')).toBeVisible();
+	await frames();
+	expect(readingPlace(second).page).toBe(place.page);
+	expect(readingPlace(second).into).toBeCloseTo(place.into, 2);
+});
+
 test('pages_with_different_dimensions_update_their_placeholder_when_rendered', async () => {
 	vi.mocked(api.sessionFileContentUrl).mockReturnValue(
 		pdfUrl(buildPdf(defaultTexts, (index) => (index === 1 ? '/Rotate 90' : '')))

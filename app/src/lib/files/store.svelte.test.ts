@@ -239,6 +239,20 @@ test('opening_a_thirteenth_file_closes_the_oldest_inactive_tab', async () => {
 	expect(files.activePath).toBe('/notes/13.md');
 });
 
+test('the_place_within_a_pdf_page_is_dropped_by_a_page_request_and_by_closing_the_tab', async () => {
+	const files = await loaded();
+	const place = { page: 3, into: 0.5, shown: 3 };
+	files.openTab('/notes/a.pdf');
+	files.keepPlace('/notes/a.pdf', place);
+	files.openTab('/notes/a.pdf');
+	expect(files.placeOf('/notes/a.pdf')).toEqual(place);
+	files.openTab('/notes/a.pdf', { page: 3 });
+	expect(files.placeOf('/notes/a.pdf')).toBeNull();
+	files.keepPlace('/notes/a.pdf', place);
+	files.closeTab('/notes/a.pdf');
+	expect(files.placeOf('/notes/a.pdf')).toBeNull();
+});
+
 test('reading_positions_save_once_after_a_pause_and_never_overlap', async () => {
 	const files = await loaded();
 	files.openTab('/notes/a.md');

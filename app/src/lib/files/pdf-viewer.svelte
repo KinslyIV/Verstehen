@@ -44,7 +44,8 @@
 		loadInvert,
 		saveInvert,
 		zoomIn,
-		zoomOut
+		zoomOut,
+		type PdfPlace
 	} from './pdf-state.js';
 
 	let {
@@ -55,6 +56,8 @@
 		page = null,
 		zoom = null,
 		jumpToken = 0,
+		place = null,
+		onplacechange,
 		onstatechange,
 		onclose,
 		canAskPage = true,
@@ -71,6 +74,9 @@
 		page?: number | null;
 		zoom?: number | null;
 		jumpToken?: number;
+		/** The place within a page to reopen at, kept by the owner while the app runs. */
+		place?: PdfPlace | null;
+		onplacechange?: (place: PdfPlace) => void;
 		onstatechange: (position: { page?: number; zoom?: number }) => void;
 		onclose?: () => void;
 		canAskPage?: boolean;
@@ -82,6 +88,7 @@
 		onsidechatarea?: (picture: File, page: number) => AttachImagesResult;
 	} = $props();
 
+	const PAGE_MARGIN = 8;
 	const RENDER_BUFFER = 2;
 	const UNLOAD_DISTANCE = 3;
 	const SEARCH_DELAY_MS = 250;
@@ -126,6 +133,9 @@
 	let observer: IntersectionObserver | undefined;
 	let pendingRevealPage: number | null = null;
 	let programmaticScrollTop: number | null = null;
+	/** The reading place, as a page and a fraction so that it survives a change of scale. */
+	let reading: PdfPlace = { page: 1, into: 0, shown: 1 };
+	let handledJump = untrack(() => jumpToken);
 
 	const numPages = $derived(doc?.numPages ?? 0);
 	const activeMatch = $derived(
@@ -192,7 +202,9 @@
 				await tick();
 				if (fitting) scale = fitScale();
 				await tick();
-				scrollToPage(startPage);
+				const kept = untrack(() => place);
+				if (kept?.shown === startPage) restorePlace(kept);
+				else scrollToPage(startPage);
 				observePages();
 			} catch (cause) {
 				if (controller.signal.aborted) return;
@@ -220,7 +232,41 @@
 		};
 	});
 
-	const fitScale = () => fitWidthScale(scroller?.clientWidth ?? 0, sizes[0]?.width ?? 1);
+	/** A hidden viewer has no width, so it keeps the scale it has. */
+	const fitScale = () =>
+		scroller?.clientWidth
+			? fitWidthScale(scroller.clientWidth, sizes[0]?.width ?? 1)
+			: untrack(() => scale);
+
+	function keepPlace(next: PdfPlace) {
+		reading = next;
+		onplacechange?.(next);
+	}
+
+	/** Records the place at the top of the view; a hidden viewer has none to record. */
+	function notePlace() {
+		if (!scroller?.clientHeight) return;
+		const top = scroller.scrollTop;
+		let found = 0;
+		while (found < pageEls.length - 1) {
+			const element = pageEls[found];
+			if (element.offsetTop + element.offsetHeight > top) break;
+			found++;
+		}
+		const element = pageEls[found];
+		if (!element) return;
+		const into = (top - element.offsetTop) / Math.max(element.offsetHeight, 1);
+		keepPlace({ page: found + 1, into, shown: currentPage });
+	}
+
+	function restorePlace(target: PdfPlace) {
+		const element = pageEls[target.page - 1];
+		currentPage = target.shown;
+		keepPlace(target);
+		if (!scroller?.clientHeight || !element) return;
+		scroller.scrollTop = element.offsetTop + target.into * element.offsetHeight;
+		programmaticScrollTop = scroller.scrollTop;
+	}
 
 	function observePages() {
 		observer?.disconnect();
@@ -325,6 +371,7 @@
 			currentPage = pageNumber;
 			onstatechange({ page: pageNumber });
 		}
+		notePlace();
 		if (rect.left < visibleLeft || rect.right > visibleRight) {
 			scroller.scrollLeft += rect.left - visibleLeft - (scroller.clientWidth - rect.width) / 2;
 		}
@@ -366,9 +413,11 @@
 	function scrollToPage(number: number) {
 		const element = pageEls[number - 1];
 		if (!scroller || !element) return;
-		scroller.scrollTop = element.offsetTop - 8;
-		programmaticScrollTop = scroller.scrollTop;
 		currentPage = number;
+		if (!scroller.clientHeight) return keepPlace({ page: number, into: 0, shown: number });
+		scroller.scrollTop = element.offsetTop - PAGE_MARGIN;
+		programmaticScrollTop = scroller.scrollTop;
+		notePlace();
 	}
 
 	function jumpTo(number: number) {
@@ -382,7 +431,7 @@
 		if (scrollFrame) return;
 		scrollFrame = requestAnimationFrame(() => {
 			scrollFrame = 0;
-			if (!scroller) return;
+			if (!scroller?.clientHeight) return;
 			if (programmaticScrollTop !== null) {
 				if (Math.abs(scroller.scrollTop - programmaticScrollTop) < 2) return;
 				programmaticScrollTop = null;
@@ -397,6 +446,7 @@
 				currentPage = found;
 				onstatechange({ page: found });
 			}
+			notePlace();
 		});
 	}
 
@@ -404,28 +454,32 @@
 		if (!scroller) return;
 		const clamped = clampZoom(next);
 		if (fitting === fit && Math.abs(scale - clamped) < 0.001) return;
-		const ratio = scroller.scrollTop / Math.max(scroller.scrollHeight, 1);
+		const kept = reading;
 		fitting = fit;
 		scale = clamped;
 		onstatechange({ zoom: fit ? undefined : scale });
 		for (const number of [...rendered.keys()]) unloadPage(number);
 		await tick();
-		scroller.scrollTop = ratio * scroller.scrollHeight;
-		if (programmaticScrollTop !== null) programmaticScrollTop = scroller.scrollTop;
+		restorePlace(kept);
 		syncRendering();
 	}
 
 	$effect(() => {
 		if (!scroller || status !== 'ready') return;
 		const resize = new ResizeObserver(() => {
+			// Hidden (another tab, or a closed panel): the layout and the place stay as they are.
+			if (!scroller?.clientWidth) return;
 			if (untrack(() => fitting)) void setScale(fitScale(), true);
+			restorePlace(reading);
 		});
 		resize.observe(scroller);
 		return () => resize.disconnect();
 	});
 
 	$effect(() => {
-		if (jumpToken && status === 'ready') untrack(() => jumpTo(page ?? 1));
+		if (jumpToken === handledJump || status !== 'ready') return;
+		handledJump = jumpToken;
+		untrack(() => jumpTo(page ?? 1));
 	});
 
 	function toggleInvert() {
