@@ -9,6 +9,7 @@ import threading
 import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
+from types import SimpleNamespace
 
 import httpx2
 import pytest
@@ -25,6 +26,7 @@ from backend.tests.shell.process_support import (
     wait_until_gone,
 )
 from backend.tests.shell.test_window_channel import Window
+from verstehen.desktop import backend_link
 from verstehen.desktop.backend_link import BackendLink
 from verstehen.desktop.native_host import NativeHost
 from verstehen.local import BACKEND_FLAG, client
@@ -382,19 +384,72 @@ def test_a_request_from_before_the_window_never_hides_that_its_backend_went(
         link.close()
 
 
-def test_a_request_cancelled_before_the_window_exists_never_runs():
+class Connection:
+    """A stand-in for a `ControlLink` that keeps what was answered over it."""
+
+    def __init__(self) -> None:
+        self.answers: list[object] = []
+        self.channel = SimpleNamespace(
+            send=self.answers.append, closed=threading.Event()
+        )
+
+    def close(self) -> None:
+        self.channel.closed.set()
+
+
+def ask_over(connection: Connection, on_message, number: int) -> None:
+    on_message(Request(id=number, call=PickFolder()), connection.channel.send)
+
+
+def test_a_request_cancelled_before_the_window_exists_never_runs(
+    environment: Path, monkeypatch: pytest.MonkeyPatch
+):
     window = Window()
     host = NativeHost(window.demo_runner, window.pick_folder, window.pick_files, window)
-    answers: list[object] = []
+    chosen = Connection()
+
+    def reach(hello, on_message, on_close, **_):
+        ask_over(chosen, on_message, 1)
+        ask_over(chosen, on_message, 2)
+        on_message(Cancel(id=1), chosen.channel.send)
+        return chosen, SimpleNamespace(pid=1)
+
+    monkeypatch.setattr(backend_link, "reach_backend", reach)
     link = BackendLink()
     try:
-        for number in (1, 2):
-            link._received(Request(id=number, call=PickFolder()), answers.append)
-        link._received(Cancel(id=1), answers.append)
+        link.connect()
         link.serve(host, lambda: None)
-        wait_for(lambda: answers, 10)
+        wait_for(lambda: chosen.answers, 10)
         time.sleep(0.2)
-        assert answers == [Response(id=2, result="/chosen")]
+        assert chosen.answers == [Response(id=2, result="/chosen")]
+    finally:
+        link.close()
+
+
+def test_a_window_arriving_while_a_backend_is_replaced_runs_nothing_for_the_old_one(
+    environment: Path, monkeypatch: pytest.MonkeyPatch
+):
+    window = Window()
+    host = NativeHost(window.demo_runner, window.pick_folder, window.pick_files, window)
+    old, new = Connection(), Connection()
+    link = BackendLink()
+
+    def reach(hello, on_message, on_close, **_):
+        ask_over(old, on_message, 1)
+        link.serve(host, lambda: None)
+        ask_over(old, on_message, 2)
+        # Time for anything wrongly run for the old backend to answer it.
+        time.sleep(0.2)
+        on_close(old)
+        ask_over(new, on_message, 3)
+        return new, SimpleNamespace(pid=1)
+
+    monkeypatch.setattr(backend_link, "reach_backend", reach)
+    try:
+        link.connect()
+        wait_for(lambda: new.answers, 10)
+        assert old.answers == []
+        assert new.answers == [Response(id=3, result="/chosen")]
     finally:
         link.close()
 
