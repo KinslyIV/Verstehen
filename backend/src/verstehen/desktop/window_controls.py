@@ -17,6 +17,7 @@ class WindowControls(QObject):
 
     _front_requested = Signal(object)
     _close_requested = Signal(object)
+    _cancel_close_requested = Signal()
 
     def __init__(self, view: ShellView) -> None:
         super().__init__()
@@ -24,6 +25,7 @@ class WindowControls(QObject):
         queued = Qt.ConnectionType.QueuedConnection
         self._front_requested.connect(self._bring_forward, queued)
         self._close_requested.connect(self._close, queued)
+        self._cancel_close_requested.connect(self._cancel_close, queued)
 
     async def bring_forward(self, activation_token: str | None) -> None:
         self._front_requested.emit(activation_token)
@@ -32,11 +34,17 @@ class WindowControls(QObject):
         """False if unsaved notes keep the window open; a closed one never answers."""
         outcome: asyncio.Future[Any] = asyncio.get_running_loop().create_future()
         self._close_requested.emit(outcome)
-        return await outcome
+        try:
+            return await outcome
+        except asyncio.CancelledError:
+            self._cancel_close_requested.emit()
+            raise
 
     @Slot(object)
     def _bring_forward(self, activation_token: str | None) -> None:
         view = self._view
+        if view.close_refused:
+            view.cancel_close()
         view.setWindowState(view.windowState() & ~Qt.WindowState.WindowMinimized)
         view.show()
         view.raise_()
@@ -48,6 +56,9 @@ class WindowControls(QObject):
 
     @Slot(object)
     def _close(self, outcome: asyncio.Future[Any]) -> None:
+        if outcome.cancelled():
+            return
+
         def refused() -> None:
             # Bring the note that could not be saved where the learner sees it.
             self._bring_forward(None)
@@ -55,3 +66,8 @@ class WindowControls(QObject):
 
         self._view.close_refused.append(refused)
         self._view.close()
+
+    @Slot()
+    def _cancel_close(self) -> None:
+        if self._view.close_refused:
+            self._view.cancel_close()

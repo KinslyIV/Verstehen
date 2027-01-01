@@ -197,6 +197,7 @@ class ShellView(QWidget):
         self._shell = shell
         self._checking_notes = False
         self._notes_saved = False
+        self._close_attempt = 0
         self._silence = QTimer(self)
         self._silence.setSingleShot(True)
         self._silence.setTimerType(Qt.TimerType.PreciseTimer)
@@ -288,11 +289,21 @@ class ShellView(QWidget):
             event.ignore()
             if not self._checking_notes:
                 self._checking_notes = True
+                self._close_attempt += 1
                 self._shell.remember_theme()
-                self._check_notes()
+                self._check_notes(self._close_attempt)
             return
         self._shell.close()
         super().closeEvent(event)
+
+    def cancel_close(self) -> None:
+        """Abort a pending close while it still waits for notes to finish saving."""
+        if not self._checking_notes or self._notes_saved:
+            return
+        self._close_attempt += 1
+        self._silence.stop()
+        self._checking_notes = False
+        self.close_refused.clear()
 
     def stop_waiting_for_notes(self) -> None:
         """Finish a close that waits on a page which can no longer answer."""
@@ -309,20 +320,29 @@ class ShellView(QWidget):
         self._notes_saved = True
         self.close()
 
-    def _check_notes(self) -> None:
-        if self._notes_saved:
+    def _check_notes(self, attempt: int) -> None:
+        if (
+            self._notes_saved
+            or not self._checking_notes
+            or attempt != self._close_attempt
+        ):
             return
         self._silence.start(int(NOTES_SILENCE_SECONDS * 1000))
         self._shell.page.runJavaScript(
-            "window.saveNotesForClose?.() ?? 'ready'", self._notes_status
+            "window.saveNotesForClose?.() ?? 'ready'",
+            partial(self._notes_status, attempt),
         )
 
-    def _notes_status(self, status: object) -> None:
-        if self._notes_saved:
+    def _notes_status(self, attempt: int, status: object) -> None:
+        if (
+            self._notes_saved
+            or not self._checking_notes
+            or attempt != self._close_attempt
+        ):
             return
         self._silence.stop()
         if status == "saving":
-            QTimer.singleShot(50, self._check_notes)
+            QTimer.singleShot(50, partial(self._check_notes, attempt))
         elif status == "ready":
             self._finish_close()
         else:
