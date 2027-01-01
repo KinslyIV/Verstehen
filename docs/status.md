@@ -30,9 +30,11 @@ See [storage](architecture/store.md#learnharness-import-and-export).
   after the last window ([how it works](architecture/frontend-shell.md#keep-running-the-tray-and-quitting)).
   Tested against a private D-Bus with a stand-in bar; on Pixal the tray adds about 6 MB and no
   wakeups. The backend's own ~14 wakeups/s (uvicorn's tick, the database thread) are older and now
-  last as long as it is kept. **Next, on the laptop:** the icon, clicks, menu and window raise in
-  Noctalia on Hyprland, the launcher action, and the installed package. Verify flow `keep-running`
-  passed.
+  last as long as it is kept. Verified from source on Hyprland + Noctalia (9/9 checks:
+  StatusNotifierItem and `com.canonical.dbusmenu` registration, kept alive past idle timeout after
+  window close at ~113.6 MiB backend PSS, tray `Activate` opens and raises without duplicates,
+  `verstehen quit`, switch-off removal in 0.046 s and idle exit, `desktop-file-validate` clean, and
+  0-byte stderr logs). Verify flow `keep-running` passed. Not checked: the installed Arch package.
 - **Desktop start-up** is built on `t3/faster-startup`: the backend starts before Qt is imported,
   the window paints an outline of the app before the web engine starts, and the outline stays until
   the app has drawn ([how it works](architecture/frontend-shell.md#desktop-processes)). On the GPU
