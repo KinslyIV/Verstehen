@@ -36,6 +36,7 @@ from verstehen.local.lifetime import (
     wait_until_idle,
 )
 from verstehen.local.messages import Kept, QuitRefused
+from verstehen.local.quitting import QUIT_CANCELLED
 from verstehen.local.window_link import WindowError, Windows
 from verstehen.logs import configure_logging
 from verstehen.serving import VerstehenServer, uvicorn_config
@@ -48,6 +49,23 @@ logger = logging.getLogger(__name__)
 def spa_directory() -> Path:
     """The built app: VERSTEHEN_SPA_DIR, else the repository's app/build."""
     return Path(os.environ.get("VERSTEHEN_SPA_DIR", REPOSITORY_SPA_DIR))
+
+
+async def answer_quit_request(
+    send: Callable[[QuitRefused], None],
+    task: asyncio.Task[str | None],
+    exiting: Callable[[], bool],
+) -> None:
+    try:
+        refusal = await task
+    except asyncio.CancelledError:
+        if not task.cancelled():
+            raise
+        if not exiting():
+            send(QuitRefused(reason=QUIT_CANCELLED))
+        return
+    if refusal:
+        send(QuitRefused(reason=refusal))
 
 
 def _listen_on(port: int) -> socket.socket:
@@ -188,13 +206,13 @@ async def serve(control: Control, lock: int, previous_port: int) -> None:
         logger.info("Idle for %g seconds; stopping", settings.idle_seconds)
         server.should_exit = True
 
-    async def quit_for(peer: Peer, force: bool) -> None:
-        refusal = await background.start_quit("now" if force else "if-finished")
-        if refusal:
-            peer.channel.send(QuitRefused(reason=refusal))
-
     def quit_requested(peer: Peer, force: bool) -> None:
-        keep(loop.create_task(quit_for(peer, force)))
+        task = background.start_quit("now" if force else "if-finished")
+        keep(
+            loop.create_task(
+                answer_quit_request(peer.channel.send, task, lambda: server.should_exit)
+            )
+        )
 
     def stop_if_unneeded(peer: Peer) -> None:
         if is_needed(activity, app.state.busy) or not control.stop_if_no_window(peer):

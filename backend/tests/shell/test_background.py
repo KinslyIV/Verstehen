@@ -18,6 +18,8 @@ from verstehen.local import quitting
 from verstehen.local.background import Background
 from verstehen.local.control import Control
 from verstehen.local.lifetime import Activity
+from verstehen.local.messages import QuitRefused
+from verstehen.local.server import answer_quit_request
 from verstehen.local.window_link import Windows
 
 
@@ -114,7 +116,10 @@ def test_a_forced_quit_ends_a_window_that_never_answers(
         backend = Backend(tmp_path)
         backend.open_window()  # closes without ever going away
         backend.control.windows.links()[0]._send = lambda message: None
-        assert await backend.background.start_quit("if-finished") == quitting.NOTE_KEPT
+        assert (
+            await backend.background.start_quit("if-finished")
+            == quitting.WINDOW_TIMED_OUT
+        )
         assert await backend.background.start_quit("now") is None
         assert backend.stopped == 1
 
@@ -359,5 +364,31 @@ def test_left_clicking_the_tray_calls_off_a_waiting_quit_even_with_a_window_open
                 assert backend.control.windows.count == 1
             finally:
                 await background.close()
+
+    asyncio.run(scenario())
+
+
+def test_cancelling_a_quit_sends_quit_refused_unless_the_server_is_exiting(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr(quitting, "CLOSE_SECONDS", 5.0)
+
+    async def scenario() -> None:
+        for exiting, expected in (
+            (False, [QuitRefused(reason=quitting.QUIT_CANCELLED)]),
+            (True, []),
+        ):
+            backend = Backend(tmp_path)
+            backend.open_window()
+            backend.control.windows.links()[0]._send = lambda message: None
+            sent: list[QuitRefused] = []
+            task = backend.background.start_quit("if-finished")
+            answer = asyncio.create_task(
+                answer_quit_request(sent.append, task, lambda exiting=exiting: exiting)
+            )
+            await asyncio.sleep(0.02)
+            backend.background.cancel_quit()
+            await asyncio.wait_for(answer, 1.0)
+            assert sent == expected
 
     asyncio.run(scenario())

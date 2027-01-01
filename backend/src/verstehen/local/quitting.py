@@ -13,6 +13,8 @@ from verstehen.local.window_link import WindowClosed, WindowError, WindowLink
 CLOSE_SECONDS = 60.0
 POLL_SECONDS = 0.5
 NOTE_KEPT = "A window stayed open because a note could not be saved."
+WINDOW_TIMED_OUT = "A window did not answer in time."
+QUIT_CANCELLED = "Quitting was cancelled."
 logger = logging.getLogger(__name__)
 
 
@@ -74,9 +76,12 @@ class Quitting:
             return still_working(work)
         await self._finished(force)
         closed = await self._close_windows()
-        if not closed and not (force and closed is None):
+        if closed is False:
             logger.info("Not quitting: a window stayed open")
             return NOTE_KEPT
+        if closed is None and not force:
+            logger.info("Not quitting: a window did not answer in time")
+            return WINDOW_TIMED_OUT
         # Closing a window can leave new work, such as a last save.
         await self._finished(force)
         if self._control.windows.count and force:
