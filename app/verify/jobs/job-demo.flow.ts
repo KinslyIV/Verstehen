@@ -127,12 +127,13 @@ test('job-demo tab', async ({ page, request, appendEntries }, testInfo) => {
 	await panel.getByRole('tab', { name: 'Demos', exact: true }).click();
 	const tab = panel.getByTestId('lesson-demos-panel');
 	await expect(tab.getByTestId('demo-chooser')).toContainText('Tangent');
+	// One live copy: the demo on show is docked in the tab and its card is a compact row.
 	const inTab = tab.frameLocator('[data-testid="demo-iframe"]');
-	const inCard = page.getByTestId('demo-card').last().frameLocator('[data-testid="demo-iframe"]');
 	await expect(inTab.locator('#out')).toHaveText('slope = 4.00');
 	await inTab.locator('#x').fill('2');
 	await expect(inTab.locator('#out')).toHaveText('slope = 3.00');
-	await expect(inCard.locator('#out')).toHaveText('slope = 4.00');
+	await expect(page.getByTestId('demo-docked-row')).toHaveCount(1);
+	await expect(page.getByTestId('demo-iframe')).toHaveCount(2);
 	await page.screenshot({ path: testInfo.outputPath('demos-tab.png'), animations: 'disabled' });
 
 	await tab.getByTestId('demo-chooser').click();
@@ -142,6 +143,75 @@ test('job-demo tab', async ({ page, request, appendEntries }, testInfo) => {
 	await expect(tab.getByTestId('demo-iframe')).toHaveCount(0);
 	await expect(page.getByTestId('demo-card')).toHaveCount(2);
 });
+
+// Written, not run by the author. Move to panel keeps the one live frame and its state, and Move back returns it.
+test('job-demo dock', async ({ page, request, appendEntries }, testInfo) => {
+	const id = await seedTeaching(request, appendEntries, 'Secant slopes');
+	await appendEntries(id, [seededDemo('steer_one', 'Secant slope')]);
+	await page.goto(`/session/${id}`);
+	const card = page.getByTestId('demo-card');
+	const inCard = card.frameLocator('[data-testid="demo-iframe"]');
+	await expect(inCard.locator('#out')).toHaveText('slope = 4.00');
+	await inCard.locator('#x').fill('2');
+	await expect(inCard.locator('#out')).toHaveText('slope = 3.00');
+
+	await card.getByRole('button', { name: 'Move to panel' }).click();
+	const tab = page
+		.getByRole('complementary', { name: 'Session tools' })
+		.getByTestId('lesson-demos-panel');
+	await expect(tab.getByTestId('demo-iframe')).toHaveCount(1);
+	await expect(page.getByTestId('demo-iframe')).toHaveCount(1);
+	await expect(tab.frameLocator('[data-testid="demo-iframe"]').locator('#out')).toHaveText(
+		'slope = 3.00'
+	);
+	await expect(card.getByTestId('demo-docked-row')).toContainText('In the Demos panel');
+	await page.screenshot({ path: testInfo.outputPath('demo-docked.png'), animations: 'disabled' });
+
+	await tab.getByRole('button', { name: 'Move back to conversation' }).click();
+	await expect(card.getByTestId('demo-iframe')).toHaveCount(1);
+	await expect(page.getByTestId('demo-iframe')).toHaveCount(1);
+	await expect(card.frameLocator('[data-testid="demo-iframe"]').locator('#out')).toHaveText(
+		'slope = 3.00'
+	);
+	await page.screenshot({ path: testInfo.outputPath('demo-returned.png'), animations: 'disabled' });
+});
+
+// Written, not run by the author. With the Side panel setting every demo is a compact row and an old lesson opens nothing.
+test('job-demo side panel setting', async ({ page, request, appendEntries }, testInfo) => {
+	await page.addInitScript(() => localStorage.setItem('verstehen-lesson-demos-in', 'panel'));
+	const id = await seedTeaching(request, appendEntries, 'Secant slopes');
+	await appendEntries(id, [
+		seededDemo('steer_one', 'Secant slope'),
+		seededDemo('steer_two', 'Tangent')
+	]);
+	await page.goto(`/session/${id}`);
+	await expect(page.getByTestId('demo-docked-row')).toHaveCount(2);
+	await expect(page.getByRole('button', { name: 'Toggle right panel' })).toHaveAttribute(
+		'aria-expanded',
+		'false'
+	);
+	await page.getByRole('button', { name: 'Toggle right panel' }).click();
+	const panel = page.getByRole('complementary', { name: 'Session tools' });
+	await panel.getByRole('tab', { name: 'Demos', exact: true }).click();
+	await expect(page.getByTestId('demo-iframe')).toHaveCount(1);
+	await page.getByRole('button', { name: 'Move back' }).first().click();
+	await expect(page.getByTestId('demo-docked-row')).toHaveCount(1);
+	await page.screenshot({
+		path: testInfo.outputPath('demo-side-panel.png'),
+		animations: 'disabled'
+	});
+});
+
+function seededDemo(entry_id: string, title: string) {
+	return {
+		kind: 'marker' as const,
+		entry_id,
+		marker_type: 'subagent-steer' as const,
+		content: title,
+		display: true,
+		details: { kind: 'demo', result: { title, html: scriptedDemo() } }
+	};
+}
 
 function scriptedDemo() {
 	for (const step of script) {

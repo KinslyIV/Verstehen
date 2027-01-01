@@ -53,6 +53,20 @@ test('marimo', async ({ page, request }) => {
 		await card.getByRole('button', { name: 'Expand visualizer' }).click();
 		await card.getByRole('button', { name: 'Exit expanded view' }).click();
 		await expect(notebook.getByText('Height at x = 3 is 9')).toBeVisible();
+		// Written, not run by the author: the one running notebook moves to the Marimo tab and back with its state.
+		await card.getByRole('button', { name: 'Move to panel' }).click();
+		const tools = page.getByRole('complementary', { name: 'Session tools' });
+		await expect(tools.getByRole('tab', { name: 'Marimo', exact: true })).toHaveAttribute(
+			'aria-selected',
+			'true'
+		);
+		await expect(tools.frameLocator('iframe').getByText('Height at x = 3 is 9')).toBeVisible();
+		await page.screenshot({
+			path: test.info().outputPath('marimo-docked.png'),
+			animations: 'disabled'
+		});
+		await tools.getByRole('button', { name: 'Move back to conversation' }).click();
+		await expect(notebook.getByText('Height at x = 3 is 9')).toBeVisible();
 		await sendLessonMessage(page, 'The height doubles.');
 		await expect(page.getByText('Right: the height doubles too.')).toBeVisible();
 		await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeVisible();

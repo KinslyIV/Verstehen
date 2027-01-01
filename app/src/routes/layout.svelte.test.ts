@@ -22,6 +22,7 @@ import { announcedDemos } from '#lib/jobs/lesson-demos.svelte.js';
 import { returnPath } from '#lib/layout/return-path.svelte.js';
 import { settingsOverlay } from '#lib/layout/settings-overlay.svelte.js';
 import { compactMode } from '#lib/layout/compact-mode.svelte.js';
+import { lessonDemoPlacement } from '#lib/layout/lesson-demo-placement.svelte.js';
 import { EDGE_PX } from '#lib/layout/hiding-edge.svelte.js';
 import { plugins } from '#lib/plugins/plugins.svelte.js';
 import { PluginRuntime } from '#lib/plugins/runtime.svelte.js';
@@ -220,6 +221,7 @@ beforeEach(() => {
 	sidePanelNotices.request = null;
 	forgetDemoNotices('code-other');
 	compactMode.set(false);
+	lessonDemoPlacement.set('conversation');
 	sessionStorage.clear();
 	returnPath.reset();
 	sessionRequests.mockClear();
@@ -1777,7 +1779,7 @@ const NOTEBOOK_ICON =
 	'<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6" data-plugin-icon /></svg>';
 
 /** An enabled plugin with one panel; `mounts` and `selected` record what its panel was told. */
-function installNotebooks(sessions: PanelSession[], mountFails = false) {
+function installNotebooks(sessions: PanelSession[], mountFails = false, onDemand = false) {
 	const runtime = new PluginRuntime({ id: 'nb', name: 'Notebooks' } as never);
 	const mounts: PanelMountContext[] = [];
 	const selected: string[] = [];
@@ -1787,6 +1789,7 @@ function installNotebooks(sessions: PanelSession[], mountFails = false) {
 		name: 'Notebook',
 		icon: NOTEBOOK_ICON,
 		sessions,
+		onDemand,
 		mount(container, context) {
 			if (mountFails) throw new Error('the notebook could not start');
 			mounts.push(context);
@@ -2200,7 +2203,7 @@ test('a_demo_arriving_while_demos_is_in_front_leaves_no_dot', async () => {
 	await expect.element(page.getByTestId('demo-choice').first()).toHaveTextContent('Orbit');
 });
 
-test('a_demo_arriving_while_the_learner_is_away_from_demos_is_the_one_on_show_on_return', async () => {
+test('a_demo_arriving_while_the_learner_is_away_from_demos_keeps_the_docked_demo_and_only_dots_the_tab', async () => {
 	lessonWithDemos('one', 'Slope', 'Orbit');
 	await render(Lesson, { sessionId: 'one' });
 	await page.getByRole('button', { name: 'Toggle right panel' }).click();
@@ -2215,7 +2218,9 @@ test('a_demo_arriving_while_the_learner_is_away_from_demos_is_the_one_on_show_on
 	await expect.element(sessionTools().getByTestId('demos-dot')).toBeVisible();
 	await demosTab().click();
 
-	await expect.element(sessionTools().getByTestId('demo-chooser')).toHaveTextContent('Pendulum');
+	await expect.element(sessionTools().getByTestId('demo-chooser')).toHaveTextContent('Slope');
+	await sessionTools().getByTestId('demo-chooser').click();
+	await expect.element(page.getByTestId('demo-choice').first()).toHaveTextContent('Pendulum');
 	await expect.element(sessionTools().getByTestId('demos-dot')).not.toBeInTheDocument();
 });
 
@@ -2316,4 +2321,163 @@ test('a_remote_client_gets_the_demos_tab_and_its_dot_without_files_or_notes', as
 	expect(names).toEqual(['Plan', 'Jobs', 'Side chat', 'Demos']);
 	expect(sidePanelNotices.hasRowDot('one')).toBe(false);
 	expect(sidePanelNotices.messages).toEqual([]);
+});
+
+const toggleRightPanel = () => page.getByRole('button', { name: 'Toggle right panel' });
+
+test('with_the_side_panel_setting_a_new_demo_opens_the_closed_panel_on_the_demos_tab', async () => {
+	lessonDemoPlacement.set('panel');
+	await render(Lesson, { sessionId: 'one' });
+	await expect.element(page.getByText('Slope is rise over run.')).toBeVisible();
+	await expect.element(toggleRightPanel()).toHaveAttribute('aria-expanded', 'false');
+
+	lessonWithDemos('one', 'Slope');
+	announceChange('one');
+
+	await expect.element(toggleRightPanel()).toHaveAttribute('aria-expanded', 'true');
+	await expect.element(demosTab()).toHaveAttribute('aria-selected', 'true');
+});
+
+test('with_the_conversation_setting_a_new_demo_leaves_the_panel_closed_and_dots_the_tab', async () => {
+	await render(Lesson, { sessionId: 'one' });
+	await expect.element(page.getByText('Slope is rise over run.')).toBeVisible();
+
+	lessonWithDemos('one', 'Slope');
+	announceChange('one');
+
+	await expect.element(page.getByTestId('header-demos-dot')).toBeVisible();
+	await expect.element(toggleRightPanel()).toHaveAttribute('aria-expanded', 'false');
+});
+
+test('with_the_side_panel_setting_opening_an_old_lesson_opens_nothing', async () => {
+	lessonDemoPlacement.set('panel');
+	lessonWithDemos('one', 'Slope', 'Orbit');
+	await render(Lesson, { sessionId: 'one' });
+	await expect.element(page.getByText('Slope is rise over run.')).toBeVisible();
+	await expect.element(toggleRightPanel()).toHaveAttribute('aria-expanded', 'false');
+	await expect.element(page.getByTestId('header-demos-dot')).not.toBeInTheDocument();
+});
+
+test('with_the_side_panel_setting_a_demo_arriving_while_another_tab_is_open_only_dots_the_tab', async () => {
+	lessonDemoPlacement.set('panel');
+	await render(Lesson, { sessionId: 'one' });
+	await toggleRightPanel().click();
+	await expect
+		.element(sessionTools().getByRole('tab', { name: 'Plan', exact: true }))
+		.toHaveAttribute('aria-selected', 'true');
+
+	lessonWithDemos('one', 'Slope');
+	announceChange('one');
+
+	await expect.element(sessionTools().getByTestId('demos-dot')).toBeVisible();
+	await expect
+		.element(sessionTools().getByRole('tab', { name: 'Plan', exact: true }))
+		.toHaveAttribute('aria-selected', 'true');
+});
+
+test('on_a_phone_the_side_panel_setting_opens_nothing_and_dots_the_tab', async () => {
+	lessonDemoPlacement.set('panel');
+	await page.viewport(360, 780);
+	await render(Lesson, { sessionId: 'one' });
+	await expect.element(page.getByText('Slope is rise over run.')).toBeVisible();
+
+	lessonWithDemos('one', 'Slope');
+	announceChange('one');
+
+	const group = page.getByRole('group', { name: 'Right panel' });
+	await expect.element(group.getByTestId('demos-dot')).toBeVisible();
+	await expect.element(page.getByTestId('phone-tab-screen')).not.toBeInTheDocument();
+});
+
+test('an_on_demand_plugin_panel_is_a_tab_only_while_the_plugin_has_something_to_show_in_it', async () => {
+	const { runtime } = installNotebooks(['teaching'], false, true);
+	await render(Lesson, { sessionId: 'one' });
+	await toggleRightPanel().click();
+	await expect
+		.element(sessionTools().getByRole('tab', { name: 'Plan', exact: true }))
+		.toBeVisible();
+	await expect
+		.element(sessionTools().getByRole('tab', { name: 'Notebook', exact: true }))
+		.not.toBeInTheDocument();
+
+	runtime.setPanelAvailable('book', 'one', true);
+	await expect
+		.element(sessionTools().getByRole('tab', { name: 'Notebook', exact: true }))
+		.toBeVisible();
+
+	runtime.setPanelAvailable('book', 'two', true);
+	runtime.setPanelAvailable('book', 'one', false);
+	await expect
+		.element(sessionTools().getByRole('tab', { name: 'Notebook', exact: true }))
+		.not.toBeInTheDocument();
+});
+
+test('an_item_that_asks_not_to_open_the_panel_only_dots_its_tab', async () => {
+	const { runtime } = installNotebooks(['teaching']);
+	await render(Lesson, { sessionId: 'one' });
+	await expect.element(page.getByText('Slope is rise over run.')).toBeVisible();
+
+	runtime.announceItem({
+		panelId: 'book',
+		sessionId: 'one',
+		itemId: 'n1',
+		label: 'New notebook',
+		opens: false
+	});
+
+	await expect.element(page.getByTestId('panel-toggle-dot')).toBeVisible();
+	await expect.element(toggleRightPanel()).toHaveAttribute('aria-expanded', 'false');
+});
+
+test('the_lesson_demos_setting_defaults_to_conversation_is_remembered_and_is_not_offered_on_a_phone', async () => {
+	const { default: Settings } = await import('#lib/components/settings.svelte');
+	const screen = await render(Settings);
+	const conversation = screen.getByRole('button', { name: 'Conversation', exact: true });
+	const sidePanel = screen.getByRole('button', { name: 'Side panel', exact: true });
+	await expect.element(screen.getByText('Show lesson demos in')).toBeVisible();
+	await expect.element(conversation).toHaveAttribute('aria-pressed', 'true');
+	await sidePanel.click();
+	await expect.element(sidePanel).toHaveAttribute('aria-pressed', 'true');
+	expect(localStorage.getItem('verstehen-lesson-demos-in')).toBe('panel');
+	await conversation.click();
+	expect(localStorage.getItem('verstehen-lesson-demos-in')).toBeNull();
+	await screen.unmount();
+	await page.viewport(400, 800);
+	const phone = await render(Settings);
+	await expect.element(phone.getByText('Show lesson demos in')).not.toBeInTheDocument();
+});
+
+test('moving_a_demo_back_from_the_demos_tab_in_the_main_pane_brings_the_conversation_back', async () => {
+	lessonWithDemos('one', 'Slope');
+	await render(Lesson, { sessionId: 'one' });
+	await toggleRightPanel().click();
+	await demosTab().click();
+	await sessionTools().getByTestId('move-to-main').click();
+	const main = page.getByTestId('main-tab-screen');
+	await expect.element(main.getByTestId('demo-iframe')).toBeInTheDocument();
+
+	await main.getByRole('button', { name: 'Move back to conversation' }).click();
+
+	await expect.element(main).not.toBeInTheDocument();
+	await expect.element(page.getByTestId('demo-card')).toBeVisible();
+	await expect.element(page.getByTestId('demo-docked-row')).not.toBeInTheDocument();
+	await expect.element(page.getByTestId('demo-iframe')).toBeInTheDocument();
+});
+
+test('a_keyboard_move_back_from_the_main_pane_focuses_the_cards_move_button_once_it_is_back', async () => {
+	lessonWithDemos('one', 'Slope');
+	await render(Lesson, { sessionId: 'one' });
+	await toggleRightPanel().click();
+	await demosTab().click();
+	await sessionTools().getByTestId('move-to-main').click();
+	const main = page.getByTestId('main-tab-screen');
+	const back = main.getByRole('button', { name: 'Move back to conversation' });
+	await expect.element(back).toBeVisible();
+	back.element().focus();
+	await userEvent.keyboard('{Enter}');
+
+	await expect.element(main).not.toBeInTheDocument();
+	await expect
+		.poll(() => document.activeElement?.getAttribute('data-testid'))
+		.toBe('demo-move-to-panel');
 });

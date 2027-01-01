@@ -825,6 +825,7 @@
 											inverted={controller.record?.artifact_views?.[entry.entry_id!] ?? false}
 											oninvert={(value) => controller.setInverted(entry.entry_id!, value)}
 											onsenderror={(text) => controller.sendDemoError(text)}
+											lesson={controller.lessonDemos}
 										/>
 									</Scroller.Item>
 								{:else if card}
@@ -960,6 +961,8 @@
 						args={item.args}
 						result={item.result}
 						stopped={item.stopped}
+						sessionId={id}
+						toolCallId={item.toolCallId}
 					/>
 				{:else}
 					<p data-testid="tool-retry" class="py-1 text-center text-xs text-muted-foreground">

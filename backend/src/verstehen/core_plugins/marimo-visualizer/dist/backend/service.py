@@ -9,6 +9,7 @@ from .contract import (
     PluginSettings,
     package_list,
     positive,
+    session_id,
     visualizer_id,
 )
 from .instructions import CODE_INSTRUCTIONS, agent_instructions
@@ -136,6 +137,8 @@ class MarimoService:
                 return await self.install(package_list(fields(value).get("packages")))
             case "discard-staged-packages":
                 return await self.runtime.discard_staged_packages()
+            case "end-session":
+                await self.runtime.end_session(session_id(fields(value).get("session")))
             case "code-state":
                 return await self.code_service.state(fields(value))
             case "code-open":

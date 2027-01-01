@@ -181,13 +181,31 @@ ctx.registerToolRenderer({
   moves, the session changes or the plugin is disabled, and the tab disappears with the plugin. A mount
   that throws shows its error inside the tab only.
   The container has the panel's height: `height: 100%` fills it, and taller content scrolls.
-- `ctx.announceItem({ panelId, sessionId, itemId, label })` says item `itemId` arrived in the panel's
+- A panel can be `onDemand: true`: its tab is absent from a session until the plugin calls
+  `ctx.setPanelAvailable(panelId, sessionId, true)` (and again with `false` to take it away). Use it for a
+  tab that only has something to show once the session has produced it.
+- `ctx.announceItem({ panelId, sessionId, itemId, label, opens? })` says item `itemId` arrived in the panel's
   tab of session `sessionId`, with the same rules as a new demo: in the session on screen the panel
   opens (only when closed) on the tab with `itemId` handed to the panel, otherwise the tab gets a dot;
   focus never moves. If the session is on screen but its tabs are not known yet (a Code session still
   loading), the item waits up to 10 seconds for the tab, then is dropped. In a session that is not on screen, the side-panel message `label` appears with
   **Open** (which lands on the item) and the sidebar row gets a dot. A backend usually sends the item
-  through `ctx.emit` and the frontend announces it from `ctx.onNotification`.
+  through `ctx.emit` and the frontend announces it from `ctx.onNotification`. With `opens: false` a closed
+  panel stays closed and the tab only gets the dot.
+- A tool renderer's `mount(container, tool)` also gets `tool.sessionId`, `tool.toolCallId` (one card per call,
+  the same across remounts) and `tool.arrived` (the result came in while the session was on screen, not from
+  the saved lesson).
+- Plugins that show live content in the conversation and in a tab (an iframe that must not restart) use
+  `ctx.app`: `lessonItems` (`placement(panelId, sessionId)` is `'conversation'` or `'panel'`, the learner's device
+  setting, always `'conversation'` where `canMove(panelId, sessionId)` is false: on the phone, or in a session
+  whose kind does not have the panel; `onChange(fn)`; `watchSaved(toolNames, fn)` calls `fn(sessionId, calls)`
+  now and on every change with the open lesson's saved calls to those tools that have a result, oldest first,
+  also those above the messages the thread shows),
+  `showConversation()` (brings the conversation back from a tab shown in the main pane),
+  `panelHosted(panelId)` and `onPanelHostChange(panelId, fn)` (whether the panel's tab can be on screen:
+  the side panel is open, or the tab was moved to the main pane), `openPanel(panelId, sessionId, itemId?)`,
+  and `onBeforeRemoval(element, fn)`, which runs just before the app removes the element or an ancestor
+  while it is still on the page: move a live iframe out (`moveBefore`) then, and it keeps running.
 
 ```js
 ctx.registerPanel({

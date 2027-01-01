@@ -381,6 +381,18 @@ class Runtime:
                 "durationMs": round((time.monotonic() - started) * 1000),
             }
 
+    async def end_session(self, session: str) -> None:
+        """Ends one notebook page's kernel now. A server that is not running has nothing to end."""
+        status = self.status
+        if status["phase"] != "ready" or not status["baseUrl"]:
+            return
+        async with local_client() as client:
+            await client.post(
+                f"{status['baseUrl']}/lh-api/end-session/{session}",
+                headers={"X-LH-Secret": self._secret},
+                timeout=10,
+            )
+
     async def suspend(self) -> None:
         """Stop the installer and server now, for when local Python trust is revoked."""
         self._epoch += 1

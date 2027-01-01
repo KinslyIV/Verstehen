@@ -17,7 +17,8 @@
 		selectedId,
 		onselect,
 		onopen,
-		dotLabel
+		dotLabel,
+		placeholder = ''
 	}: {
 		choices: DemoChoice[];
 		selectedId: string;
@@ -25,6 +26,8 @@
 		onopen?: () => void;
 		/** Words of a dot beside the selected title; no dot when absent. */
 		dotLabel?: string;
+		/** What the button says while nothing is selected. */
+		placeholder?: string;
 	} = $props();
 	const selected = $derived(choices.find((choice) => choice.id === selectedId));
 </script>
@@ -39,7 +42,7 @@
 				data-testid="demo-chooser"
 				class="relative flex h-7 min-w-0 items-center gap-1.5 rounded-md px-1.5 text-[13px] font-medium hover:bg-muted"
 			>
-				<span class="truncate">{selected?.title}</span>
+				<span class="truncate">{selected?.title ?? placeholder}</span>
 				{#if dotLabel}
 					<span
 						class="size-1.5 shrink-0 rounded-full bg-primary"

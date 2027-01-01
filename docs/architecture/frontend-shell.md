@@ -448,9 +448,11 @@ tab. `afterNavigate` drops a request when navigation ends on another session. Th
 "New in <panel>") before the busy and waiting marks.
 
 **Lesson demos.** A teaching session's **Demos** tab (after Notes, once the lesson has a built demo, also
-for remote clients) is [`LessonDemosPanel`](jobs.md); its frame mounts only while `tabVisible('demos')`.
-A demo that arrives after the lesson opened (`LessonDemos.takeArrival`) only marks the tab unseen with
-`markUnseen(…, onRow = false)`: no message, the panel stays as it is, and `hasRowDot` (what the sidebar
+for remote clients) is [`LessonDemosPanel`](jobs.md); the layout tells `LessonDemos` where the tab stands
+(`setView(hostOpen, tabVisible)`: panel open, main pane or phone screen). A demo that arrives after the
+lesson opened (`LessonDemos.takeArrival`) marks the tab unseen with `markUnseen(…, onRow = false)`; only with
+the Side panel setting (not on a phone, never for an old lesson) it also opens a closed panel on the tab.
+Focus never moves. No message shows, and `hasRowDot` (what the sidebar
 row reads) ignores it, while `hasUnseen` (tab, header button and panel toggle) shows it. The dot goes
 when the tab is in front or the lesson closes. A Demos choice left over from a Code session is reset
 when the lesson's first demo arrives, so the panel never jumps to it.
@@ -459,7 +461,10 @@ when the lesson's first demo arrives, so the panel never jumps to it.
 only where the Code tabs show), each rendered by `PluginPanel` and kept in the same places as core tabs
 (main pane, narrow labels, phone tab screen, remembered tab). An item announced in the session on screen
 opens a closed panel on its tab with the item handed to the panel (`panelItem`), otherwise the tab gets
-the dot. A tab can be conditional: `demosAvailable` decides whether Demos shows.
+the dot (`opens: false` keeps a closed panel closed). A tab can be conditional: `demosAvailable` decides
+whether Demos shows, and an `onDemand` plugin panel shows only while the plugin calls `setPanelAvailable`.
+`sidePanelHost` tells plugins whether a tab can be on screen, and the tab body announces its removal
+(`before-removal.ts`) so a plugin can move a live iframe out before Svelte removes the DOM.
 An arrival in the session on screen stays in `sidePanelNotices.arrivals` until the layout knows the
 tabs (`tabsKnown`: the record, and for Code its details): it then opens or dots, or drops the item if
 the tab does not exist; with the tabs never known it expires after `PENDING_ARRIVAL_MS` (10 s). The

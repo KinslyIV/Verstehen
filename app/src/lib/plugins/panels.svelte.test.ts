@@ -69,7 +69,13 @@ test('an_announced_item_in_a_session_off_screen_shows_a_message_on_the_plugins_o
 	nb.registerPanel(panel());
 	nb.announceItem({ panelId: 'book', sessionId: 's9', itemId: 'n1', label: 'New notebook: A' });
 	expect(sidePanelNotices.messages).toEqual([
-		{ sessionId: 's9', tab: 'plugin:nb:book', itemId: 'n1', label: 'New notebook: A' }
+		{
+			sessionId: 's9',
+			tab: 'plugin:nb:book',
+			itemId: 'n1',
+			label: 'New notebook: A',
+			opens: true
+		}
 	]);
 	expect(sidePanelNotices.unseenLabel('s9', 'plugin:nb:book')).toBe('New in Notebook');
 	sidePanelNotices.forget('s9');

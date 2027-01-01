@@ -130,6 +130,12 @@ class Handler(BaseHTTPRequestHandler):
         self.reply(200, dict(ok=True, marimoVersion="0.25.2", packages=packages, pid=os.getpid()))
 
     def do_POST(self):
+        if self.path.startswith(f"/r/{capability}/lh-api/end-session/"):
+            if self.headers["X-LH-Secret"] != secret:
+                return self.reply(403, dict(error="denied"))
+            with (venv / "ended.log").open("a") as ended:
+                ended.write(self.path.rsplit("/", 1)[1] + "\n")
+            return self.reply(200, dict(closed=True))
         code = json.loads(self.rfile.read(int(self.headers["Content-Length"])))["code"]
         if self.headers["X-LH-Secret"] != secret or not self.path.startswith(f"/r/{capability}/"):
             return self.reply(403, dict(error="denied"))
@@ -265,6 +271,19 @@ def test_source_requests_carry_the_secret_and_report_service_failures(harness):
             assert "429" in busy["error"]
             with pytest.raises(ValueError, match="too large"):
                 await instance.normalize("x" * 200_001, SETTINGS)
+
+    asyncio.run(scenario())
+
+
+def test_ending_a_session_reaches_the_running_server_and_never_starts_one(harness):
+    async def scenario():
+        async with harness.running() as instance:
+            await instance.end_session("s_early")
+            assert not (harness.data / "launches.jsonl").exists()
+            await instance.ensure_ready(SETTINGS)
+            await instance.end_session("s_abc")
+            ended = list(harness.data.rglob("ended.log"))
+            assert [path.read_text() for path in ended] == ["s_abc\n"]
 
     asyncio.run(scenario())
 

@@ -21,7 +21,14 @@ export type ResponseItem =
 	| { kind: 'tool-retry' }
 	| { kind: 'image'; result?: ToolResult }
 	| { kind: 'job'; jobKind: JobKind; toolCallId: string }
-	| { kind: 'tool'; name: string; args: unknown; result?: ToolResult; stopped: boolean };
+	| {
+			kind: 'tool';
+			name: string;
+			args: unknown;
+			result?: ToolResult;
+			stopped: boolean;
+			toolCallId: string;
+	  };
 
 export function responseProse(
 	entry: Assistant,
@@ -45,7 +52,14 @@ export function responseProse(
 		if (!isBuiltInTool(part.tool_name)) {
 			flushText();
 			const stopped = entry.stop_reason === 'aborted' || entry.stop_reason === 'error';
-			items.push({ kind: 'tool', name: part.tool_name, args: part.arguments, result, stopped });
+			items.push({
+				kind: 'tool',
+				name: part.tool_name,
+				args: part.arguments,
+				result,
+				stopped,
+				toolCallId: part.tool_call_id
+			});
 		} else if (result?.is_error) {
 			if (result.text !== 'Operation aborted' && entry.stop_reason !== 'aborted') {
 				flushText();

@@ -41,6 +41,7 @@
 	import DemosPanel from '#lib/code/demos-panel.svelte';
 	import LessonDemosPanel from '#lib/jobs/lesson-demos-panel.svelte';
 	import { LESSON_DEMOS_TAB } from '#lib/jobs/lesson-demos.svelte.js';
+	import { lessonDemoPlacement } from '#lib/layout/lesson-demo-placement.svelte.js';
 	import JobsPanel from '#lib/jobs/jobs-panel.svelte';
 	import SideChatPanel from '#lib/sidechat/side-chat-panel.svelte';
 	import { hasOpenOverlay } from '#lib/questions/keyboard.js';
@@ -65,6 +66,8 @@
 	import { settingsOverlay } from '#lib/layout/settings-overlay.svelte.js';
 	import { sidePanelNotices, type SidePanelNotice } from '#lib/layout/side-panel-notices.svelte.js';
 	import { layout } from '#lib/layout/tiers.svelte.js';
+	import { beforeRemoval } from '#lib/layout/before-removal.js';
+	import { sidePanelHost } from '#lib/layout/side-panel-host.svelte.js';
 	import LazyView from '#lib/layout/lazy-view.svelte';
 	import { cn } from '#lib/utils.js';
 	import { compactMode } from '#lib/layout/compact-mode.svelte.js';
@@ -177,7 +180,7 @@
 	const pluginTabs = $derived<PanelTab[]>(
 		onSyllabus || !watched?.record || (isCodeSession && !sessionFiles)
 			? []
-			: pluginPanelTabs(isCodeSession ? 'code' : sessionKind).map((panel) => ({
+			: pluginPanelTabs(isCodeSession ? 'code' : sessionKind, watched.id).map((panel) => ({
 					value: panel.value,
 					label: panel.label,
 					panel
@@ -225,6 +228,14 @@
 	const demosVisible = $derived(tabVisible('demos'));
 	/** An item a plugin tab should show once it is open; the tab takes it. */
 	let panelItem = $state.raw<{ tab: string; itemId: string } | null>(null);
+	/** Tells plugins whether their tab can be on screen: the panel is open or the tab is in the main pane. */
+	$effect(() => {
+		sidePanelHost.open = !phone && !noPanel && panelOpen;
+		sidePanelHost.mainTab = shownMainTab;
+		sidePanelHost.sessionId = watched?.id ?? null;
+		sidePanelHost.sessionKind = isCodeSession ? 'code' : sessionKind;
+		sidePanelHost.entries = watched?.entries ?? [];
+	});
 	/** A tab in front, in any of its places, is seen. */
 	$effect(() => {
 		const id = watched?.id;
@@ -258,7 +269,7 @@
 	});
 	function settleArrival(sessionId: string, arrival: SidePanelNotice) {
 		if (tabVisible(arrival.tab)) return;
-		if (!phone && !panelOpen) {
+		if (!phone && !panelOpen && arrival.opens !== false) {
 			panelItem = { tab: arrival.tab, itemId: arrival.itemId };
 			openTab(arrival.tab);
 		} else sidePanelNotices.markUnseen(sessionId, arrival.tab, arrival.dot ?? arrival.label);
@@ -278,7 +289,9 @@
 			else demos.unseen = true;
 		});
 	});
-	/** A lesson's new demo only dots its tab, never opens the panel; a stale Demos choice does not jump to it. */
+	/** A lesson's new demo dots its tab; with the Side panel setting it also opens a closed panel on the tab
+	 * (desktop and tablet). A stale Demos choice does not jump to it, and focus never moves.
+	 */
 	$effect(() => {
 		const arrival = watched?.lessonDemos?.takeArrival(untrack(() => tabVisible(LESSON_DEMOS_TAB)));
 		if (!arrival) return;
@@ -287,7 +300,24 @@
 				activeTab =
 					tabs.find((tab) => tab.value !== LESSON_DEMOS_TAB && tab.value !== shownMainTab)?.value ??
 					'plan';
+			if (
+				lessonDemoPlacement.effective === 'panel' &&
+				!phone &&
+				!panelOpen &&
+				!tabVisible(LESSON_DEMOS_TAB)
+			)
+				openTab(LESSON_DEMOS_TAB);
 		});
+	});
+	/** Where the Demos tab's host stands: closing the panel returns the docked demo to its card. */
+	$effect(() => {
+		const lesson = watched?.lessonDemos;
+		if (!lesson) return;
+		const visible = tabVisible(LESSON_DEMOS_TAB);
+		const hostOpen = phone
+			? shownPhoneTab === LESSON_DEMOS_TAB
+			: (panelOpen && !noPanel) || shownMainTab === LESSON_DEMOS_TAB;
+		untrack(() => lesson.setView(hostOpen, visible));
 	});
 	/** The dot follows the unseen demos, so it goes when they are seen or a rewind removes them. */
 	$effect(() => {
@@ -307,14 +337,16 @@
 		const request = sidePanelNotices.request;
 		if (!request || watched?.id !== request.sessionId) return;
 		if (!tabs.some((tab) => tab.value === request.tab)) return;
-		if (request.tab === 'demos' && !watched?.demos) return;
+		if (request.tab === 'demos' && !watched?.demos && !watched?.lessonDemos) return;
 		untrack(() => {
 			sidePanelNotices.request = null;
 			openRequestedTab(request);
 		});
 	});
 	function openRequestedTab(request: SidePanelNotice) {
-		if (request.tab === 'demos') watched?.demos?.select(request.itemId);
+		if (request.tab === LESSON_DEMOS_TAB && watched?.lessonDemos)
+			watched.lessonDemos.choose(request.itemId);
+		else if (request.tab === 'demos') watched?.demos?.select(request.itemId);
 		else panelItem = { tab: request.tab, itemId: request.itemId };
 		openTab(request.tab);
 	}
@@ -393,6 +425,15 @@
 		mainTab = null;
 	}
 
+	/** A tab shown in the main pane asked to bring the conversation back (a demo moved to its card). */
+	let handledLessonRequests = 0;
+	$effect(() => {
+		const requests = sidePanelHost.lessonRequests;
+		untrack(() => {
+			if (requests !== handledLessonRequests) returnToLesson();
+			handledLessonRequests = requests;
+		});
+	});
 	function followPlanNode(nodeId: string) {
 		const step = teachingSteps.get(nodeId);
 		if (!step || !jumpToStep) return;
@@ -573,6 +614,12 @@
 		};
 	});
 
+	/** Lets a tab's live content step aside before the tab leaves the page. */
+	function announceRemoval(node: HTMLElement) {
+		beforeRemoval.announce(node);
+		return { duration: 0 };
+	}
+
 	const place = (url?: URL) => (url ? url.pathname + url.search : '');
 	afterNavigate(({ from, to }) => {
 		const request = sidePanelNotices.request;
@@ -583,7 +630,10 @@
 			settingsOverlay.close();
 		}
 	});
-	onDestroy(() => settingsOverlay.close());
+	onDestroy(() => {
+		settingsOverlay.close();
+		sidePanelHost.clear();
+	});
 
 	function showPhoneTab(value: string | null) {
 		phoneTab = value;
@@ -628,7 +678,10 @@
 
 {#snippet tabBody(value: string)}
 	{@const panel = tabs.find((tab) => tab.value === value)?.panel}
-	<div class={value === 'plan' ? 'flex min-h-0 flex-1 flex-col' : 'min-h-0 flex-1'}>
+	<div
+		class={value === 'plan' ? 'flex min-h-0 flex-1 flex-col' : 'min-h-0 flex-1'}
+		out:announceRemoval|global
+	>
 		{#if value === 'plan'}
 			{#if plan}
 				{#key plan}<PlanDiagram
@@ -698,12 +751,12 @@
 			{#if watched?.demos}<DemosPanel demos={watched.demos} />
 			{:else if watched?.lessonDemos?.selected}
 				{@const lesson = watched}
-				{@const demo = lesson.lessonDemos!.selected!}
+				{@const demo = lesson.lessonDemos!.tabItem}
 				<LessonDemosPanel
 					demos={lesson.lessonDemos!}
 					active={tabVisible(LESSON_DEMOS_TAB)}
-					inverted={lesson.record?.artifact_views?.[demo.id] ?? false}
-					oninvert={(value) => lesson.setInverted(demo.id, value)}
+					inverted={(demo && lesson.record?.artifact_views?.[demo.id]) ?? false}
+					oninvert={(value) => demo && lesson.setInverted(demo.id, value)}
 					onsenderror={(text) => lesson.sendDemoError(text)}
 				/>
 			{/if}

@@ -16,6 +16,7 @@ export const RPC_OPS = {
     updateSettings: "update-settings",
     installPackages: "install-packages",
     discardStagedPackages: "discard-staged-packages",
+    endSession: "end-session",
     codeState: "code-state",
     codeOpen: "code-open",
     codeReload: "code-reload",
@@ -29,6 +30,8 @@ export const TOPICS = {
 };
 /** The Marimo tab of Code sessions and the notices that feed it. */
 export const CODE_PANEL = "code-notebooks";
+/** The Marimo tab of Teaching sessions, shown once the lesson has a notebook. */
+export const LESSON_PANEL = "lesson-notebooks";
 /** The window event the desktop shell raises when it declines to open a link. */
 export const LINK_REFUSED_EVENT = "verstehen:link-refused";
 export const CODE_TOPICS = {

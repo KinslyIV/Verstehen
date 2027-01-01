@@ -40,12 +40,43 @@ choices, waiting for review:
   chooser.
 - The invert switch is the card's saved setting, shared by both copies. Alternative: independent. The
   frames, playback state and scroll stay independent.
-- The demo on show stays while the tab is in front and when the learner chose it; a demo that arrived
-  while the learner was elsewhere is the one shown on return (it replaces an earlier choice).
+- The demo on show stays while the tab is in front and when the learner chose it. A demo that arrives while
+  the learner is elsewhere is only added to the list and dots the tab; one docked in the tab stays docked,
+  and with nothing docked the newest is on show on return.
 - A Demos choice left from another session is reset when a lesson's first demo arrives, so the panel
   never switches to it unasked. This touches only lessons.
 - The tab's controls row has zoom like the card; zoom opens the tab's own dialog in place.
 - Remote clients get the tab and its dot, because lesson demos work there.
+
+**One live copy of lesson demos and notebooks ([plan](plans/code-demos.md#one-live-copy-of-a-lesson-demo-or-notebook-as-built)).**
+Approved difference from LearnHarness (see its entry below). Implementer's choices, waiting for review:
+
+- The tab docks the demo it shows when it opens (Conversation setting): opening the Demos or Marimo tab
+  moves the newest, or the chosen, item from its card into the tab, because a second copy is not allowed.
+  Alternative: open empty until the learner presses Move to panel. Consequence: today's tab behavior stays.
+- `scrolling` is left at the browser default on a live demo frame, never changed on a moved frame, and
+  the frame is sized by CSS; `demo-resize` heights are ignored while a demo is docked.
+  Alternative: switch `scrolling` with the place. Consequence: a reload on every move.
+- A hidden docked HTML demo is parked 45 s, one at a time; a notebook scrolled far away is parked 60 s,
+  one at a time; a docked notebook in a hidden tab keeps `sessionTtlSeconds`. These numbers are mine.
+- A browser without `moveBefore` reloads a moved frame (single copy kept). Test browser: Chromium 159;
+  the app's PySide6-WebEngine 6.12 is Chromium 140 per `docs/spikes/pdfjs-viewer.md` (`moveBefore` needs
+  133), but `moveBefore` was not run in the installed app.
+- The Marimo tab sizes itself from the panel's scroll area in script (`fillHeight`), so it fills the
+  panel whether or not the panel container has a fixed height.
+- When a notebook's revision changes while it is docked, the new card starts in the conversation.
+- A move that cannot keep the frame (a notebook that never finished) rebuilds it in the new place.
+- Move to panel and the Side panel setting apply only where the session's kind has the tab and not on the
+  phone (`lessonItems.canMove(panelId, sessionId)`): a Practice session's notebooks stay in the conversation
+  and wait for Load notebook. Move back from a tab shown in the main pane first brings the conversation back.
+- Every frame a card lets go of for good ends its kernel (a reset, a reload, a revision change, a rewind),
+  also one waiting in the parking lot: the lot holds one entry per frame and the item that owns it drops it.
+- The Marimo tab lists every notebook the lesson saved, also those above **Load previous messages**, read
+  from the saved results of the plugin's own tools (`lessonItems.watchSaved`); opening one runs it in the
+  tab without a card, and Move back or closing the tab just ends it. A card that mounts later takes over.
+- Move back from a tab starts a notebook that was running or opening at its card, also without `moveBefore`.
+- The lesson server's `end-session` endpoint waits up to 3 s for the page's connection to be gone before
+  closing; a page still connected keeps its session (the normal reconnect wait ends it later).
 
 **Marimo notebooks in Code sessions ([plan](plans/code-demos.md#marimo-notebooks-as-built)).**
 
@@ -1056,6 +1087,15 @@ stale grade.
 - **Demos tab in lessons.** A teaching session lists its built HTML demos in the right panel's Demos
   tab, shown once there is one; the cards stay in the conversation as in LearnHarness. LearnHarness has
   no side panel tab for demos.
+
+- **One live copy of a lesson demo or notebook, a Marimo tab, and Load notebook.** A lesson's HTML demo
+  or Marimo notebook has one live frame, in its card or in the side panel (**Move to panel**, **Move
+  back**, and the device setting **Show lesson demos in** Conversation or Side panel). Teaching sessions
+  have a **Marimo** tab for the lesson's notebooks. A notebook card starts only on **Load notebook**
+  (except one that arrived while the learner watched), a far-away loaded notebook is stopped after 60 s
+  and its kernel ended at once, and an HTML demo card mounts its frame only after staying within one
+  viewport height for 150 ms (it was two heights, at once). LearnHarness's demos and notebooks run in
+  the card, start on scroll and keep their frame until the card goes.
 
 - **Worker errors appear at dispatch.** Unlike a failure card shown at delivery, the expandable
   error belongs to the attempt that failed. This avoids attributing an old error to a retry.

@@ -24,6 +24,16 @@ See [storage](architecture/store.md#learnharness-import-and-export).
 
 ## Where we are
 
+- **One live copy of lesson demos and notebooks** ([plan](plans/code-demos.md#one-live-copy-of-a-lesson-demo-or-notebook-as-built))
+  is built on `t3/one-live-demo`: each demo or notebook has one live frame in its card or the side panel
+  (**Move to panel**, **Move back**, **Show**), the device setting **Show lesson demos in**, a **Marimo**
+  tab for lesson notebooks, **Load notebook** on notebook cards, and the lesson server ends a let-go
+  notebook's kernel at once. Review fixes: items move only where the session has the tab, one parked
+  owner per frame, reset/reload end the old kernel, Move back from the main pane brings the conversation
+  back, the Marimo tab lists notebooks above Load previous messages, and an arrival never undocks. Unit, layout and plugin tests pass (browser tests for the docking, the
+  plugin and the layout; real-marimo server tests need `VERSTEHEN_MARIMO_PYTHON`). The verify flows are
+  extended but not run (browser flows were not asked for), so no screenshots exist, and the installed
+  app (its QtWebEngine's `moveBefore`) is not checked.
 - **Demos tab in lessons** ([plan](plans/code-demos.md#demos-tab-in-lessons-as-built), step 3) is built:
   a teaching session lists its built HTML demos in a **Demos** tab beside the conversation's cards,
   with the card's controls and Send to teacher. A new demo only dots the tab. Unit and layout tests

@@ -5,6 +5,7 @@
 	import DemoCard from './demo-card.svelte';
 	import ResultDetails from './result-details.svelte';
 	import VisualCard from './visual-card.svelte';
+	import type { LessonDemos } from './lesson-demos.svelte.js';
 	import { markerCard } from './jobs.js';
 
 	let {
@@ -12,13 +13,16 @@
 		preview = false,
 		inverted,
 		oninvert,
-		onsenderror
+		onsenderror,
+		lesson
 	}: {
 		entry: Entry;
 		preview?: boolean;
 		inverted: boolean;
 		oninvert: (value: boolean) => void;
 		onsenderror?: (text: string) => void;
+		/** The teaching lesson whose Demos tab can hold this card's demo. */
+		lesson?: LessonDemos | null;
 	} = $props();
 	const card = $derived(markerCard(entry));
 </script>
@@ -56,7 +60,14 @@
 {:else if card?.type === 'visual'}
 	<VisualCard result={card.result} {inverted} {oninvert} />
 {:else if card?.type === 'demo'}
-	<DemoCard result={card.result} {inverted} {oninvert} {onsenderror} />
+	<DemoCard
+		result={card.result}
+		{inverted}
+		{oninvert}
+		{onsenderror}
+		lesson={lesson ?? undefined}
+		id={entry.entry_id}
+	/>
 {:else if card?.type === 'aborted'}
 	<div
 		data-testid="job-aborted-badge"

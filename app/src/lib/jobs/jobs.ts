@@ -209,10 +209,13 @@ export function reduceDemoBridgeState(state: DemoBridgeState, data: unknown): De
 	return state;
 }
 
-/** How far above and below the transcript viewport a demo frame stays loaded: twice its height. */
+/** How far above and below the transcript viewport a demo frame stays loaded: its height. */
 export function demoLoadMargin(viewportHeight: number): string {
-	return `${Math.round(viewportHeight * 2)}px 0px`;
+	return `${Math.round(viewportHeight)}px 0px`;
 }
+
+/** A card must stay near this long before its frame starts, so a quick scroll starts nothing. */
+export const DEMO_NEAR_MS = 150;
 
 /** Whether a demo card keeps its iframe mounted: near the viewport, or zoomed (never unloaded). */
 export function demoFrameMounted(near: boolean, zoomed: boolean): boolean {

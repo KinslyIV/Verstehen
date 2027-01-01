@@ -12,8 +12,22 @@ export interface ToolRenderer {
 			result?: { text: string; details: unknown; isError: boolean };
 			stopped: boolean;
 			signal: AbortSignal;
+			/** The session the call belongs to; empty when the card is shown outside a session. */
+			sessionId: string;
+			/** The call's id: one card per call, the same across remounts. */
+			toolCallId: string;
+			/** The result came in while this session was on screen, not from the saved lesson. */
+			arrived: boolean;
 		}
 	): void | Cleanup | Promise<void | Cleanup>;
+}
+
+/** A call to a plugin's tool that has a result, as the lesson saved it. */
+export interface SavedToolCall {
+	toolCallId: string;
+	toolName: string;
+	input: unknown;
+	result: { text: string; details: unknown; isError: boolean };
 }
 
 export interface ViewRegistration {
@@ -38,6 +52,8 @@ export interface PanelRegistration {
 	/** Trusted SVG markup. */
 	icon: string;
 	sessions: PanelSession[];
+	/** The tab is absent from a session until the plugin calls `setPanelAvailable` for it. */
+	onDemand?: boolean;
 	mount(
 		container: HTMLElement,
 		context: PanelMountContext
@@ -50,7 +66,12 @@ export interface PanelItem {
 	sessionId: string;
 	itemId: string;
 	label: string;
+	/** `false` only dots the tab; a closed panel does not open. Default `true`. */
+	opens?: boolean;
 }
+
+/** Where this device shows a lesson's interactive items: beside the lesson text or in the side panel. */
+export type LessonItemPlacement = 'conversation' | 'panel';
 
 export type ActionContext =
 	| { placement: 'sidebar'; surface: 'sidebar' }
@@ -268,6 +289,33 @@ export interface PluginAppControls {
 	): Promise<AttachImagesResult>;
 	/** Shows **Send to Drawing Pad** on figures until the plugin stops or the callback is called. */
 	registerDrawingPadSender(sender: DrawingPadSender): () => void;
+	/** Where the learner shows a lesson's demos and notebooks, and whether they can go to the side panel. */
+	readonly lessonItems: {
+		/** `conversation` or `panel`; `conversation` wherever the item cannot move (see `canMove`). */
+		placement(panelId: string, sessionId: string): LessonItemPlacement;
+		/** False on the phone and in a session of a kind the panel is not registered for: nowhere to move to. */
+		canMove(panelId: string, sessionId: string): boolean;
+		/** Calls `listener` when either changes. */
+		onChange(listener: () => void): () => void;
+		/** Calls `listener` now, and whenever the lesson on screen (or its saved calls to these tools, oldest first,
+		 * old messages the thread has not shown yet included) changes; `sessionId` is null with no session open.
+		 */
+		watchSaved(
+			toolNames: string[],
+			listener: (sessionId: string | null, calls: SavedToolCall[]) => void
+		): () => void;
+	};
+	/** Whether the panel's tab can be on screen: the side panel is open, or the tab was moved to the main pane. */
+	panelHosted(panelId: string): boolean;
+	onPanelHostChange(panelId: string, listener: (hosted: boolean) => void): () => void;
+	/** Calls `listener` just before the app removes `element` or an ancestor of it, while it is still on the page.
+	 * Live content (an iframe) moved elsewhere then keeps running; after the removal it would restart.
+	 */
+	onBeforeRemoval(element: HTMLElement, listener: () => void): () => void;
+	/** Brings the conversation back to the main pane when a tab is shown there instead of it. */
+	showConversation(): void;
+	/** Opens the panel's tab for the open session and shows `itemId` in it, as if the learner opened it. */
+	openPanel(panelId: string, sessionId: string, itemId?: string): void;
 }
 
 export type AppEventName = 'turn-settled' | 'session-leaving';
@@ -284,6 +332,8 @@ export interface PluginFrontendContext {
 	registerView(view: ViewRegistration): () => void;
 	registerPanel(panel: PanelRegistration): () => void;
 	announceItem(item: PanelItem): void;
+	/** Shows or hides an `onDemand` panel's tab for one session. */
+	setPanelAvailable(panelId: string, sessionId: string, available: boolean): void;
 	registerAction(action: ActionRegistration): () => void;
 	placeAction(placement: PlacementRegistration): () => void;
 	registerSettings(settings: SettingsRowsProps): WidgetHandle<SettingsRowsProps>;

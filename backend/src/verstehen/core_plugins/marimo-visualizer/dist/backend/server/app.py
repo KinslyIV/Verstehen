@@ -19,6 +19,7 @@ from .assets import page_assets
 from .normalizer import normalize_source
 from .perimeter import LocalPerimeter
 from .private_api import HOST, TOKEN, health_endpoint, is_authorized, limited_json
+from .sessions import SESSION_ID, Sessions
 from .shutdown import serve_owned
 from .validation import MAX_SOURCE_BYTES, validate
 from .validators import Validators
@@ -35,6 +36,15 @@ def create_app(
         return is_authorized(request, secret)
 
     health = health_endpoint(secret, validators)
+    sessions = Sessions()
+
+    async def end_session(request):
+        if not authorized(request):
+            return JSONResponse({"ok": False}, status_code=403)
+        session_id = request.path_params["session"]
+        if not SESSION_ID.fullmatch(session_id):
+            return JSONResponse({"error": "Not a session id"}, status_code=400)
+        return JSONResponse({"closed": await sessions.end(session_id)})
 
     async def source_request(request):
         if not authorized(request):
@@ -74,7 +84,11 @@ def create_app(
             html_head=bridge,
             asset_url=asset_root,
         )
-        .with_dynamic_directory(path="/nb", directory=str(data_dir / "notebooks"))
+        .with_dynamic_directory(
+            path="/nb",
+            directory=str(data_dir / "notebooks"),
+            middleware=[sessions.keep],
+        )
         .build()
     )
     private = Starlette(
@@ -82,6 +96,7 @@ def create_app(
             Route("/lh-api/health", health),
             Route("/lh-api/validate", source_request, methods=["POST"]),
             Route("/lh-api/normalize", source_request, methods=["POST"]),
+            Route("/lh-api/end-session/{session}", end_session, methods=["POST"]),
             Mount(asset_root, app=marimo_files(immutable=False)),
             Mount(math_root, app=math_files(immutable=False)),
             Mount("/", app=notebooks),

@@ -47,8 +47,8 @@ test('demo_frame_mounts_near_the_viewport_and_never_unloads_while_zoomed', () =>
 	expect(demoFrameMounted(false, true)).toBe(true);
 });
 
-test('demo_load_margin_is_twice_the_viewport_height', () => {
-	expect(demoLoadMargin(600)).toBe('1200px 0px');
+test('demo_load_margin_is_one_viewport_height', () => {
+	expect(demoLoadMargin(600)).toBe('600px 0px');
 });
 
 test('annotation_embeds_only_the_image_placeholder_and_svg_is_an_image', () => {
