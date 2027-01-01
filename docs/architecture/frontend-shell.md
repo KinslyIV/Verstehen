@@ -370,8 +370,7 @@ Linux desktop only (`local/background.py`); the switch is **Settings → Appeara
   notification says the window cannot be opened.
 - **Quitting** (`local/quitting.py`). Every window is asked to close (`close-window`) and saves its
   notes as for a normal close; one whose note cannot be saved stays, comes forward, and the quit is
-  given up, even a forced one. A forced quit does not wait for a window that never answers (60 s
-  otherwise). Opening a window calls off a waiting quit.
+  given up, even a forced one. If a window never answers within 60 s, a forced quit stops the backend anyway (an unresponsive window process is left alone). Opening a window calls off a waiting quit.
 - **Outside the app.** The desktop entry's **Quit Verstehen** action runs `verstehen quit --notify`
   (`verstehen quit [--force]`). It refuses while work is unfinished unless forced, and never starts
   a backend. Quitting does not disable anything: the next external client starts a backend again.

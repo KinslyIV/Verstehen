@@ -20,6 +20,10 @@ def still_working(unfinished: list[str]) -> str:
     return "Still working: " + ", ".join(unfinished) + "."
 
 
+async def _refuse(reason: str) -> str | None:
+    return reason
+
+
 class Quitting:
     """One quit at a time. `waiting` is true while it waits for work to finish."""
 
@@ -40,6 +44,8 @@ class Quitting:
 
     def start(self, mode: QuitMode) -> asyncio.Task[str | None]:
         """Begin quitting; the task answers why it didn't, or None once the server is stopping."""
+        if mode == "if-finished" and (work := self._unfinished()):
+            return asyncio.create_task(_refuse(still_working(work)))
         if self._task and not self._task.done():
             # A forced quit replaces one that still waits; anything else joins it.
             if not (mode == "now" and self._mode != "now"):
@@ -89,17 +95,33 @@ class Quitting:
 
     async def _close_windows(self) -> bool | None:
         """True once every window is gone, False if one refused, None if one never answered."""
+        tasks: list[asyncio.Task[bool]] = [
+            asyncio.create_task(self._close(link))
+            for link in self._control.windows.links()
+        ]
         try:
             async with asyncio.timeout(CLOSE_SECONDS):
-                closed = await asyncio.gather(
-                    *(self._close(link) for link in self._control.windows.links())
-                )
-                if not all(closed):
-                    return False
+                for completed in asyncio.as_completed(tasks):
+                    if not await completed:
+                        return False
                 while self._control.windows.count:
                     await asyncio.sleep(0.05)
         except TimeoutError:
+            if any(
+                task.done()
+                and not task.cancelled()
+                and task.exception() is None
+                and not task.result()
+                for task in tasks
+            ):
+                return False
             return None
+        finally:
+            pending = [task for task in tasks if not task.done()]
+            for task in pending:
+                task.cancel()
+            if pending:
+                await asyncio.gather(*pending, return_exceptions=True)
         return True
 
     async def _close(self, link: WindowLink) -> bool:

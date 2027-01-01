@@ -260,3 +260,104 @@ def test_turning_the_switch_off_removes_the_icon_at_once(
             await backend.background.close()
 
     asyncio.run(scenario())
+
+
+def test_a_refusing_window_beats_an_unresponsive_window_even_on_forced_quit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr(quitting, "CLOSE_SECONDS", 5.0)
+
+    async def scenario() -> None:
+        backend = Backend(tmp_path)
+        backend.open_window("one").keeps_open = True
+        backend.open_window("two")
+        backend.control.windows.links()[1]._send = lambda message: None
+        answer = await asyncio.wait_for(backend.background.start_quit("now"), 1.0)
+        assert answer == quitting.NOTE_KEPT
+        assert backend.stopped == 0
+
+    asyncio.run(scenario())
+
+
+def test_if_finished_quit_refuses_immediately_while_quit_when_finished_waits(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr(quitting, "POLL_SECONDS", 0.01)
+
+    async def scenario() -> None:
+        backend = Backend(tmp_path)
+        backend.work = ["a reply"]
+        pending = backend.background.start_quit("when-finished")
+        try:
+            refusal = await asyncio.wait_for(
+                backend.background.start_quit("if-finished"), 1.0
+            )
+            assert refusal == "Still working: a reply."
+            assert not pending.done()
+            assert backend.background.status().quit_pending
+        finally:
+            pending.cancel()
+            await asyncio.gather(pending, return_exceptions=True)
+
+    asyncio.run(scenario())
+
+
+@needs_dbus
+def test_concurrent_tray_starts_leave_no_icon_after_turning_off(
+    tmp_path: Path,
+    session_bus: str,  # noqa: F811
+):
+    async def scenario() -> None:
+        async with TrayHost(session_bus) as bar:
+            await bar.watch()
+            backend = Backend(tmp_path, on=True)
+            await backend.background.load()
+            backend.background.window_attached()
+            await until(lambda: backend.background.status().tray == "shown")
+            assert len(await bar.items()) == 1
+            await backend.background.set_keep_running(False)
+            async with asyncio.timeout(5):
+                while await bar.items():
+                    await asyncio.sleep(0.01)
+            await backend.background.close()
+
+    asyncio.run(scenario())
+
+
+@needs_dbus
+def test_left_clicking_the_tray_calls_off_a_waiting_quit_even_with_a_window_open(
+    tmp_path: Path,
+    session_bus: str,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+):
+    monkeypatch.setattr(quitting, "POLL_SECONDS", 0.01)
+
+    async def scenario() -> None:
+        async with TrayHost(session_bus) as bar:
+            await bar.watch()
+            backend = Backend(tmp_path)
+            background = backend.background
+            await background.set_keep_running(True)
+            try:
+                await until(lambda: background.status().tray == "shown")
+                [name] = await bar.items()
+                window = backend.open_window()
+                background.window_attached()
+                backend.work = ["a reply"]
+                await bar.click(name, "Quit when finished")
+                assert background.status().quit_pending
+                await bar.activate(name, token="raise-token")
+                await until(
+                    lambda: (
+                        window.raised == ["raise-token"]
+                        and not background.status().quit_pending
+                    )
+                )
+                backend.work = []
+                await asyncio.sleep(0.05)
+                assert backend.stopped == 0
+                assert backend.control.windows.count == 1
+            finally:
+                await background.close()
+
+    asyncio.run(scenario())

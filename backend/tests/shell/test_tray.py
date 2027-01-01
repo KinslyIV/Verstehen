@@ -1,6 +1,8 @@
 import asyncio
 from pathlib import Path
 
+import pytest
+
 from backend.tests.shell.tray_support import (
     TrayHost,
     needs_dbus,
@@ -126,5 +128,28 @@ def test_without_a_session_bus_the_tray_does_not_start(monkeypatch, tmp_path: Pa
             await icon.tray.stop()
             return
         raise AssertionError("connected to a bus that does not exist")
+
+    asyncio.run(scenario())
+
+
+def test_a_failed_or_cancelled_tray_start_closes_its_bus_connection(
+    session_bus: str,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+):
+    async def fail_register(self: Tray) -> None:
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(Tray, "_register", fail_register)
+
+    async def scenario() -> None:
+        async with TrayHost(session_bus) as bar:
+            await bar.watch()
+            icon = Icon()
+            with pytest.raises(RuntimeError, match="boom"):
+                await icon.tray.start()
+            assert icon.tray._bus is None
+            assert not icon.tray.connected
+            assert not icon.tray.registered
+            assert await bar.items() == []
 
     asyncio.run(scenario())

@@ -33,7 +33,7 @@ LearnHarness has no desktop app). Choices made where the brief was silent:
   section. Consequence: no new section for one row.
 - **Quit now** overrides unfinished work but never an unsaved note: a window that cannot save stays
   and the quit is given up. Alternative: force everything. Consequence: a second step after a
-  conflict. A window that never answers is still ended by a forced quit.
+  conflict. If a window never answers within 60 s, a forced quit stops the backend anyway (leaving that unresponsive window process to be closed by the user).
 - A waiting quit can be called off (**Don't quit**), and opening a window calls it off.
   Alternative: final once chosen. Consequence: reopening the app never gets closed under the learner.
 - The desktop action passes `--notify`, so a refusal shows as a notification. Alternative: silent.

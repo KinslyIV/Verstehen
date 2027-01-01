@@ -45,6 +45,7 @@ class Background:
         self._released = asyncio.Event()
         self._released.set()
         self._switching = asyncio.Lock()
+        self._tray_lock = asyncio.Lock()
         self._tasks: set[asyncio.Task[None]] = set()
         self.launcher = WindowLauncher(control, data_dir)
         self.quitting = Quitting(control, self._unfinished, stop, self._changed)
@@ -103,40 +104,59 @@ class Background:
                 await self._show_tray()
             else:
                 self.quitting.cancel()
+                await self._cancel_tray_tasks()
                 await self._hide_tray()
         self._changed()
 
     async def _show_tray(self) -> None:
-        if self.tray is not None and self.tray.connected:
-            return
-        if not os.environ.get("DBUS_SESSION_BUS_ADDRESS"):
-            logger.info("No tray: there is no session bus")
-            return
-        try:
-            from verstehen.local.tray import Tray
+        async with self._tray_lock:
+            if not self.keep_running:
+                return
+            if self.tray is not None and self.tray.connected:
+                return
+            if self.tray is not None:
+                await self.tray.stop()
+                self.tray = None
+            if not os.environ.get("DBUS_SESSION_BUS_ADDRESS"):
+                logger.info("No tray: there is no session bus")
+                return
+            try:
+                from verstehen.local.tray import Tray
 
-            tray = Tray(
-                icons_directory(),
-                self._menu,
-                self._chosen,
-                self.launcher.open,
-                self._changed,
-            )
-            await tray.start()
-        except Exception:
-            logger.warning("No tray: the session bus did not answer", exc_info=True)
-            return
-        # The switch may have gone off while connecting.
-        if not self.keep_running:
-            await tray.stop()
-            return
-        self.tray = tray
+                tray = Tray(
+                    icons_directory(),
+                    self._menu,
+                    self._chosen,
+                    self._open_window,
+                    self._changed,
+                )
+                await tray.start()
+            except Exception:
+                logger.warning("No tray: the session bus did not answer", exc_info=True)
+                return
+            # The switch may have gone off while connecting.
+            if not self.keep_running:
+                await tray.stop()
+                return
+            self.tray = tray
         self._changed()
 
     async def _hide_tray(self) -> None:
-        tray, self.tray = self.tray, None
-        if tray is not None:
-            await tray.stop()
+        async with self._tray_lock:
+            tray, self.tray = self.tray, None
+            if tray is not None:
+                await tray.stop()
+
+    async def _cancel_tray_tasks(self) -> None:
+        tasks = list(self._tasks)
+        for task in tasks:
+            task.cancel()
+        if tasks:
+            await asyncio.gather(*tasks, return_exceptions=True)
+
+    def _open_window(self, token: str | None = None) -> None:
+        self.quitting.cancel()
+        self.launcher.open(token)
 
     def _menu(self) -> list[MenuEntry]:
         from verstehen.local.tray import MenuEntry
@@ -163,9 +183,8 @@ class Background:
 
     def _chosen(self, entry: int) -> None:
         if entry == OPEN:
-            self.quitting.cancel()
             token = self.tray.item.take_token() if self.tray else None
-            self.launcher.open(token)
+            self._open_window(token)
         elif entry == QUIT:
             # A menu drawn before work began must not end it: show the choices instead.
             if not self._unfinished():
@@ -214,7 +233,6 @@ class Background:
     async def close(self) -> None:
         """Remove the icon as the server begins to stop."""
         self.release.cancel()
-        for task in list(self._tasks):
-            task.cancel()
-        await asyncio.gather(*self._tasks, return_exceptions=True)
+        self._hold(False)
+        await self._cancel_tray_tasks()
         await self._hide_tray()

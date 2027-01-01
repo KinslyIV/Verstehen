@@ -293,20 +293,24 @@ class Tray:
 
     async def start(self) -> None:
         """Connect and register; raises if there is no session bus."""
-        async with asyncio.timeout(CONNECT_SECONDS):
-            bus = self._bus = await MessageBus(bus_type=BusType.SESSION).connect()
-            self.connected = True
-            bus.export(ITEM_PATH, self.item)
-            bus.export(MENU_PATH, self.menu)
-            await bus.request_name(self._name)
-            bus.add_message_handler(self._received)
-            await self._call_bus(
-                "AddMatch",
-                f"type='signal',sender='{BUS}',interface='{BUS}',"
-                f"member='NameOwnerChanged',arg0='{WATCHER}'",
-            )
-            if (await self._call_bus("NameHasOwner", WATCHER)) == [True]:
-                await self._register()
+        try:
+            async with asyncio.timeout(CONNECT_SECONDS):
+                bus = self._bus = await MessageBus(bus_type=BusType.SESSION).connect()
+                self.connected = True
+                bus.export(ITEM_PATH, self.item)
+                bus.export(MENU_PATH, self.menu)
+                await bus.request_name(self._name)
+                bus.add_message_handler(self._received)
+                await self._call_bus(
+                    "AddMatch",
+                    f"type='signal',sender='{BUS}',interface='{BUS}',"
+                    f"member='NameOwnerChanged',arg0='{WATCHER}'",
+                )
+                if (await self._call_bus("NameHasOwner", WATCHER)) == [True]:
+                    await self._register()
+        except BaseException:
+            await self.stop()
+            raise
         self._spawn(self._watch_disconnect(bus))
 
     async def _call_bus(self, member: str, argument: str) -> list:
@@ -376,9 +380,11 @@ class Tray:
     async def stop(self) -> None:
         """Remove the icon; dropping the connection also drops its name."""
         self.connected = self.registered = False
-        for task in list(self._tasks):
+        tasks = list(self._tasks)
+        for task in tasks:
             task.cancel()
-        await asyncio.gather(*self._tasks, return_exceptions=True)
+        if tasks:
+            await asyncio.gather(*tasks, return_exceptions=True)
         if self._bus is not None:
             self._bus.disconnect()
             self._bus = None
