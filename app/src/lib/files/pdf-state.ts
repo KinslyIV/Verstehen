@@ -12,6 +12,9 @@ export const clampZoom = (zoom: number) => Math.min(Math.max(zoom, MIN_ZOOM), MA
 export const zoomIn = (zoom: number) => clampZoom(zoom * ZOOM_STEP);
 export const zoomOut = (zoom: number) => clampZoom(zoom / ZOOM_STEP);
 
+/** Where the learner is reading: how far down `page` the view's top is (0..1), and the page number shown. */
+export type PdfPlace = { page: number; into: number; shown: number };
+
 /** Scale at which a page of `pageWidth` points fills `containerWidth` minus padding. */
 export const fitWidthScale = (containerWidth: number, pageWidth: number) =>
 	clampZoom((containerWidth - PAGE_PADDING) / pageWidth);

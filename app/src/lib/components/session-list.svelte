@@ -638,7 +638,7 @@
 					'h-full w-full min-w-0 bg-transparent pl-8 text-[13px] text-foreground outline-none placeholder:transition-colors coarse:text-base',
 					searchActive
 						? 'cursor-text placeholder:text-muted-foreground/70'
-						: 'cursor-pointer placeholder:text-muted-foreground group-hover/search:placeholder:text-foreground',
+						: 'cursor-pointer [--hint:var(--muted-foreground)] group-hover/search:[--hint:var(--foreground)] placeholder:text-(--hint)',
 					query ? 'pr-8 coarse:pr-11' : searchActive ? 'pr-2' : 'pr-20 coarse:pr-2'
 				)}
 				onfocus={() => (searchFocused = true)}

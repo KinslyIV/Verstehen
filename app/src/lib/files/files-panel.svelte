@@ -300,6 +300,8 @@
 								path={active.path}
 								page={active.page}
 								zoom={active.zoom}
+								place={files.placeOf(active.path)}
+								onplacechange={(place) => files.keepPlace(active.path, place)}
 								jumpToken={files.jump?.path === active.path ? files.jump.token : 0}
 								onstatechange={update}
 								onclose={close}
