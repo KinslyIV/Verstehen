@@ -400,6 +400,79 @@ test('resizing_the_viewer_keeps_the_same_place_on_the_page', async () => {
 	expect(savedPages(onstatechange).at(-1)).toBe(79);
 });
 
+test('a_resize_stretches_the_drawn_page_and_redraws_it_once_the_size_settles', async () => {
+	const proxy = await pageProxyPrototype();
+	const screen = await mount();
+	const host = screen.container as HTMLElement;
+	const first = () => host.querySelector<HTMLElement>('[data-page-number="1"]')!;
+	const drawnWidth = (selector: string) =>
+		first().querySelector(selector)!.getBoundingClientRect().width;
+	await expect
+		.poll(() => first().querySelector('.textLayer span'), { timeout: 10_000 })
+		.toBeTruthy();
+	await frames();
+	const before = first().querySelector('canvas')!;
+	const render = vi.spyOn(proxy, 'render');
+	for (const width of [360, 320, 280]) {
+		host.style.width = `${width}px`;
+		await frames(2);
+		const pageWidth = first().getBoundingClientRect().width;
+		expect(first().querySelector('canvas')).toBe(before);
+		expect(before.width).toBeGreaterThan(0);
+		expect(Math.abs(drawnWidth('canvas') - pageWidth)).toBeLessThan(2);
+		expect(Math.abs(drawnWidth('.textLayer') - pageWidth)).toBeLessThan(2);
+	}
+	expect(render).not.toHaveBeenCalled();
+	await expect.poll(() => first().querySelector('canvas') !== before).toBe(true);
+	expect(before.width).toBe(0);
+	expect(first().querySelector('canvas')!.style.width).toBe(first().style.width);
+	expect(first().querySelectorAll('canvas, .textLayer')).toHaveLength(2);
+	await frames(8);
+	expect(render.mock.calls.length).toBeLessThanOrEqual(3);
+});
+
+test('a_resize_keeps_a_rotated_text_layer_on_its_page', async () => {
+	vi.mocked(api.sessionFileContentUrl).mockReturnValue(
+		pdfUrl(buildPdf(defaultTexts, '/Rotate 90'))
+	);
+	const screen = await mount();
+	const host = screen.container as HTMLElement;
+	const first = () => host.querySelector<HTMLElement>('[data-page-number="1"]')!;
+	await expect
+		.poll(() => first().querySelector('.textLayer span'), { timeout: 10_000 })
+		.toBeTruthy();
+	await frames();
+	host.style.width = '300px';
+	await frames(2);
+	const box = first().getBoundingClientRect();
+	const layer = first().querySelector('.textLayer')!.getBoundingClientRect();
+	for (const side of ['x', 'y', 'width', 'height'] as const)
+		expect(Math.abs(layer[side] - box[side])).toBeLessThan(2);
+});
+
+test('a_page_scrolled_into_view_gets_its_text_layer_once_scrolling_pauses', async () => {
+	vi.mocked(api.sessionFileContentUrl).mockReturnValue(
+		pdfUrl(buildPdf(Array.from({ length: 30 }, (_, i) => `Page ${i + 1}`)))
+	);
+	const screen = await mount();
+	const pageEl = (number: number) =>
+		screen.container.querySelector<HTMLElement>(`[data-page-number="${number}"]`)!;
+	await expect
+		.poll(() => pageEl(1).querySelector('.textLayer span'), { timeout: 10_000 })
+		.toBeTruthy();
+	const scroller = screen.container.querySelector<HTMLElement>('[data-testid="pdf-scroller"]')!;
+	for (let step = 0; step < 24; step++) {
+		scroller.scrollTop += pageEl(1).offsetHeight / 4;
+		await new Promise((done) => setTimeout(done, 40));
+	}
+	const reached = Number(readingPlace(screen).page);
+	expect(pageEl(reached + 1).querySelector('canvas')).toBeTruthy();
+	expect(pageEl(reached + 1).querySelector('.textLayer span')).toBeNull();
+	await expect
+		.poll(() => pageEl(reached + 1).querySelector('.textLayer span')?.textContent)
+		.toContain('Page');
+});
+
 test('a_reopened_viewer_lands_at_the_place_kept_within_the_page', async () => {
 	const onplacechange = vi.fn();
 	vi.mocked(api.sessionFileContentUrl).mockReturnValue(

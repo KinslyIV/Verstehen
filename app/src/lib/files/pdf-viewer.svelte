@@ -92,6 +92,8 @@
 	const RENDER_BUFFER = 2;
 	const UNLOAD_DISTANCE = 3;
 	const SEARCH_DELAY_MS = 250;
+	const RESIZE_SETTLE_MS = 150;
+	const SCROLL_SETTLE_MS = 150;
 	const AREA_FAILED = 'That area could not be captured. Try again.';
 	const COPY_FAILED = 'The picture could not be copied. Try again.';
 	const COPY_DENIED = 'Your browser or system did not allow copying the picture.';
@@ -136,6 +138,8 @@
 	/** The reading place, as a page and a fraction so that it survives a change of scale. */
 	let reading: PdfPlace = { page: 1, into: 0, shown: 1 };
 	let handledJump = untrack(() => jumpToken);
+	let redrawTimer: ReturnType<typeof setTimeout> | undefined;
+	let scrolledAt = -Infinity;
 
 	const numPages = $derived(doc?.numPages ?? 0);
 	const activeMatch = $derived(
@@ -216,6 +220,7 @@
 			controller.abort(ABORTED);
 			observer?.disconnect();
 			observer = undefined;
+			clearTimeout(redrawTimer);
 			for (const number of [...rendered.keys()]) unloadPage(number);
 			visible.clear();
 			textIndex?.cancel();
@@ -324,7 +329,9 @@
 				'--total-scale-factor',
 				String(entry.scale * pdfPage.userUnit)
 			);
-			element.replaceChildren(canvas, textContainer);
+			// A page drawn at an earlier size keeps that picture, stretched, until the new one is ready.
+			const redraw = element.childElementCount > 0;
+			if (!redraw) element.append(canvas);
 			const task = pdfPage.render({
 				canvas,
 				viewport,
@@ -337,8 +344,21 @@
 			});
 			entry.task = task;
 			entry.textLayer = textLayer;
-			await Promise.all([task.promise, textLayer.render()]);
+			// Built detached: a measurement in the live page restyles it after every inserted span.
+			const text = scrollSettled().then(async () => {
+				if (entry.cancelled) return;
+				await textLayer.render();
+				if (entry.cancelled || redraw) return;
+				element.append(textContainer);
+				stretch(element);
+			});
+			await Promise.all([task.promise, text]);
 			if (entry.cancelled) return;
+			if (redraw) {
+				releaseCanvases(element);
+				element.replaceChildren(canvas, textContainer);
+			}
+			stretch(element);
 			entry.ready = true;
 			const mark = highlightPage(number);
 			if (pendingRevealPage === number) {
@@ -347,6 +367,17 @@
 			}
 		} catch {
 			if (!entry.cancelled) unloadPage(number);
+		}
+	}
+
+	/** Text layers wait for the learner's scrolling to pause, unless text is being selected. */
+	async function scrollSettled() {
+		for (;;) {
+			const wait = scrolledAt + SCROLL_SETTLE_MS - performance.now();
+			const selection = window.getSelection();
+			const selectingText = !selection?.isCollapsed && scroller?.contains(selection!.anchorNode);
+			if (wait <= 0 || selectingText) return;
+			await new Promise((done) => setTimeout(done, wait));
 		}
 	}
 
@@ -394,20 +425,54 @@
 		jumpTo(match.page);
 	}
 
-	function unloadPage(number: number) {
-		const entry = rendered.get(number);
-		if (!entry) return;
+	function stopRender(entry: RenderedPage) {
 		entry.cancelled = true;
 		entry.task?.cancel();
 		entry.textLayer?.cancel();
-		const element = pageEls[number - 1];
-		for (const canvas of element?.querySelectorAll('canvas') ?? []) {
+	}
+
+	function releaseCanvases(element: HTMLElement) {
+		for (const canvas of element.querySelectorAll('canvas')) {
 			canvas.width = 0;
 			canvas.height = 0;
 		}
+	}
+
+	function unloadPage(number: number) {
+		const entry = rendered.get(number);
+		if (!entry) return;
+		stopRender(entry);
+		const element = pageEls[number - 1];
+		if (element) releaseCanvases(element);
 		element?.replaceChildren();
 		entry.pdfPage?.cleanup();
 		rendered.delete(number);
+	}
+
+	/** Fits what is drawn to the page's size now. `scale` adds to a rotated layer's `transform`. */
+	function stretch(element: HTMLElement) {
+		const canvas = element.querySelector('canvas');
+		if (!canvas) return;
+		const factor = parseFloat(element.style.width) / parseFloat(canvas.style.width);
+		for (const child of element.children as HTMLCollectionOf<HTMLElement>) {
+			child.style.transformOrigin = '0 0';
+			child.style.scale = factor === 1 ? '' : String(factor);
+		}
+	}
+
+	/** Draws the pages again at the current scale; pages out of view are only dropped. */
+	function redrawPages() {
+		for (const [number, entry] of [...rendered]) {
+			if (entry.scale === scale) continue;
+			if (!visible.has(number)) {
+				unloadPage(number);
+				continue;
+			}
+			stopRender(entry);
+			rendered.delete(number);
+			void renderPage(number);
+		}
+		syncRendering();
 	}
 
 	function scrollToPage(number: number) {
@@ -436,6 +501,7 @@
 				if (Math.abs(scroller.scrollTop - programmaticScrollTop) < 2) return;
 				programmaticScrollTop = null;
 			}
+			scrolledAt = performance.now();
 			const probe = scroller.scrollTop + scroller.clientHeight / 3;
 			let found = 1;
 			for (let index = 0; index < pageEls.length; index++) {
@@ -450,7 +516,7 @@
 		});
 	}
 
-	async function setScale(next: number, fit: boolean) {
+	async function setScale(next: number, fit: boolean, settleMs = 0) {
 		if (!scroller) return;
 		const clamped = clampZoom(next);
 		if (fitting === fit && Math.abs(scale - clamped) < 0.001) return;
@@ -458,10 +524,12 @@
 		fitting = fit;
 		scale = clamped;
 		onstatechange({ zoom: fit ? undefined : scale });
-		for (const number of [...rendered.keys()]) unloadPage(number);
+		clearTimeout(redrawTimer);
 		await tick();
+		for (const number of rendered.keys()) stretch(pageEls[number - 1]);
 		restorePlace(kept);
-		syncRendering();
+		if (settleMs) redrawTimer = setTimeout(redrawPages, settleMs);
+		else redrawPages();
 	}
 
 	$effect(() => {
@@ -469,7 +537,7 @@
 		const resize = new ResizeObserver(() => {
 			// Hidden (another tab, or a closed panel): the layout and the place stay as they are.
 			if (!scroller?.clientWidth) return;
-			if (untrack(() => fitting)) void setScale(fitScale(), true);
+			if (untrack(() => fitting)) void setScale(fitScale(), true, RESIZE_SETTLE_MS);
 			restorePlace(reading);
 		});
 		resize.observe(scroller);
