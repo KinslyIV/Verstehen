@@ -122,6 +122,15 @@ for (const theme of ['dark', 'light']) {
 	}
 }
 
+test('formula_exponents_and_indices_are_smaller_than_their_base', async () => {
+	await render(Assistant, { content: String.raw`$x^2 + y_i$` });
+	const size = (element: Element) => parseFloat(getComputedStyle(element).fontSize);
+	const base = size(document.querySelector('.katex-html')!);
+	const scripts = [...document.querySelectorAll('.katex-html .mtight > .mord')];
+	expect(scripts).toHaveLength(2);
+	for (const script of scripts) expect(size(script)).toBeCloseTo(base * 0.7, 1);
+});
+
 test('mermaid_renders_a_valid_graph', async () => {
 	const { renderMermaid } = await import('#lib/markdown/mermaid-render.js');
 	const svg = await renderMermaid('graph LR\n A --> B');

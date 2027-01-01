@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import base64
+import hashlib
+import re
 from typing import Any, assert_never
 
 from pydantic_ai._file_input import registered_media_type
@@ -28,6 +30,16 @@ from pydantic_ai.messages import (
 from pydantic_ai.models import Model
 
 type Block = dict[str, Any]
+
+# What Claude accepts as a tool call id.
+_CALL_ID = re.compile(r"[a-zA-Z0-9_-]+")
+
+
+def _call_id(call_id: str) -> str:
+    """An id Claude accepts: its own unchanged, another provider's hashed the same way every time."""
+    if _CALL_ID.fullmatch(call_id):
+        return call_id
+    return "call_" + hashlib.sha256(call_id.encode()).hexdigest()[:32]
 
 
 def _text(text: str) -> Block:
@@ -70,7 +82,7 @@ def _tool_result(part: ToolReturnPart) -> Block:
     ]
     return {
         "type": "tool_result",
-        "tool_use_id": part.tool_call_id,
+        "tool_use_id": _call_id(part.tool_call_id),
         "content": content or "",
         "is_error": part.outcome in ERROR_OUTCOMES,
     }
@@ -88,7 +100,7 @@ def _assistant_turns(model: Model, response: ModelResponse) -> list[Block]:
             blocks.append(
                 {
                     "type": "tool_use",
-                    "id": part.tool_call_id,
+                    "id": _call_id(part.tool_call_id),
                     "name": part.tool_name,
                     "input": part.args_as_dict(),
                 }

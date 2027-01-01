@@ -22,6 +22,12 @@ See [storage](architecture/store.md#learnharness-import-and-export).
 > process, syllabus coverage refresh after a done block, saved answer drafts, Codex idle stop, Marimo
 > Visualizer).
 
+Reading is smoother on `t3/smooth-reading`: the PDF keeps its place across tab switches and resizes,
+imported lessons can be continued with Claude Code, hovering no longer restyles whole lesson
+messages, and PDF scrolling and divider dragging cost much less main-thread time. Still to check
+on the laptop (QtWebEngine). Long lessons can still stall briefly while a heavy message is first
+mounted or laid out.
+
 ## Where we are
 
 - **Keep running in the background** is built on `t3/run-in-background`, stacked on
