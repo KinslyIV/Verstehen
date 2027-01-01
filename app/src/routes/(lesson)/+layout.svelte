@@ -953,7 +953,7 @@
 			</nav>
 		</Sidebar.Footer>
 	</Sidebar.Root>
-	<main bind:this={workspace} class="flex min-w-0 flex-1 flex-col">
+	<main bind:this={workspace} data-app-frame class="flex min-w-0 flex-1 flex-col">
 		<Resizable.PaneGroup
 			direction="horizontal"
 			autoSaveId={tablet ? 'verstehen-lesson-tablet' : 'verstehen-lesson'}

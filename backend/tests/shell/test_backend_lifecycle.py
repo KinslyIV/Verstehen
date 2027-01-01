@@ -297,6 +297,70 @@ def test_a_backend_that_cannot_start_says_why_and_can_be_tried_again(
     desktop.connect()
 
 
+def counted_exit(starts: Path) -> tuple[str, ...]:
+    """A backend command that notes each start and dies before it is ready."""
+    code = f"open({str(starts)!r}, 'a').write('x'); raise SystemExit(7)"
+    return (sys.executable, "-c", code)
+
+
+def test_what_the_backend_asks_before_the_window_exists_waits_for_it(
+    environment: Path,
+):
+    window = Window()
+    link = BackendLink()
+    try:
+        link.begin()
+        deadline = time.monotonic() + 30
+        while not link.attached and time.monotonic() < deadline:
+            time.sleep(0.05)
+        answers: list[object] = []
+
+        def ask() -> None:
+            with api(link.port, link.token) as http:
+                answers.append(http.post("/api/files/pick-folder").json())
+
+        asking = threading.Thread(target=ask)
+        asking.start()
+        time.sleep(0.5)
+        assert answers == []
+        host = NativeHost(
+            window.demo_runner, window.pick_folder, window.pick_files, window
+        )
+        link.serve(host, lambda: None)
+        asking.join(10)
+        assert answers == [{"path": "/chosen"}]
+    finally:
+        link.close()
+
+
+def test_the_failure_of_a_connection_begun_early_starts_no_second_backend(
+    environment: Path,
+):
+    starts = environment / "starts"
+    link = BackendLink(command=counted_exit(starts))
+    link.begin()
+    with pytest.raises(BackendUnavailable, match="the server stopped"):
+        link.connect()
+    assert starts.read_text() == "x"
+    # A Reload after it tries again.
+    with pytest.raises(BackendUnavailable, match="the server stopped"):
+        link.connect()
+    assert starts.read_text() == "xx"
+
+
+def test_a_connection_begun_early_uses_the_backend_that_is_already_running(
+    environment: Path,
+):
+    running = connect_backend()
+    starts = environment / "starts"
+    link = BackendLink(command=counted_exit(starts))
+    link.begin()
+    link.connect()
+    assert link.pid == running.pid
+    assert not starts.exists()
+    link.close()
+
+
 def test_a_data_directory_that_is_a_file_is_reported(
     environment: Path, monkeypatch: pytest.MonkeyPatch
 ):

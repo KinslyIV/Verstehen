@@ -937,6 +937,26 @@ stale grade.
 - In-flight cancellation on disable is tested at the service level, not through an HTTP client
   that disconnects.
 
+**Desktop start-up and starting outline** (LearnHarness has no desktop window). Choices made where
+the brief was silent ([as built](architecture/frontend-shell.md#desktop-processes)):
+
+- The window is a plain widget with the web view as a child, and `QT_WIDGETS_RHI=1`, so it can be
+  painted before the web engine starts without being recreated. Alternative: create the web view
+  first, as before. Consequence: the outline shows about 0.2 s sooner; the window structure differs.
+- The shimmer runs 15 times a second. Alternative: no shimmer. Consequence: where Qt renders in
+  software (no GPU) it can cost up to about 0.4 s of start; not measured on a GPU.
+- The outline always shows the expanded sidebar from 1280 px and the New session page. Alternative:
+  save the sidebar's state with the theme. Consequence: with compact mode or a closed sidebar, the
+  sidebar's shapes vanish when the app appears.
+- The theme is saved when the app appears and when the window closes. Consequence: after a theme
+  change followed by a killed window, one start shows the old theme.
+- The outline waits for an element marked `data-app-frame`, at most 3 s after the load. Alternative:
+  remove it when the load finishes, as before. Consequence: a page without the mark waits 3 s.
+- The backend starts before Qt. Consequence: if the window cannot open at all (no display), a
+  backend is left to idle out.
+- The collector is off only while `verstehen.app` loads, without `gc.freeze()`, which would pin the
+  import garbage for good in a process that never forks.
+
 ## Constraints
 
 - **The Claude Code login is for personal use only.** Verstehen is never distributed with it.

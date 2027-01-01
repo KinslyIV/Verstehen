@@ -153,7 +153,9 @@ def run_probe(
 def test_startup_uses_a_native_overlay_until_the_app_loads(tmp_path: Path):
     spa = tmp_path / "spa"
     spa.mkdir()
-    (spa / "index.html").write_text("<body>app loaded</body>")
+    (spa / "index.html").write_text(
+        "<body><main data-app-frame>app loaded</main></body>"
+    )
     result = run_probe(PROBE, tmp_path, spa, "1", "app loaded")
     assert result["startup_url"] == ""
     assert result["startup_text"] == "Starting Verstehen…"
@@ -161,8 +163,31 @@ def test_startup_uses_a_native_overlay_until_the_app_loads(tmp_path: Path):
     assert result["startup_covers_view"] is True
     assert result["startup_visible_during_load"] is True
     assert result["startup_removed"] is True
-    assert result["page_background"] == "#09090b"
+    assert result["page_background"] == "#191a1e"
     assert result["navigations"] == [result["origin"] + "/"]
+
+
+@pytest.mark.slow
+def test_the_outline_stays_until_the_app_draws_its_frame_and_keeps_its_theme(
+    tmp_path: Path,
+):
+    draw = (
+        "localStorage.setItem('mode-watcher-mode', 'light');"
+        "setTimeout(() => document.body.innerHTML = '<main data-app-frame>', 1000);"
+    )
+    assert run_renderer_probe(tmp_path, "late-frame", draw) == {
+        "kept_after_load": True,
+        "framed_when_removed": True,
+        "next_background": "#ffffff",
+    }
+
+
+@pytest.mark.slow
+def test_the_outline_never_outlasts_a_page_without_the_apps_frame(tmp_path: Path):
+    assert run_renderer_probe(tmp_path, "no-frame") == {
+        "kept_after_load": True,
+        "removed": True,
+    }
 
 
 @pytest.mark.slow
@@ -412,7 +437,7 @@ def test_the_page_can_collect_garbage_and_keeps_other_chromium_flags(
 ):
     import shlex
 
-    from verstehen.desktop.shell import expose_page_gc
+    from verstehen.desktop.launch import expose_page_gc
 
     monkeypatch.setenv("QTWEBENGINE_CHROMIUM_FLAGS", existing)
     expose_page_gc()
@@ -447,7 +472,7 @@ def test_the_page_can_collect_garbage_and_keeps_other_chromium_flags(
 def test_heap_defaults_are_linux_only_and_preserve_overrides(monkeypatch, platform):
     import ctypes
 
-    from verstehen.desktop.shell import (
+    from verstehen.desktop.launch import (
         M_ARENA_MAX,
         M_MMAP_THRESHOLD,
         M_TRIM_THRESHOLD,

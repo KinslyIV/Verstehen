@@ -49,9 +49,9 @@ def main(arguments: argparse.Namespace | None = None) -> None:
 
         raise SystemExit(0 if run_self_check() else 1)
     if arguments.command == "desktop":
-        from verstehen.desktop.shell import run_desktop
+        from verstehen.desktop.launch import launch_desktop
 
-        raise SystemExit(run_desktop())
+        raise SystemExit(launch_desktop())
     if arguments.command == "mcp":
         from verstehen.agent_client import emit, serve_stdio
 

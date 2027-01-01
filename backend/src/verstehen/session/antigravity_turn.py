@@ -24,12 +24,6 @@ from pydantic_ai.messages import (
 from pydantic_ai.messages import (
     ToolCallPart as ModelToolCallPart,
 )
-from pydantic_ai.models.function import (
-    AgentInfo,
-    DeltaToolCall,
-    DeltaToolCalls,
-    FunctionModel,
-)
 from pydantic_ai.tools import ToolDefinition
 from pydantic_ai.usage import UsageLimits
 
@@ -78,6 +72,7 @@ from verstehen.teaching.questions.validation import QUESTION_SCHEMAS
 
 if TYPE_CHECKING:
     import mcp_types as types
+    from pydantic_ai.models.function import AgentInfo, DeltaToolCalls
 
     from verstehen.session.turns import ReplyProgress, TurnService, TurnState
 
@@ -330,6 +325,8 @@ class AgyTurn(AgyListener):
 
     async def host_tools(self) -> None:
         """Keep toolsets in one run; the function model only forwards MCP calls to our tools."""
+        from pydantic_ai.models.function import FunctionModel
+
         try:
             async with self.agent.iter(
                 "Host the requested tools.",
@@ -389,6 +386,8 @@ class AgyTurn(AgyListener):
             if batch:
                 break
         self.update_validation_reply()
+        from pydantic_ai.models.function import DeltaToolCall
+
         yield {
             index: DeltaToolCall(call.name, json.dumps(call.args), tool_call_id=call.id)
             for index, call in enumerate(batch)

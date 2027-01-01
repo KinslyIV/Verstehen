@@ -17,13 +17,21 @@ notebooks stay local while paired records and images use normal sync.
 See [storage](architecture/store.md#learnharness-import-and-export).
 
 > One page: where the project is, the next step, and open questions. History lives in git and the
-> PRs. Last update: 2026-12-31 (agent session context, attached-files tool, MCP search, and embedded
+> PRs. Last update: 2027-01-01 (desktop start-up and starting outline, agent session context, attached-files tool, MCP search, and embedded
 > Code prose storage, top bar, PDF Copy, local external agents, the desktop's server in its own
 > process, syllabus coverage refresh after a done block, saved answer drafts, Codex idle stop, Marimo
 > Visualizer).
 
 ## Where we are
 
+- **Desktop start-up** is built on `t3/faster-startup`: the backend starts before Qt is imported,
+  the window paints an outline of the app before the web engine starts, and the outline stays until
+  the app has drawn ([how it works](architecture/frontend-shell.md#desktop-processes)). On Pixal from
+  source (Xvfb, software rendering) the first painted window went from 0.75 s to 0.54 s, but the time
+  to a usable app did not reliably improve (medians 3.55 s before, 3.64 s after; without the shimmer
+  it was between the same and 0.4 s faster than before, in small noisy sets).
+  **Next:** time it on the laptop's GPU, and drop the shimmer if it still costs there. Not checked:
+  the installed package, Wayland, macOS. The shell tests pass; verify flows were not run.
 - **One live copy of lesson demos and notebooks** ([plan](plans/code-demos.md#one-live-copy-of-a-lesson-demo-or-notebook-as-built))
   is built on `t3/one-live-demo`: each demo or notebook has one live frame in its card or the side panel
   (**Move to panel**, **Move back**, **Show**), the device setting **Show lesson demos in**, a **Marimo**
@@ -482,7 +490,7 @@ See [storage](architecture/store.md#learnharness-import-and-export).
   bounded backend streaming. Pages render within a two-page buffer (unloaded beyond three) at at
   most 2× pixel density; unloading releases canvases and PDF.js page caches, and closing destroys
   the document worker.
-- **Desktop startup:** a native Qt starting overlay avoids a temporary HTML renderer; Chromium
+- **Desktop startup:** a native Qt starting outline avoids a temporary HTML renderer; Chromium
   disables the Back-Forward Cache and requests one renderer. With `VERSTEHEN_DEVTOOLS=1`, DevTools
   attach lazily on F12 and detach/dispose on close so no idle DevTools renderer stays alive.
   Offscreen shell checks cover startup, failures, DevTools, downloads, and link blocking; live

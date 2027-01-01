@@ -27,12 +27,16 @@ class BackendLink:
 
     def __init__(
         self,
-        host: NativeHost,
-        on_lost: Callable[[], None],
+        host: NativeHost | None = None,
+        on_lost: Callable[[], None] | None = None,
         command: Sequence[str] | None = None,
     ) -> None:
         self._host = host
         self._on_lost = on_lost
+        self._hosted = threading.Event()
+        if host:
+            self._hosted.set()
+        self._early: Future[None] | None = None
         self._command = command
         self._connecting = threading.Lock()
         self._lock = threading.Lock()
@@ -66,8 +70,33 @@ class BackendLink:
                 return None
             return self._welcome.pid
 
+    def serve(self, host: NativeHost, on_lost: Callable[[], None]) -> None:
+        """Give a link begun before the window its host; requests that came early wait for it."""
+        self._host, self._on_lost = host, on_lost
+        self._hosted.set()
+
+    def begin(self) -> None:
+        """Start attaching on a thread; the next `connect` takes this attempt's failure."""
+        early = self._early = Future()
+
+        def attach() -> None:
+            try:
+                self._attach()
+            except Exception as error:
+                early.set_exception(error)
+            else:
+                early.set_result(None)
+
+        threading.Thread(target=attach, daemon=True).start()
+
     def connect(self, timeout: float = START_TIMEOUT_SECONDS) -> None:
         """Attach to the running backend or start one; returns at once if already attached."""
+        early, self._early = self._early, None
+        if early:
+            early.result()
+        self._attach(timeout)
+
+    def _attach(self, timeout: float = START_TIMEOUT_SECONDS) -> None:
         with self._connecting:
             if self._closed.is_set() or self.attached:
                 return
@@ -98,6 +127,9 @@ class BackendLink:
                 raise BackendUnavailable("the server stopped")
 
     def _received(self, message: Request | Cancel, send: Send) -> None:
+        self._hosted.wait()
+        if self._host is None:
+            return
         match message:
             case Request():
                 work = self._host.submit(message, send)
@@ -116,12 +148,14 @@ class BackendLink:
             work.cancel()
         if not self._closed.is_set():
             logger.warning("The connection to the server was lost")
-            self._on_lost()
+            if self._on_lost:
+                self._on_lost()
 
     def close(self) -> None:
         """Detach for good and give up a connection still being made; safe to call twice."""
         with self._lock:
             self._closed.set()
+            self._hosted.set()
             link, self._link = self._link, None
         if link is not None:
             link.close()

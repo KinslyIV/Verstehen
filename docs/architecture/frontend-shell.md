@@ -34,7 +34,7 @@ to No. The WebRTC peer belongs to the side-chat panel.
 | `src/lib/components/ui/` | shadcn-svelte components, generated with its CLI (excluded from the comment check) |
 | `src/lib/components/reasoning.svelte` | the thinking row |
 | `src/lib/api/client.ts` (`openExternal`, `onLinkRefused`) | opening an external link with `window.open`, and the `verstehen:link-refused` window event the desktop shell raises when it declines one |
-| `backend/src/verstehen/desktop/`, `local/` | the Qt shell that hosts this page on the desktop (window, starting and failure pages, link rules, downloads, DevTools) and the backend it shares with external agents ([Desktop processes](#desktop-processes)) |
+| `backend/src/verstehen/desktop/`, `local/` | the Qt shell that hosts this page on the desktop (window, starting outline, failure pages, link rules, downloads, DevTools) and the backend it shares with external agents ([Desktop processes](#desktop-processes)) |
 | `capacitor.config.ts`, `android/` | the Capacitor Android project around the static build (`webDir: build`, `androidScheme: 'http'`, app id `local.verstehen.app`): manifest, backup rules, and `CleartextGuard` / `GuardedWebViewClient` in `android/app/src/main/java/local/verstehen/app/`; generated parts (copied web assets, builds) are git-ignored |
 
 `obsidian-markdown.ts` configures Crepe so saved notes stay readable in Obsidian (no escapes in
@@ -271,11 +271,35 @@ browser-only runs are unrelated and have neither.
 
 | | Window process | Backend process |
 |---|---|---|
-| Entry | `shell.run_desktop` | `local.server.main`: `-P -m verstehen.local.server`, or the packaged app run with `--local-backend` |
+| Entry | `launch.launch_desktop`, then `shell.run_desktop` | `local.server.main`: `-P -m verstehen.local.server`, or the packaged app run with `--local-backend` |
 | Owns | the window and web profile, native dialogs, demo checks | the listener and tokens, the app (`create_app`), the database, turns, jobs, terminals |
 | Never loads | the app, uvicorn, the store (`cli.py` imports them only for the modes that need them) | Qt |
 | Log | `logs/desktop.log` | `logs/verstehen.log` (crash output in `logs/backend-stderr.log`) |
 
+- **Start order** (`desktop/launch.py`, no Qt). The window process writes its log, sets its heap
+  limits and Chromium flags (the backend inherits both), and begins `BackendLink` on a thread, so the
+  backend loads while Qt does. `DesktopShell` then shows the window with the outline and paints it,
+  and only then creates the web profile, which starts the web engine. The link gets its
+  `NativeHost` last (`serve`); what the backend asks before that waits. A failed early attempt is
+  what the first `connect` reports; it does not start a second backend. A SIGINT or SIGTERM before
+  the window handles them exits with code 0.
+- **The window** is a plain widget (`ShellView`) with the `QWebEngineView` as its child under the
+  outline. A window that shows before the web view exists must already composite on the GPU, or Qt
+  destroys and recreates it when the view arrives, so `run_desktop` sets `QT_WIDGETS_RHI=1` with
+  `putenv` (the backend and its terminals do not get it).
+- **Starting outline** (`desktop/outline.py`): the New session page's sidebar, top bar and message
+  box as grey shapes with the `layout.css` colors, drawn natively. Its numbers mirror the Svelte
+  layout: the sidebar from 1280 px, a 36 px bar there and 48 px below. A shimmer repaints only the
+  shapes, 15 times a second, while shown, and not when the system asks for reduced motion. Its
+  accessible name is "Starting Verstehen…". It goes when the page has painted an element with
+  `data-app-frame` (the lesson layout's `main`, the settings page), 3 s after the load finished if
+  none appears, 30 s after the load began if it never finishes, and at once on a failed load.
+- **Theme.** Qt cannot read the page's `localStorage` before it loads, so the window saves
+  `mode-watcher-mode` (`dark`, `light` or `system`) to `<data dir>/window-theme` when the app's frame
+  appears and when the window closes; the next outline and the page's background use it. Dark if
+  none is saved.
+- **Backend imports** are loaded with the garbage collector off (`local.server.load_app`), which
+  saves about 0.17 s of the start and about 2.5 MB more idle memory.
 - **One per data directory.** The backend holds an exclusive `flock` on `<data dir>/backend.lock`
   until it exits, and writes its pid, control socket and port there (`local/endpoint.py`). Callers
   that race each start one; the losers exit with code 3 and everyone connects to the winner. It
