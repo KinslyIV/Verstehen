@@ -33,9 +33,17 @@ function tokenizeShell(input) {
 		if (quote === '"') {
 			if (ch === '"') {
 				quote = null;
-			} else if (ch === '\\' && i + 1 < input.length && '"\\$`\n'.includes(input[i + 1])) {
-				i += 1;
-				current += input[i];
+			} else if (ch === '\\' && i + 1 < input.length) {
+				if (input[i + 1] === '\n') {
+					i += 1;
+				} else if (input[i + 1] === '\r' && input[i + 2] === '\n') {
+					i += 2;
+				} else if ('"\\$`'.includes(input[i + 1])) {
+					i += 1;
+					current += input[i];
+				} else {
+					current += ch;
+				}
 			} else {
 				current += ch;
 			}
@@ -56,6 +64,14 @@ function tokenizeShell(input) {
 		}
 		if (ch === '\\') {
 			if (i + 1 >= input.length) return { error: 'Unclosed escape at end of command.' };
+			if (input[i + 1] === '\n') {
+				i += 1;
+				continue;
+			}
+			if (input[i + 1] === '\r' && input[i + 2] === '\n') {
+				i += 2;
+				continue;
+			}
 			i += 1;
 			current += input[i];
 			started = true;
@@ -80,7 +96,7 @@ function formatShellCommand(command, args) {
 	return [command, ...(args ?? [])].map(quoteShellArg).join(' ');
 }
 
-function parseJsonConfig(trimmed) {
+function parseJsonConfig(trimmed, isFragment = false) {
 	let parsed;
 	try {
 		parsed = JSON.parse(trimmed);
@@ -94,8 +110,9 @@ function parseJsonConfig(trimmed) {
 		return { kind: 'json', error: 'JSON configuration must be an object.' };
 	}
 	let serverKey = null;
+	let serverCount = 1;
 	let config = parsed;
-	const container = parsed.mcpServers ?? parsed.servers;
+	const container = isFragment ? parsed : (parsed.mcpServers ?? parsed.servers);
 	if (container !== undefined) {
 		if (!container || typeof container !== 'object' || Array.isArray(container)) {
 			return { kind: 'json', error: 'JSON server map must be an object.' };
@@ -104,6 +121,7 @@ function parseJsonConfig(trimmed) {
 		if (!entries.length) {
 			return { kind: 'json', error: 'JSON configuration contains no servers.' };
 		}
+		serverCount = entries.length;
 		[serverKey, config] = entries[0];
 	}
 	if (!config || typeof config !== 'object' || Array.isArray(config)) {
@@ -134,6 +152,7 @@ function parseJsonConfig(trimmed) {
 		args,
 		env,
 		serverKey,
+		serverCount,
 		raw: trimmed,
 		error: null
 	};
@@ -144,7 +163,11 @@ function parseLaunchInput(raw) {
 	if (!trimmed) {
 		return { kind: 'empty', command: '', args: [], env: null, serverKey: null, error: null };
 	}
-	if (trimmed.startsWith('{')) return parseJsonConfig(trimmed);
+	if (trimmed.startsWith('{')) return parseJsonConfig(trimmed, false);
+	if (/^"[^"]+"\s*:\s*\{/.test(trimmed)) {
+		const body = trimmed.replace(/,\s*$/, '');
+		return parseJsonConfig(`{${body}}`, true);
+	}
 	const tokenized = tokenizeShell(trimmed);
 	if (tokenized.error) return { kind: 'command', error: tokenized.error };
 	if (!tokenized.tokens.length) {
@@ -156,8 +179,15 @@ function parseLaunchInput(raw) {
 		args: tokenized.tokens.slice(1),
 		env: null,
 		serverKey: null,
+		serverCount: 1,
 		error: null
 	};
+}
+
+function sameEnv(a, b) {
+	const keysA = Object.keys(a);
+	if (keysA.length !== Object.keys(b).length) return false;
+	return keysA.every((key) => Object.hasOwn(b, key) && a[key] === b[key]);
 }
 
 function mount(backend, root, signal) {
@@ -289,6 +319,7 @@ function mount(backend, root, signal) {
 	let tested = false;
 	let nameAutoFilled = false;
 	let lastAppliedJson = '';
+	let lastAutoEnv = {};
 	const expandedDescriptions = new Set();
 
 	function showStatus(message, error = false) {
@@ -377,6 +408,7 @@ function mount(backend, root, signal) {
 			keyInput.value = row.key;
 			keyInput.addEventListener('input', () => {
 				row.key = keyInput.value;
+				row.edited = true;
 				updateEnvCount();
 				markLaunchDirty();
 			});
@@ -390,6 +422,7 @@ function mount(backend, root, signal) {
 			valInput.value = row.value;
 			valInput.addEventListener('input', () => {
 				row.value = valInput.value;
+				row.edited = true;
 				updateEnvCount();
 				markLaunchDirty();
 			});
@@ -434,7 +467,10 @@ function mount(backend, root, signal) {
 		const summary = document.createElement('span');
 		summary.className = 'mcp-preview-text';
 		const argLabel = parsed.args.length === 1 ? '1 arg' : `${parsed.args.length} args`;
-		summary.textContent = `${parsed.command} · ${argLabel}`;
+		summary.textContent =
+			parsed.serverCount > 1 && parsed.serverKey
+				? `${parsed.serverKey} (1 of ${parsed.serverCount}) · ${parsed.command} · ${argLabel}`
+				: `${parsed.command} · ${argLabel}`;
 		preview.append(badge, summary);
 	}
 
@@ -445,11 +481,27 @@ function mount(backend, root, signal) {
 			nameInput.value = parsed.serverKey;
 			nameAutoFilled = true;
 		}
-		if (parsed.env) {
-			envRows = Object.entries(parsed.env).map(([key, value]) => ({ key, value }));
-			renderEnvRows();
-			if (envRows.length > 0) envDetails.open = true;
+		const nextEnv = parsed.env ?? {};
+		if (sameEnv(nextEnv, lastAutoEnv)) return;
+		let addedAny = false;
+		for (const [key, value] of Object.entries(nextEnv)) {
+			if (Object.hasOwn(lastAutoEnv, key) && lastAutoEnv[key] === value) continue;
+			const existing = envRows.find((row) => row.key === key);
+			if (existing) {
+				if (!existing.edited) existing.value = value;
+			} else {
+				envRows.push({ key, value, edited: false });
+				addedAny = true;
+			}
 		}
+		for (const key of Object.keys(lastAutoEnv)) {
+			if (!Object.hasOwn(nextEnv, key)) {
+				envRows = envRows.filter((row) => !(row.key === key && !row.edited));
+			}
+		}
+		lastAutoEnv = { ...nextEnv };
+		renderEnvRows();
+		if (addedAny && envRows.length > 0) envDetails.open = true;
 	}
 
 	function syncMatrixSummary() {
@@ -598,10 +650,15 @@ function mount(backend, root, signal) {
 		const server = servers[id] ?? blankServer();
 		nameAutoFilled = false;
 		lastAppliedJson = '';
+		lastAutoEnv = {};
 		expandedDescriptions.clear();
 		nameInput.value = server.name;
 		launchInput.value = formatShellCommand(server.command, server.args);
-		envRows = Object.entries(server.env ?? {}).map(([key, value]) => ({ key, value }));
+		envRows = Object.entries(server.env ?? {}).map(([key, value]) => ({
+			key,
+			value,
+			edited: true
+		}));
 		envDetails.open = false;
 		catalog = server.tools ?? [];
 		selections = structuredClone(server.selections ?? {});
@@ -662,7 +719,7 @@ function mount(backend, root, signal) {
 	});
 
 	addEnvBtn.addEventListener('click', () => {
-		envRows.push({ key: '', value: '' });
+		envRows.push({ key: '', value: '', edited: true });
 		envDetails.open = true;
 		renderEnvRows();
 		const inputs = envRowsEl.querySelectorAll('.mcp-env-key');

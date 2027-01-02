@@ -286,3 +286,103 @@ test('manages 4-column agent matrix, indeterminate headers, zero-tools warning, 
 	expect(root.querySelector('[data-agent-count="chat"]')?.textContent).toBe('0/2');
 	expect(zeroWarning.hidden).toBe(false);
 });
+
+test('handles multi-line backslash continuations in shell commands', async () => {
+	const { root, backend } = setup({
+		testConnection: async () => ({ tools: [{ name: 'ping', description: 'Ping.' }] })
+	});
+	await flush();
+
+	const launchInput = root.querySelector<HTMLTextAreaElement>('textarea[name="launch"]')!;
+	setField(
+		launchInput,
+		'npx \\\n  -y @modelcontextprotocol/server-filesystem \\\r\n  "/home/user/My \\\nDocs"'
+	);
+
+	root.querySelector<HTMLButtonElement>('[data-test]')!.click();
+	await flush();
+
+	expect(backend.test_connection).toHaveBeenLastCalledWith({
+		command: 'npx',
+		args: ['-y', '@modelcontextprotocol/server-filesystem', '/home/user/My Docs'],
+		env: {}
+	});
+});
+
+test('preserves edited, added, and deleted env rows when editing pasted JSON', async () => {
+	const { root, backend } = setup({
+		testConnection: async () => ({ tools: [{ name: 'search', description: 'Search.' }] })
+	});
+	await flush();
+
+	const launchInput = root.querySelector<HTMLTextAreaElement>('textarea[name="launch"]')!;
+	const baseConfig = {
+		mcpServers: {
+			zotero: {
+				command: 'uvx',
+				args: ['zotero-mcp'],
+				env: { ZOTERO_API_KEY: 'placeholder', ZOTERO_LOCAL: 'true' }
+			}
+		}
+	};
+	setField(launchInput, JSON.stringify(baseConfig));
+
+	// Edit first auto-filled env value, delete second, and add a manual row.
+	const valInputs = root.querySelectorAll<HTMLInputElement>('.mcp-env-value');
+	setField(valInputs[0], 'my-real-secret');
+	root.querySelectorAll<HTMLButtonElement>('.mcp-env-remove')[1].click();
+	root.querySelector<HTMLButtonElement>('[data-add-env]')!.click();
+	const keyInputs = root.querySelectorAll<HTMLInputElement>('.mcp-env-key');
+	const updatedVals = root.querySelectorAll<HTMLInputElement>('.mcp-env-value');
+	setField(keyInputs[1], 'CUSTOM_FLAG');
+	setField(updatedVals[1], 'yes');
+
+	// Edit JSON args while keeping env identical -> user edits stay intact.
+	const editedArgsConfig = structuredClone(baseConfig);
+	editedArgsConfig.mcpServers.zotero.args.push('--verbose');
+	setField(launchInput, JSON.stringify(editedArgsConfig));
+
+	root.querySelector<HTMLButtonElement>('[data-test]')!.click();
+	await flush();
+
+	expect(backend.test_connection).toHaveBeenLastCalledWith({
+		command: 'uvx',
+		args: ['zotero-mcp', '--verbose'],
+		env: { ZOTERO_API_KEY: 'my-real-secret', CUSTOM_FLAG: 'yes' }
+	});
+});
+
+test('parses partial README JSON snippets and shows multi-server count in preview', async () => {
+	const { root, backend } = setup({
+		testConnection: async () => ({ tools: [{ name: 'search', description: 'Search.' }] })
+	});
+	await flush();
+
+	const nameInput = root.querySelector<HTMLInputElement>('input[name="name"]')!;
+	const launchInput = root.querySelector<HTMLTextAreaElement>('textarea[name="launch"]')!;
+	const preview = root.querySelector<HTMLElement>('[data-preview]')!;
+
+	setField(launchInput, '"zotero": { "command": "uvx", "args": ["zotero-mcp"] },');
+	expect(nameInput.value).toBe('zotero');
+	expect(preview.textContent).toContain('JSON detected');
+	expect(preview.textContent).toContain('uvx · 1 arg');
+
+	root.querySelector<HTMLButtonElement>('[data-test]')!.click();
+	await flush();
+	expect(backend.test_connection).toHaveBeenLastCalledWith({
+		command: 'uvx',
+		args: ['zotero-mcp'],
+		env: {}
+	});
+
+	setField(
+		launchInput,
+		JSON.stringify({
+			mcpServers: {
+				first: { command: 'npx', args: ['-y', 'server-a'] },
+				second: { command: 'npx', args: ['-y', 'server-b'] }
+			}
+		})
+	);
+	expect(preview.textContent).toContain('first (1 of 2) · npx · 2 args');
+});

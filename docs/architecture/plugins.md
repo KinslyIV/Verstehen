@@ -371,7 +371,8 @@ or a README `mcpServers`/`servers`/command JSON snippet (with a live parsed prev
 server name and environment variables), manage environment variables as key/value rows, and inspect
 real server errors plus collapsible captured stderr on failed `test_connection` calls. Discovered
 tools are assigned in a 4-column agent matrix (**Prober**, **Teacher**, **Practice**, **Chat**)
-with per-column select-all/indeterminate headers, 2-line clamped expandable descriptions, a
+with per-column select-all/indeterminate headers applying across the current tool catalog (matching
+the `n/total` counts, not only filtered rows), 2-line clamped expandable descriptions, a
 zero-tools warning banner, and saved launch settings and selections in `mcp-servers/data/servers.json`.
 Tool discovery lists metadata without invoking tools.
 
