@@ -1,5 +1,10 @@
 # Status
 
+MCP Servers settings now accept a shell command or pasted README JSON config, manage environment
+variables as key/value rows, surface captured stderr on connection failures and timeouts, and assign
+tools in a 4-column Prober/Teacher/Practice/Chat matrix with expandable descriptions and a
+zero-tools warning. See [MCP Servers plugin](architecture/plugins.md#mcp-servers-plugin).
+
 Switching lessons now keeps the open transcript, heading, and Plan visible until the destination
 loads. App settings and built-in plugin pickers share a styled, keyboard-accessible Select.
 
