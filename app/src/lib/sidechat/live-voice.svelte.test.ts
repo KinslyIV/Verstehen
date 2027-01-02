@@ -247,3 +247,19 @@ test('muting_before_permission_arrives_keeps_the_new_track_silent', async () => 
 	expect(fakes.track.enabled).toBe(false);
 	expect(voice.muted).toBe(true);
 });
+
+test('cancellation_discards_only_the_open_caption_for_that_speaker', async () => {
+	const { socket } = await goLive();
+	socket.receive({ type: 'transcript', role: 'user', text: 'Question on step one' });
+	socket.receive({ type: 'delta', role: 'assistant', delta: 'Abandoned answer' });
+	const abandonedId = voice.captions.at(-1)?.id;
+	socket.receive({ type: 'cancelled', role: 'assistant' });
+	socket.receive({ type: 'delta', role: 'assistant', delta: 'Answer on step two' });
+	expect(voice.captions.at(-1)?.id).not.toBe(abandonedId);
+	expect(voice.captions.map(({ text }) => text)).toEqual([
+		'Question on step one',
+		'Answer on step two'
+	]);
+	socket.receive({ type: 'transcript', role: 'assistant', text: 'Answer on step two.' });
+	expect(voice.captions.every(({ final }) => final)).toBe(true);
+});

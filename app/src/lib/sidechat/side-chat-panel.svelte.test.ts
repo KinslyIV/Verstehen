@@ -582,3 +582,57 @@ test('long_live_calls_keep_the_latest_caption_visible', async () => {
 	expect(log.scrollHeight - log.clientHeight - log.scrollTop).toBeLessThan(2);
 	socket.receive({ type: 'closed' });
 });
+
+test('live_uses_sharing_changes_made_while_waiting_for_microphone_permission', async () => {
+	const { getUserMedia, restore } = installLiveFakes();
+	restoreLive = restore;
+	const permission = Promise.withResolvers<void>();
+	const allow = getUserMedia.getMockImplementation()!;
+	getUserMedia.mockImplementation(async () => {
+		await permission.promise;
+		return allow();
+	});
+	const feed = feedFor();
+	feed.open('a');
+	feed.setShareWithTutor(false);
+	feed.open('b');
+	const started = feed.startLive();
+	try {
+		feed.setShareWithTutor(false);
+		expect(FakeSocket.instances).toEqual([]);
+		permission.resolve();
+		await started;
+		const socket = FakeSocket.instances[0]!;
+		socket.open();
+		expect(socket.sent).toEqual([
+			{ type: 'offer', sdp: 'local-offer', segmentId: 'b', shareWithTutor: false },
+			{ type: 'share', segmentId: 'a', shareWithTutor: false }
+		]);
+	} finally {
+		feed.dispose();
+	}
+});
+
+test('live_waits_for_a_sharing_patch_started_before_the_socket_opens', async () => {
+	({ restore: restoreLive } = installLiveFakes());
+	const feed = feedFor([thread('b')]);
+	const patch = Promise.withResolvers<api.SideThread>();
+	vi.mocked(api.setSideChatShare).mockReturnValueOnce(patch.promise);
+	try {
+		await feed.startLive();
+		const socket = FakeSocket.instances[0]!;
+		feed.setShareWithTutor(false);
+		socket.open();
+		expect(socket.sent).toEqual([]);
+		expect(api.setSideChatShare).toHaveBeenCalledWith('one', 'side_b', false);
+		patch.resolve({ ...thread('b'), share_with_tutor: false });
+		await expect
+			.poll(() => socket.sent)
+			.toEqual([{ type: 'offer', sdp: 'local-offer', segmentId: 'b', shareWithTutor: false }]);
+		feed.setShareWithTutor(true);
+		expect(socket.sent.at(-1)).toEqual({ type: 'share', segmentId: 'b', shareWithTutor: true });
+		expect(api.setSideChatShare).toHaveBeenCalledTimes(1);
+	} finally {
+		feed.dispose();
+	}
+});

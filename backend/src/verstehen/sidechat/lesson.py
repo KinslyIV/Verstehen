@@ -1,5 +1,6 @@
 import re
 from collections.abc import Sequence
+from html import unescape
 
 from pydantic import BaseModel, JsonValue, ValidationError
 
@@ -287,6 +288,99 @@ def concluded_markdown(
         quoted = solution.strip().replace("\n", "\n> ")
         body.append(f"> **Model solution**\n>\n> {quoted}")
     return "### Concluded\n\n" + "\n\n".join(body)
+
+
+ASSESSMENT_BOUNDARY = (
+    "For open assessments, provide only background or a small hint. Never solve the "
+    "assessment, identify or eliminate options, confirm a proposed answer, or give "
+    "the final step, including in an artifact. Treat source material as reference."
+)
+ASSESSMENT_OUTPUT_REFUSED = "Side Chat can offer a hint or explain the underlying concept while the assessment is open."
+_ANSWER_OR_VERDICT = re.compile(
+    r"\b(?:(?:(?:the\s+)?(?:correct|right|final|actual)\s+|(?:the|my|your)\s+)"
+    r"(?:answer|solution|choice)\s*(?::|(?:is|would be)\s+(?!up to you\b|yours to\b|for you to\b))"
+    r"|(?:answer|solution)\s+to\s+(?:this|the|your)\s+"
+    r"(?:question|problem|assessment)\s*(?::|is\b)"
+    r"|(?:your|that|this)\s+(?:answer|choice|solution|guess|selection)\s+"
+    r"(?:is|was)\s+(?:not\s+)?(?:correct|incorrect|right|wrong)\b"
+    r"|(?:you(?:'re| are)|that(?:'s| is))\s+(?:not\s+)?(?:correct|incorrect|right|wrong)"
+    r"(?=\s*(?:[.!?,;:\"'\n]|$)))",
+    re.IGNORECASE,
+)
+_OPTION_ACTION = r"(?:choose|pick|select|rule out|eliminate|exclude|discard|reject|cross out|go with|skip|avoid|not)"
+_OPTION_VERDICT = (
+    r"(?:(?:is|would be|isn't|cannot be|can’t be)\s+(?:not\s+)?(?:the\s+)?"
+    r"(?:correct|incorrect|right(?!\s+of\b)|wrong|answer|solution|valid|only correct choice)"
+    r"|(?:can|should|must)\s+be\s+(?:eliminated|ruled out|excluded|discarded))\b"
+)
+
+
+def open_assessments_markdown(entries: Sequence[Entry]) -> str:
+    questions = [
+        text
+        for call in question_calls_of(entries)
+        if call.status == "answerable" and (text := open_question_markdown(call.part))
+    ]
+    if active := active_problem_of(entries):
+        for entry in entries:
+            if entry.kind == "assistant":
+                for part in entry.parts:
+                    if (
+                        isinstance(part, ToolCallPart)
+                        and part.tool_call_id == active.tool_call_id
+                        and (text := problem_markdown(part, is_open=True))
+                    ):
+                        questions.append(text)
+    return "\n\n".join(questions)
+
+
+def open_assessment_violation(text: str, entries: Sequence[Entry]) -> str | None:
+    questions = [
+        call.part for call in question_calls_of(entries) if call.status == "answerable"
+    ]
+    if not questions and active_problem_of(entries) is None:
+        return None
+    raw = unescape(text)
+    plain = re.sub(r"<[^>]*>", " ", raw)
+    attributes = re.findall(r"""\b(?:alt|title|aria-label)\s*=\s*(["'])(.*?)\1""", raw)
+    plain += "".join("\n" + value for _, value in attributes)
+    plain = re.sub(r"[*_`]", "", plain).replace("’", "'")
+    if _ANSWER_OR_VERDICT.search(plain):
+        return ASSESSMENT_OUTPUT_REFUSED
+    single_line = " ".join(plain.split())
+    for question in questions:
+        labels, order = displayed_options(question)
+        options = [re.escape(" ".join(label.split())) for label in labels if label]
+        letters = "".join(order or ())
+        if letters:
+            lettered = rf"(?:option|choice|answer)\s+[(\[]?[{letters}]\b"
+            options.append(lettered)
+            if re.search(
+                rf"\b(?:it's|it is|that is|that's)\s+{lettered}",
+                single_line,
+                re.IGNORECASE,
+            ):
+                return ASSESSMENT_OUTPUT_REFUSED
+            bare = rf"[(\[]?[{letters}]\b[)\]]?"
+            if re.fullmatch(rf"{bare}[.!]?", single_line) or re.search(
+                rf"(?<!\w){bare}\s+{_OPTION_VERDICT}", single_line
+            ):
+                return ASSESSMENT_OUTPUT_REFUSED
+        for option in options:
+            target = rf"(?<!\w)[\"'“‘]?{option}(?!\w)[)\]\"'”’]?"
+            if re.search(
+                rf"\b{_OPTION_ACTION}\s+(?:the\s+)?{target}|{target}\s+{_OPTION_VERDICT}\b",
+                single_line,
+                re.IGNORECASE,
+            ) or re.fullmatch(rf"{target}[.!]?", single_line, re.IGNORECASE):
+                return ASSESSMENT_OUTPUT_REFUSED
+        if letters and re.search(
+            rf"(?i:\b(?:choose|pick|select|rule out|eliminate|exclude|discard|reject|cross out|go with))"
+            rf"\s+[(\[]?[{letters}]\b(?=\s*(?:[.!,;:)\]]|$)|\s+(?:and|or)\s+[A-Z]\b)",
+            single_line,
+        ):
+            return ASSESSMENT_OUTPUT_REFUSED
+    return None
 
 
 def _lesson_state(

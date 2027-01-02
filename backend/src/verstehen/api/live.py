@@ -34,7 +34,8 @@ class LessonVoice:
         self.lesson = lesson
         self.transcript = Transcript()
         self.position_lock = asyncio.Lock()
-        self.sharing = {lesson.anchor.entry_id: share}
+        self.sharing_lock = asyncio.Lock()
+        self.sharing = {} if share else {lesson.anchor.entry_id: share}
         self.speakers: dict[str, LiveLesson] = {}
         self.learner_step: LiveLesson | None = None
         self.connected = True
@@ -61,6 +62,11 @@ class LessonVoice:
                 step = self.speakers.get("user") or self.learner_step or self.lesson
                 self.handoffs.put_nowait((step, frame["text"]))
             return
+        if kind == "cancelled":
+            role = frame["role"]
+            self.speakers.pop(role, None)
+            if role == "assistant":
+                self.learner_step = None
         if kind in ("delta", "transcript"):
             role = frame["role"]
             if role not in self.speakers:
@@ -76,12 +82,14 @@ class LessonVoice:
                     self.learner_step = step
                 else:
                     self.learner_step = None
-                await self.service.save_live(
-                    step,
-                    [(role, frame["text"])],
-                    share_with_tutor=self.sharing.get(step.anchor.entry_id, True),
-                    use_saved_sharing=True,
-                )
+                segment = step.anchor.entry_id
+                async with self.sharing_lock:
+                    await self.service.save_live(
+                        step,
+                        [(role, frame["text"])],
+                        share_with_tutor=self.sharing.get(segment, True),
+                        explicit_sharing=segment in self.sharing,
+                    )
         if self.connected:
             with suppress(WebSocketDisconnect):
                 await self.socket.send_json(frame)
@@ -96,18 +104,24 @@ class LessonVoice:
         session_id = lesson.session_id
         request_id = f"live_{uuid4().hex}"
         try:
-            thread = await self.service.ask(
-                session_id,
-                SideAskInput(
-                    anchor=lesson.anchor,
-                    text="Live consultation\n\n" + clip(text, 7600),
-                    request_id=request_id,
-                    share_with_tutor=self.sharing.get(lesson.anchor.entry_id, True),
-                ),
-                live_revision=lesson.revision,
-            )
-            if isinstance(thread, SideChatRefused):
-                await self.call.speak("Side Chat could not take that request.")
+            while self.connected and not self.ending:
+                thread = await self.service.ask(
+                    session_id,
+                    SideAskInput(
+                        anchor=lesson.anchor,
+                        text="Live consultation\n\n" + clip(text, 7600),
+                        request_id=request_id,
+                        share_with_tutor=self.sharing.get(lesson.anchor.entry_id, True),
+                    ),
+                    live_revision=lesson.revision,
+                )
+                if not isinstance(thread, SideChatRefused):
+                    break
+                if not thread.busy or thread.thread_id is None:
+                    await self.call.speak("Side Chat could not take that request.")
+                    return
+                await self.service.settled(session_id, thread.thread_id)
+            else:
                 return
             self.consultation = thread.id
             await self.service.settled(session_id, thread.id)
@@ -175,7 +189,17 @@ class LessonVoice:
                 and valid_id(segment)
                 and isinstance(share := frame.get("shareWithTutor"), bool)
             ):
-                self.sharing[segment] = share
+                async with self.sharing_lock:
+                    self.sharing[segment] = share
+                    session_id = self.lesson.session_id
+                    thread = await self.service.side_chats_store.for_segment(
+                        session_id, segment
+                    )
+                    result = await self.service.set_share_with_tutor(
+                        session_id, thread.id if thread else f"side_{segment}", share
+                    )
+                    if isinstance(result, SideChatRefused) and result.status != 404:
+                        raise ValueError(str(result.reason["error"]))
 
     async def run(self, sdp: str, context: str, idle_minutes: int) -> None:
         voice = asyncio.create_task(
@@ -195,8 +219,10 @@ class LessonVoice:
                 await updates
             elif consultations.done():
                 await consultations
-            elif self.call.stop():
-                await voice
+            else:
+                await hangup
+                if self.call.stop():
+                    await voice
         finally:
             tasks = [voice, hangup, updates, consultations]
             for task in tasks:

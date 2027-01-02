@@ -2,7 +2,7 @@ from collections.abc import Sequence
 from datetime import UTC, datetime
 from typing import Literal
 
-from pydantic import ValidationError
+from pydantic import JsonValue, ValidationError
 
 from verstehen.sidechat.inputs import clip
 from verstehen.store.entries import Entry, MarkerEntry, image_count_note
@@ -100,53 +100,159 @@ def is_live_exchange(message: SideExchange) -> bool:
     ).startswith("live_")
 
 
-def compact_live_delivery(text: str, limit: int) -> str:
-    if text_chars(text) <= limit:
-        return text
-    front, back = limit * 2 // 3, limit // 3
-    tail = text.encode("utf-16-le", errors="surrogatepass")[-back * 2 :].decode(
-        "utf-16-le", errors="ignore"
+LIVE_CHAR_BUDGET = 8000
+MIN_LIVE_CHAR_BUDGET = 600
+Change = tuple[SideExchange, SideExchange | None]
+
+
+def delivery_utterance(change: Change) -> tuple[str, dict[str, JsonValue]]:
+    message, previous = change
+    extends = previous is not None and message.text.startswith(previous.text)
+    text = (
+        message.text[len(previous.text) :]
+        if previous is not None and extends
+        else message.text
     )
-    return f"{clip(text, front, ellipsis=False)}\n[Middle omitted. The full transcript is in Side Chat.]\n{tail}"
+    quoted = ""
+    if previous is None and message.quotes:
+        quoted = (
+            "\n\n".join(f"Quoted tutor passage:\n{quote}" for quote in message.quotes)
+            + "\n\n"
+        )
+    attached = image_count_note(len(message.images)) if previous is None else ""
+    body = "\n".join(filter(None, [text, attached]))
+    label = (
+        "Side Chat activity"
+        if message.model == "side-activity"
+        else "Consultation requested through Live"
+        if message.role == "user" and message.id.startswith("live_")
+        else "Learner"
+        if message.role == "user"
+        else "Helper"
+    )
+    kind = update_kind(message, previous, extends)
+    status = update_status(message, previous)
+    update = message.model_dump(mode="json") | {"text": text, "append": extends}
+    return f"{quoted}{label}{kind}:\n{body}{status}", update
+
+
+def bounded_live_utterances(utterances: Sequence[str], limit: int) -> str | None:
+    full = "\n\n".join(utterances)
+    if text_chars(full) <= limit:
+        return full
+    if len(utterances) == 1:
+        note = "\n[Middle omitted. The full transcript is in Side Chat.]\n"
+        available = limit - text_chars(note)
+        if available < 2:
+            return None
+        front = available * 2 // 3
+        tail = (
+            utterances[0]
+            .encode("utf-16-le", errors="surrogatepass")[-(available - front) * 2 :]
+            .decode("utf-16-le", errors="ignore")
+        )
+        return clip(utterances[0], front, ellipsis=False) + note + tail
+
+    front, back = 1, len(utterances) - 1
+    omitted = f"\n\n[{back - front} middle Live utterances omitted. The full transcript is in Side Chat.]\n\n"
+    if front == back:
+        omitted = "\n\n[Live text shortened. The full transcript is in Side Chat.]\n\n"
+    available = limit - text_chars(omitted)
+    if available < 2:
+        return None
+    first, last = utterances[0], utterances[-1]
+    if text_chars(first) + text_chars(last) > available:
+        first_limit = min(
+            text_chars(first), max(available // 2, available - text_chars(last))
+        )
+        return (
+            clip(first, first_limit, ellipsis=False)
+            + omitted
+            + clip(last, available - first_limit, ellipsis=False)
+        )
+
+    remaining = available - text_chars(first) - text_chars(last)
+    while back - front > 1:
+        left_cost = text_chars(utterances[front]) + 2
+        right_cost = text_chars(utterances[back - 1]) + 2
+        if min(left_cost, right_cost) > remaining:
+            break
+        if left_cost <= right_cost:
+            front += 1
+            remaining -= left_cost
+        else:
+            back -= 1
+            remaining -= right_cost
+    omitted = f"\n\n[{back - front} middle Live utterances omitted. The full transcript is in Side Chat.]\n\n"
+    return "\n\n".join(utterances[:front]) + omitted + "\n\n".join(utterances[back:])
 
 
 def side_conversation_entries(
     entries: Sequence[Entry],
     threads: Sequence[SideThread],
     removed: RemovedContent | None = None,
+    *,
+    live_char_budget: int = LIVE_CHAR_BUDGET,
 ) -> list[MarkerEntry]:
-    """Make one marker per new side-chat text or status change since the last delivery.
-    `threads` carry the live answer text and Send to main choice; the ledger lives in `entries`.
-    What the learner rewound (`removed`) gets no correction."""
+    """Record each new exchange or status change, grouping consecutive Live utterances."""
     removed = removed or RemovedContent()
     delivered, revisions = side_delivery_ledger(entries)
     present = {entry.entry_id for entry in entries}
-    changes: list[tuple[str, SideExchange, SideExchange | None]] = []
+    groups: list[tuple[str, list[Change]]] = []
     for thread in threads:
         if not thread.share_with_tutor:
             continue
         previous = delivered.get(thread.id, {})
         current = {message.id for message in thread.messages}
-        for message in thread.messages:
-            old = previous.get(message.id)
-            if (
-                old is None
-                or old.text != message.text
-                or reply_state(old) != reply_state(message)
-            ):
-                changes.append((thread.id, message, old))
+        changes = [(message, previous.get(message.id)) for message in thread.messages]
         changes.extend(
-            (thread.id, interrupted(old), old)
+            (interrupted(old), old)
             for old in previous.values()
             if old.pending
             and old.id not in current
             and f"{thread.id}:{old.id}" not in removed.side_exchanges
         )
-    changes.sort(key=lambda change: change[1].created_at)
-    live_count = sum(is_live_exchange(message) for _, message, _ in changes)
-    live_limit = max(240, min(2200, 8000 // max(1, live_count)))
+        live_group: list[Change] = []
+        for message, old in changes:
+            live = is_live_exchange(message)
+            if not live:
+                live_group = []
+            if (
+                old is not None
+                and old.text == message.text
+                and reply_state(old) == reply_state(message)
+            ):
+                continue
+            if live and live_group:
+                live_group.append((message, old))
+            else:
+                group = [(message, old)]
+                groups.append((thread.id, group))
+                if live:
+                    live_group = group
+    groups.sort(key=lambda group: group[1][0][0].created_at)
     markers = []
-    for thread_id, message, previous in changes:
+    for thread_id, group in groups:
+        first = group[0][0]
+        is_live = is_live_exchange(first)
+        prefix = f"Recorded learner–helper conversation update\nConversation: {thread_id}\n\n"
+        suffix = "\n\nEnd of recorded learner–helper conversation update."
+        envelope = text_chars(prefix) + text_chars(suffix)
+        if is_live and live_char_budget <= envelope:
+            continue
+        utterances, updates = zip(
+            *(delivery_utterance(change) for change in group), strict=True
+        )
+        body = (
+            bounded_live_utterances(utterances, live_char_budget - envelope)
+            if is_live
+            else utterances[0]
+        )
+        if body is None:
+            continue
+        content = prefix + body + suffix
+        if is_live:
+            live_char_budget -= text_chars(content)
         revision = revisions.get(thread_id, 0) + 1
         while (
             entry_id := f"exchange_{thread_id}_update_{revision}"
@@ -154,49 +260,32 @@ def side_conversation_entries(
             revision += 1
         present.add(entry_id)
         revisions[thread_id] = revision
-        extends = previous is not None and message.text.startswith(previous.text)
-        text = (
-            message.text[len(previous.text) :]
-            if previous is not None and extends
-            else message.text
-        )
-        quoted = (
-            ""
-            if previous is not None
-            else "\n\n".join(
-                f"Quoted tutor passage:\n{quote}" for quote in message.quotes
-            )
-        )
-        attached = image_count_note(len(message.images)) if previous is None else ""
-        visible = (
-            compact_live_delivery(text, live_limit)
-            if is_live_exchange(message)
-            else text
-        )
-        body = "\n".join(filter(None, [visible, attached]))
-        label = (
-            "Side Chat activity"
-            if message.model == "side-activity"
-            else "Consultation requested through Live"
-            if message.role == "user" and message.id.startswith("live_")
-            else "Learner"
-            if message.role == "user"
-            else "Helper"
-        )
-        kind = update_kind(message, previous, extends)
-        status = update_status(message, previous)
-        update = message.model_dump(mode="json") | {"text": text, "append": extends}
         markers.append(
             MarkerEntry(
                 entry_id=entry_id,
                 marker_type="side-question",
-                content=f"Recorded learner–helper conversation update\nConversation: {thread_id}\n\n{quoted + chr(10) * 2 if quoted else ''}{label}{kind}:\n{body}{status}\n\nEnd of recorded learner–helper conversation update.",
-                details={"thread_id": thread_id, "updates": [update]},
+                content=content,
+                details={"thread_id": thread_id, "updates": list(updates)},
                 display=False,
-                created_at=message.created_at,
+                created_at=first.created_at,
             )
         )
     return markers
+
+
+def side_context_capacity(
+    entries: Sequence[Entry],
+    system_prompt: str,
+    context_limit: int | None,
+    compaction_limit: int | None,
+    model: ModelIdentity | None = None,
+) -> int:
+    budget = (
+        effective_limit(compaction_limit, None)
+        if context_limit is None
+        else context_budget(context_limit)
+    )
+    return budget - projected_context_tokens(entries, system_prompt, model)
 
 
 def side_context_fits(
@@ -207,9 +296,9 @@ def side_context_fits(
     model: ModelIdentity | None = None,
 ) -> bool:
     """Whether the whole request fits: the model's limit minus the reserve, else the compaction threshold."""
-    budget = (
-        effective_limit(compaction_limit, None)
-        if context_limit is None
-        else context_budget(context_limit)
+    return (
+        side_context_capacity(
+            entries, system_prompt, context_limit, compaction_limit, model
+        )
+        >= 0
     )
-    return projected_context_tokens(entries, system_prompt, model) <= budget

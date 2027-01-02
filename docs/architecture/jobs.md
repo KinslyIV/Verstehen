@@ -8,7 +8,10 @@ Side Chat can use the same research, PDF, visual and demo workers. A Side Chat j
 originating question in the tool call ID, and its result is shown with that question and in
 Demos when applicable. It has no Main delivery marker or wake. Stopping the helper cancels its
 active workers. Main can receive a brief activity description through shared Side Chat delivery.
-Side Chat workers get the same tutoring boundary for open assessments as their caller.
+Side Chat workers receive the redacted questions and active practice problem with their tutoring
+instructions. A deterministic output check looks for explicit answers, verdicts and option
+selection or elimination in briefs, notes and generated artifacts. A match fails the job with a
+neutral tutoring message and discards the generated result.
 
 LearnHarness spec: [subagents and background work](../learnharness/subagents-and-background-work.md).
 
@@ -102,7 +105,8 @@ native MuPDF errors to their built-in Python base type without importing the lib
   A new marker ID includes its session and job, with a suffix after a rewind. Forks keep
   the job ID and get independent markers. A failed reply after a saved result uses teacher Retry.
 - **Cancellation and rewind.** End cancels the lesson's link, and deletion or rewinding past the
-  dispatch unlinks it. Other links keep the shared attempt. When removing a link leaves a job with
+  dispatch unlinks it. Rewinding a Side Chat question or its lesson segment also unlinks all jobs it
+  owns. Other links keep the shared attempt. When removing a link leaves a job with
   no links, its `jobs` row is deleted and its `sync_log` payloads are redacted while recorded usage
   stays. An execution stops when its owner receives the last cancellation or unlink. Rewinding just
   the delivery allows it after the next learner input. Saved replies stay on their own timeline.

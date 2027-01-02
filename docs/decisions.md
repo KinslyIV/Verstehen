@@ -16,13 +16,14 @@ alternative, and the consequence, until the user reviews them at the end of the 
 
 **Live integration ([plan](plans/live-integration.md)).**
 
-- Distinct handoffs wait for the in-flight consultation and keep their originating step.
-  Running them concurrently would contend for the same Side Chat thread.
+- Distinct handoffs wait for the in-flight consultation or typed answer and keep their originating
+  step. Running them concurrently would contend for the same Side Chat thread.
 - An on-demand screenshot uses the selected Side Chat model's catalog capability to choose
   direct image input or the Vision slot. A runtime profile check would allow the provider to
   pick the route but can disagree with the capability Verstehen shows for the selected model.
-- The open-assessment tutoring instruction also goes to Side Chat workers. Relying on the
-  caller's task wording alone would let a generated artifact bypass that instruction.
+- Side Chat workers and Vision receive the redacted open assessments and apply a deterministic
+  check for explicit disclosures before presenting output. Prompt instructions alone would
+  allow a generated artifact or Vision response to bypass the tutoring boundary.
 
 **Demo testing ([plan](plans/demo-testing.md)).** Choices made where the plan was silent:
 
@@ -1142,8 +1143,9 @@ stale grade.
 - **Live voice on desktop.** LearnHarness at the pinned revision has typed side chat.
   Verstehen has one Codex V3 voice call across teaching steps, with caption-based idle hangup
   and per-step transcripts. Completed speech is stored as text. The teacher receives shared
-  messages on its next eligible turn. Long Live deliveries keep the start and end of the
-  exchange and a notice that the full transcript is in Side Chat.
+  messages on its next eligible turn. Consecutive Live exchanges share markers and an aggregate
+  context budget. Long deliveries keep the start and end and point to the full transcript in Side
+  Chat. Undelivered Live exchanges remain pending when the request lacks enough space.
 
 - **Side Chat tools.** Both typed requests and Live consultations can use lesson-scoped history,
   desktop view inspection and existing workers. Recall can include private threads. Sharing

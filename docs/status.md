@@ -2,8 +2,11 @@
 
 Desktop lessons can keep a **Codex Live** call across teaching steps and panel changes.
 Completed speech is saved in each step's Side Chat, where Live consultations and typed requests
-can also use history, research, PDF, figure and demo tools. Real subscription access, microphone
-and interruption timing, and desktop capture still need a device check. See
+can also use history, research, PDF, figure and demo tools. Sharing changes during connection
+setup carry into the call. Cancelled captions are discarded, and Live consultations wait for
+active typed answers. Workers and Vision receive redacted open assessments and withhold explicit
+answer disclosures. Real subscription access, microphone and interruption timing, and desktop
+capture still need a device check. See
 [Live voice](architecture/sidechat.md#live-voice).
 
 PDF jobs, figure rendering, and notes conversion run PyMuPDF in a shared child process that

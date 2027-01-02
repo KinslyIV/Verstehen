@@ -355,6 +355,7 @@ class RewindService:
         async with self.images_lock:
             await asyncio.to_thread(touch_images, self.data_dir, affected.images)
             await self.rewinds_store.apply(request_id, session_id, affected.removed)
+        await self.job_runner.reconcile(check_sources=True)
 
     def forget(self, session_id: str, removed: RemovedContent) -> None:
         """Drop live state built on deleted content; also used when the rewind came from sync."""
@@ -407,16 +408,20 @@ class RewindService:
         answer = self.side_chat_service.runs.get((session_id, thread_id))
         if answer is not None and answer.answer_id not in ids:
             ids.append(answer.answer_id)
+        job_ids, job_calls = await self.rewinds_store.side_job_removal(session_id, ids)
         return Affected(
             RewindPreview(
-                version=version_of("side", ids),
+                version=version_of("side", ids, job_ids),
+                jobs=len(job_ids),
                 side_messages=len(ids),
                 stops_reply=answer is not None,
             ),
             SideReservation(threads=frozenset({thread_id})),
             {message.id for message in messages[start:] if message.role == "user"},
             removed=RemovedContent(
-                side_exchanges=[f"{thread_id}:{item}" for item in ids]
+                side_exchanges=[f"{thread_id}:{item}" for item in ids],
+                jobs=job_ids,
+                job_calls=job_calls,
             ),
             images=messages[start].images,
         )

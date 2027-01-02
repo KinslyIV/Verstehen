@@ -132,6 +132,11 @@ from verstehen.session.syllabus_proposals import SyllabusProposalService
 from verstehen.session.titles import TitleService
 from verstehen.session.turns import TurnService
 from verstehen.session.upload_pins import UploadPins
+from verstehen.sidechat.lesson import (
+    ASSESSMENT_BOUNDARY,
+    open_assessment_violation,
+    open_assessments_markdown,
+)
 from verstehen.sidechat.service import SideChatService
 from verstehen.store.artifact_views import ArtifactViewsStore
 from verstehen.store.code_demos import CodeDemosStore
@@ -364,6 +369,17 @@ def create_app(
             )
             jobs_store = JobsStore(database)
 
+            async def side_tutoring(session_id: str) -> str:
+                assessments = open_assessments_markdown(
+                    await entries_store.list(session_id)
+                )
+                return "\n\n".join(filter(None, (ASSESSMENT_BOUNDARY, assessments)))
+
+            async def side_output_violation(session_id: str, output: str) -> str | None:
+                return open_assessment_violation(
+                    output, await entries_store.list(session_id)
+                )
+
             job_runner = JobRunner(
                 jobs_store,
                 settings_store,
@@ -384,6 +400,8 @@ def create_app(
                 ),
                 settings.provider_events,
                 session_files_store=session_files_store,
+                side_tutoring=side_tutoring,
+                side_output_violation=side_output_violation,
             )
 
             await job_runner.clean_sources()

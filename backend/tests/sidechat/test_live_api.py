@@ -1,12 +1,17 @@
+import asyncio
 import json
 from pathlib import Path
+from threading import Event
 
 import pytest
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from starlette.testclient import WebSocketDenialResponse
 
+from verstehen.api.live import LessonVoice
 from verstehen.app import create_app
 from verstehen.config import TOKEN_COOKIE, Settings
+from verstehen.sidechat.service import SideChatRefused
 
 HEADERS = {"host": "localhost", "origin": "http://localhost"}
 OFFER = {"type": "offer", "sdp": "test offer", "shareWithTutor": True}
@@ -325,9 +330,12 @@ def test_live_delegates_once_and_appends_the_exchange_to_main(tmp_path, fake_cod
                 for entry in entries
                 if entry.get("marker_type") == "side-question"
             ]
-            assert len(markers) == len(texts) + 2
+            assert len(markers) == 1
             assert (
-                sum("Helper:\nSide Chat has answered." in marker for marker in markers)
+                sum(
+                    marker.count("Helper:\nSide Chat has answered.")
+                    for marker in markers
+                )
                 == 2
             )
             for label, text in zip(
@@ -335,7 +343,7 @@ def test_live_delegates_once_and_appends_the_exchange_to_main(tmp_path, fake_cod
                 texts,
                 strict=True,
             ):
-                assert sum(f"{label}:\n{text}" in marker for marker in markers) == 1
+                assert sum(marker.count(f"{label}:\n{text}") for marker in markers) == 1
             assert any(
                 part.get("text") == expected
                 for entry in entries[len(before["entries"]) :]
@@ -347,3 +355,225 @@ def test_live_delegates_once_and_appends_the_exchange_to_main(tmp_path, fake_cod
     first, second = fake_codex.requests("thread/realtime/appendSpeech")
     assert "**force**" in first["text"]
     assert "**mass**" in second["text"]
+
+
+@pytest.mark.parametrize("before_caption", [True, False])
+def test_sharing_off_before_or_after_the_first_caption_keeps_it_from_main(
+    tmp_path, fake_codex, monkeypatch, before_caption
+):
+    fake_codex.sign_in(tmp_path / "data" / "codex")
+    fake_codex.script(
+        {
+            "voice": [
+                {
+                    "method": "transcript/done",
+                    "params": {"role": "user", "text": "Private first utterance"},
+                }
+            ],
+        }
+    )
+    voiced = LessonVoice.frame
+    shared = asyncio.Event()
+    frame_waiting = Event()
+
+    async def hold_first_caption(self, frame):
+        if before_caption and frame["type"] == "transcript":
+            frame_waiting.set()
+            await shared.wait()
+        await voiced(self, frame)
+
+    monkeypatch.setattr(LessonVoice, "frame", hold_first_caption)
+    with live_client(tmp_path, fake_codex) as client:
+        root = teach(client)
+        segment = client.get(root).json()["side_segments"]["current"]
+        assert isinstance(client.app, FastAPI)
+        service = client.app.state.side_chat_service
+        set_share = service.set_share_with_tutor
+
+        async def shared_in_store(session_id, thread_id, share):
+            try:
+                return await set_share(session_id, thread_id, share)
+            finally:
+                shared.set()
+
+        monkeypatch.setattr(service, "set_share_with_tutor", shared_in_store)
+        with client.websocket_connect(root + "/live", headers=HEADERS) as ws:
+            ws.send_json({**OFFER, "segmentId": segment})
+            assert ws.receive_json()["type"] == "answer"
+            if before_caption:
+                assert frame_waiting.wait(3)
+            else:
+                assert ws.receive_json()["type"] == "transcript"
+            ws.send_json(
+                {"type": "share", "segmentId": segment, "shareWithTutor": False}
+            )
+            assert client.portal is not None
+            client.portal.call(asyncio.wait_for, shared.wait(), 3)
+            if before_caption:
+                assert ws.receive_json()["type"] == "transcript"
+            [thread] = client.get(root + "/side-chats").json()["threads"]
+            assert not thread["share_with_tutor"]
+            assert [message["text"] for message in thread["messages"]] == [
+                "Private first utterance"
+            ]
+            assert client.post(
+                root + "/input", json={"type": "text", "text": "Continue"}
+            ).is_success
+            assert "[DONE]" in client.get(root + "/stream").text
+            entries = client.get(root).json()["entries"]
+            assert all(entry.get("marker_type") != "side-question" for entry in entries)
+            ws.send_json({"type": "stop"})
+            assert ws.receive_json() == {"type": "closed"}
+
+
+def test_cancelled_live_reply_drops_the_partial_and_releases_the_previous_step(
+    tmp_path, fake_codex
+):
+    fake_codex.sign_in(tmp_path / "data" / "codex")
+    fake_codex.script(
+        {
+            "voice": [
+                {
+                    "method": "transcript/done",
+                    "params": {"role": "user", "text": "Step one question"},
+                },
+                {
+                    "method": "transcript/delta",
+                    "params": {"role": "assistant", "delta": "Abandoned"},
+                },
+                {
+                    "method": "itemAdded",
+                    "params": {"item": {"type": "response.cancelled"}},
+                },
+            ],
+            "voice_update_after": "Lesson two: orbits.",
+            "voice_updates": [
+                {
+                    "method": "transcript/delta",
+                    "params": {"role": "assistant", "delta": "New"},
+                },
+                {
+                    "method": "transcript/done",
+                    "params": {"role": "assistant", "text": "New step reply"},
+                },
+            ],
+        }
+    )
+    with live_client(tmp_path, fake_codex) as client:
+        root = teach(client)
+        first = client.get(root).json()["side_segments"]["current"]
+        with client.websocket_connect(root + "/live", headers=HEADERS) as ws:
+            ws.send_json({**OFFER, "segmentId": first})
+            assert [ws.receive_json()["type"] for _ in range(3)] == [
+                "answer",
+                "transcript",
+                "delta",
+            ]
+            assert ws.receive_json() == {"type": "cancelled", "role": "assistant"}
+            assert client.post(
+                root + "/input", json={"type": "text", "text": "Continue"}
+            ).is_success
+            assert "[DONE]" in client.get(root + "/stream").text
+            second = client.get(root).json()["side_segments"]["current"]
+            assert ws.receive_json()["delta"] == "New"
+            assert ws.receive_json()["text"] == "New step reply"
+            ws.send_json({"type": "stop"})
+            assert ws.receive_json() == {"type": "closed"}
+        threads = client.get(root + "/side-chats").json()["threads"]
+        assert {
+            thread["anchor"]["entry_id"]: [m["text"] for m in thread["messages"]]
+            for thread in threads
+        } == {
+            first: ["Step one question"],
+            second: ["New step reply"],
+        }
+
+
+def test_live_handoff_waits_for_a_typed_answer_and_retries_with_the_same_identity(
+    tmp_path, fake_codex, monkeypatch
+):
+    fake_codex.sign_in(tmp_path / "data" / "codex")
+    fake_codex.script(
+        {
+            "voice": [
+                {
+                    "method": "itemAdded",
+                    "params": {
+                        "item": {
+                            "type": "handoff_request",
+                            "handoff_id": "busy",
+                            "input_transcript": "Live hint please",
+                        }
+                    },
+                }
+            ],
+        }
+    )
+    release = asyncio.Event()
+    waiting = Event()
+    attempts = []
+    with live_client(tmp_path, fake_codex) as client:
+        root = teach(client)
+        segment = client.get(root).json()["side_segments"]["current"]
+        assert isinstance(client.app, FastAPI)
+        service = client.app.state.side_chat_service
+        answer = service.answer
+        ask = service.ask
+
+        async def hold_typed(*args, question_id, **kwargs):
+            if question_id == "typed":
+                await release.wait()
+            await answer(*args, question_id=question_id, **kwargs)
+
+        async def track_live(session_id, input, *, live_revision=None):
+            result = await ask(session_id, input, live_revision=live_revision)
+            if live_revision is not None:
+                attempts.append(
+                    (
+                        input.request_id,
+                        live_revision,
+                        isinstance(result, SideChatRefused),
+                    )
+                )
+                if isinstance(result, SideChatRefused):
+                    assert result.busy and result.thread_id == f"side_{segment}"
+                    waiting.set()
+            return result
+
+        monkeypatch.setattr(service, "answer", hold_typed)
+        monkeypatch.setattr(service, "ask", track_live)
+        try:
+            assert client.post(
+                root + "/side-chats",
+                json={
+                    "anchor": {"entry_id": segment},
+                    "text": "Typed question",
+                    "request_id": "typed",
+                },
+            ).is_success
+            with client.websocket_connect(root + "/live", headers=HEADERS) as ws:
+                ws.send_json({**OFFER, "segmentId": segment})
+                assert ws.receive_json()["type"] == "answer"
+                assert waiting.wait(3)
+                assert len(attempts) == 1 and attempts[0][2]
+                assert client.portal is not None
+                client.portal.call(release.set)
+                assert ws.receive_json()["text"] == "Side Chat has answered."
+                ws.send_json({"type": "stop"})
+                assert ws.receive_json() == {"type": "closed"}
+        finally:
+            assert client.portal is not None
+            client.portal.call(release.set)
+        [(request, revision, busy), (retried, retry_revision, refused)] = attempts
+        assert busy and not refused
+        assert request == retried and revision == retry_revision
+        [thread] = client.get(root + "/side-chats").json()["threads"]
+        assert [m["text"] for m in thread["messages"][:4]] == [
+            "Typed question",
+            "Start with the **force** on each object.",
+            "Live consultation\n\nLive hint please",
+            "Compare the **mass** of each object.",
+        ]
+        assert thread["messages"][3]["request_id"] == request
+    [speech] = fake_codex.requests("thread/realtime/appendSpeech")
+    assert "**mass**" in speech["text"]

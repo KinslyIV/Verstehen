@@ -125,7 +125,15 @@ class CodexLiveCall:
             return {"type": "answer", "sdp": sdp} if isinstance(sdp, str) else None
         if method == "thread/realtime/itemAdded":
             item = params.get("item")
-            if not isinstance(item, dict) or item.get("type") != "handoff_request":
+            if not isinstance(item, dict):
+                return None
+            if item.get("type") == "response.cancelled":
+                role = item.get("role", params.get("role"))
+                return {
+                    "type": "cancelled",
+                    "role": role if role in ("user", "assistant") else "assistant",
+                }
+            if item.get("type") != "handoff_request":
                 return None
             handoff_id, request = item.get("handoff_id"), item.get("input_transcript")
             if (

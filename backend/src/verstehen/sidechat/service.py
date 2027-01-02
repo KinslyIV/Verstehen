@@ -20,6 +20,7 @@ from verstehen.providers.resolve import (
     ResolverService,
 )
 from verstehen.providers.usage import usage_record
+from verstehen.sidechat.delivery import is_live_exchange
 from verstehen.sidechat.helper import (
     SideAnswerResult,
     compose_side_chat_instructions,
@@ -73,6 +74,8 @@ SIZE_ERROR = "This side conversation and lesson exceed the selected model's cont
 class SideChatRefused:
     status: int
     reason: dict[str, object]
+    busy: bool = False
+    thread_id: str | None = None
 
 
 class SideChatList(BaseModel):
@@ -90,10 +93,11 @@ class SideStreamEvent(BaseModel):
 class SideRun:
     """Own one helper task and broadcast replaceable text to reattaching views."""
 
-    def __init__(self, model: str, request_id: str | None):
+    def __init__(self, model: str, request_id: str | None, question_id: str):
         self.answer_id = uuid4().hex
         self.model = model
         self.request_id = request_id
+        self.question_id = question_id
         self.text = ""
         self.updated_at = datetime.now(UTC)
         self.task: asyncio.Task[None] | None = None
@@ -419,10 +423,9 @@ class SideChatService:
         turns: List[tuple[Literal["user", "assistant"], str]],
         *,
         share_with_tutor: bool = True,
-        use_saved_sharing: bool = False,
+        explicit_sharing: bool = False,
     ) -> None:
-        """Save completed speech without changing the existing thread’s sharing setting.
-        The tutor gets shared exchanges once, with its next turn; a deleted or rewound lesson raises ValueError."""
+        """Save completed speech, applying any explicit sharing choice made in the call."""
         session_id = lesson.session_id
         exchanges = [
             SideExchange(role=role, text=text, model="codex-live")
@@ -454,13 +457,17 @@ class SideChatService:
             if (
                 thread.share_with_tutor
                 and not share_with_tutor
-                and not use_saved_sharing
+                and not explicit_sharing
             ):
                 raise ValueError(
                     "Sharing changed during Live. The private transcript was not saved."
                 )
             if self.reserved(session_id, thread):
                 raise ValueError(LIVE_BEING_REVERTED)
+            if explicit_sharing and thread.share_with_tutor != share_with_tutor:
+                await self.side_chats_store.set_share_with_tutor(
+                    session_id, thread.id, share_with_tutor
+                )
             await self.side_chats_store.append_many(session_id, thread, exchanges)
             if await self.side_chats_store.get(session_id, thread.id) is None:
                 raise ValueError(LIVE_NO_LESSON)
@@ -538,18 +545,40 @@ class SideChatService:
                 return target
             if active:
                 return SideChatRefused(
-                    409, {"error": "This side conversation is still being answered"}
+                    409,
+                    {"error": "This side conversation is still being answered"},
+                    busy=True,
+                    thread_id=target.id,
                 )
             question = None
             thread = model_thread = target
             if input.retry:
                 last = target.messages[-1] if target.messages else None
                 if last and last.role == "assistant" and last.error is not None:
-                    last_user = max(
-                        index
+                    users = [
+                        (index, message)
                         for index, message in enumerate(target.messages)
                         if message.role == "user"
+                    ]
+                    last_user = next(
+                        (
+                            index
+                            for index, message in users
+                            if message.id == last.request_id
+                        ),
+                        None,
                     )
+                    if last_user is None and users:
+                        last_user = next(
+                            (
+                                index
+                                for index, message in reversed(users)
+                                if not is_live_exchange(message)
+                            ),
+                            users[-1][0],
+                        )
+                    if last_user is None:
+                        return SideChatRefused(409, {"error": "Nothing to retry"})
                     model_thread = target.model_copy(
                         update={"messages": target.messages[: last_user + 1]}
                     )
@@ -588,11 +617,19 @@ class SideChatService:
                     )
                 await self.side_chats_store.append(session_id, target, question)
             self.snapshots[key] = snapshot
-            run = SideRun(f"{resolved.kind}:{resolved.pick.model}", input.request_id)
+            run = SideRun(
+                f"{resolved.kind}:{resolved.pick.model}", input.request_id, active_id
+            )
             self.runs[key] = run
             run.task = asyncio.create_task(
                 self.answer(
-                    session_id, thread, run, resolved, helper_instructions, turns
+                    session_id,
+                    thread,
+                    run,
+                    resolved,
+                    helper_instructions,
+                    turns,
+                    question_id=active_id,
                 )
             )
             self.announce(session_id)
@@ -606,6 +643,8 @@ class SideChatService:
         resolved: ResolvedModel,
         instructions: str,
         turns: List[SideModelTurn],
+        *,
+        question_id: str,
     ) -> None:
         run.started = True
         try:
@@ -621,13 +660,7 @@ class SideChatService:
                             self.data_dir,
                             session_id=session_id,
                             tools=self.tools(
-                                session_id,
-                                next(
-                                    message.id
-                                    for message in reversed(thread.messages)
-                                    if message.role == "user"
-                                ),
-                                resolved.accepts_images,
+                                session_id, question_id, resolved.accepts_images
                             ),
                         )
                     else:
@@ -644,7 +677,7 @@ class SideChatService:
                 stopped=result.outcome == "aborted",
                 error=result.error,
                 model=run.model,
-                request_id=run.request_id,
+                request_id=run.request_id or run.question_id,
             )
             usage = []
             for index, response in enumerate(result.responses):
@@ -750,6 +783,7 @@ class SideChatService:
                         role="assistant",
                         text=run.text,
                         model=run.model,
+                        request_id=run.request_id or run.question_id,
                         pending=True,
                         created_at=run.updated_at,
                     )

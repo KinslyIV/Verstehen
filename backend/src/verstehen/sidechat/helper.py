@@ -157,12 +157,21 @@ async def stream_side_answer(
             model_settings=settings,
             tools=tools,
         )
-        async with agent.run_stream(
+        async with agent.iter(
             message_history=history,
             usage_limits=UsageLimits(request_limit=8, tool_calls_limit=12),
-        ) as result:
-            async for text in result.stream_text(debounce_by=None):
-                coalesced.push(text)
+        ) as agent_run:
+            async for node in agent_run:
+                if Agent.is_model_request_node(node):
+                    text = ""
+                    async with node.stream(agent_run.ctx) as stream:
+                        async for text in stream.stream_text(debounce_by=None):
+                            coalesced.push(text)
+                    coalesced.flush()
+                elif Agent.is_call_tools_node(node):
+                    async with node.stream(agent_run.ctx) as events:
+                        async for _ in events:
+                            pass
     except asyncio.CancelledError:
         outcome = "aborted"
     except Exception as failure:

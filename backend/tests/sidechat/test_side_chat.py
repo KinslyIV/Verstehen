@@ -5,15 +5,18 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 import pytest
-from pydantic_ai.messages import ModelMessage, UserPromptPart
-from pydantic_ai.models.function import AgentInfo, FunctionModel
+from pydantic_ai import Tool
+from pydantic_ai.messages import ModelMessage, ToolReturnPart, UserPromptPart
+from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
 
 from backend.tests.session.test_turns import (
     scripted,
     session_service_for,
     turn_service_context,
 )
+from verstehen.jobs.contracts import ResearchResult
 from verstehen.providers.fake import FakeAccountAdapter, script_role
+from verstehen.session.side_jobs import side_job_tools
 from verstehen.sidechat.helper import (
     TEXT_COOLDOWN_SECONDS,
     CoalescedText,
@@ -47,6 +50,7 @@ from verstehen.store.entries import (
     ToolResultEntry,
     UserEntry,
 )
+from verstehen.store.jobs import side_job_question
 from verstehen.store.side_chats import (
     SideAnchor,
     SideChatsStore,
@@ -1491,5 +1495,147 @@ def test_side_chat_freezes_lesson_in_instructions_and_appends_deltas_and_working
         assert third_instructions != second_instructions
         assert "Second teacher paragraph" in third_instructions
         assert "<lesson-update>" not in third_users[-1]
+
+    asyncio.run(scenario())
+
+
+def test_side_chat_streams_the_preamble_then_executes_the_tool_and_saves_the_final_answer(
+    tmp_path: Path,
+):
+    async def scenario():
+        requests = []
+        working = asyncio.Event()
+        release = asyncio.Event()
+
+        async def research() -> str:
+            working.set()
+            await release.wait()
+            return "Research evidence."
+
+        async def stream(messages, info):
+            requests.append(messages)
+            if len(requests) == 1:
+                yield "I'll check that."
+                yield {
+                    0: DeltaToolCall(
+                        name="research", json_args="{}", tool_call_id="read"
+                    )
+                }
+            else:
+                assert any(
+                    isinstance(part, ToolReturnPart)
+                    and part.content == "Research evidence."
+                    for message in messages
+                    for part in message.parts
+                )
+                yield "Here is "
+                yield "the explanation."
+
+        async with side_context(tmp_path, FunctionModel(stream_function=stream)) as (
+            service,
+            _,
+            sid,
+            _,
+        ):
+            service.job_tools = lambda *_: (Tool[None](research),)
+            thread = await service.ask(sid, ask_input())
+            assert isinstance(thread, SideThread)
+            await asyncio.wait_for(working.wait(), 3)
+            events = await service.stream(sid, thread.id)
+            assert not isinstance(events, SideChatRefused)
+            assert (await anext(events)).type == "thread"
+            assert (await anext(events)).text == "I'll check that."
+            release.set()
+            updates = [event async for event in events]
+            assert updates[-1].type == "done"
+            assert "Here is the explanation." in [event.text for event in updates]
+            saved = await finish(service, sid, thread)
+            assert (
+                len(requests) == 2
+                and saved.messages[-1].text == "Here is the explanation."
+            )
+
+    asyncio.run(scenario())
+
+
+def test_retry_keeps_the_typed_question_and_its_worker_owner_after_live_speech(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    async def scenario():
+        typed = asyncio.Event()
+        release = asyncio.Event()
+        requests = 0
+
+        async def research(*args, **kwargs) -> ResearchResult:
+            return ResearchResult(brief="Research evidence.")
+
+        monkeypatch.setattr("verstehen.jobs.runner.run_researcher", research)
+
+        async def stream(messages, info):
+            nonlocal requests
+            requests += 1
+            if requests == 1:
+                typed.set()
+                await release.wait()
+                raise RuntimeError("Typed answer failed")
+            if requests == 2:
+                prompt = str(messages[-1])
+                assert "Why?" in prompt and "Unrelated speech" not in prompt
+                yield {
+                    0: DeltaToolCall(
+                        name="research",
+                        json_args='{"question":"Explain the concept"}',
+                        tool_call_id="read",
+                    )
+                }
+            else:
+                assert any(
+                    isinstance(part, ToolReturnPart) and part.tool_name == "research"
+                    for message in messages
+                    for part in message.parts
+                )
+                yield "Retry completed"
+
+        async with side_context(tmp_path, FunctionModel(stream_function=stream)) as (
+            service,
+            turns,
+            sid,
+            _,
+        ):
+            runner = turns.job_runner
+            settings = await runner.settings_store.read()
+            settings.tools.research = True
+            settings.models.cheap = settings.models.strong
+            await runner.settings_store.write(settings)
+            service.job_tools = lambda session_id, question_id, accepts_images: (
+                side_job_tools(
+                    runner,
+                    service.side_chats_store,
+                    session_id,
+                    question_id,
+                    accepts_images,
+                )
+            )
+            thread = await service.ask(sid, ask_input())
+            assert isinstance(thread, SideThread)
+            original = thread.messages[0].id
+            await asyncio.wait_for(typed.wait(), 3)
+            await service.save_live(
+                await service.prepare_live(sid), [("user", "Unrelated speech")]
+            )
+            release.set()
+            failed = await finish(service, sid, thread)
+            assert failed.messages[-1].request_id == original
+            assert failed.messages[-1].error == "Typed answer failed"
+            retried = await finish(
+                service,
+                sid,
+                await service.ask(sid, SideAskInput(thread_id=thread.id, retry=True)),
+            )
+            assert retried.messages[-1].text == "Retry completed"
+            [job] = await runner.jobs_store.list(sid)
+            assert job.status == "done"
+            assert side_job_question(job.tool_call_id) == original
 
     asyncio.run(scenario())

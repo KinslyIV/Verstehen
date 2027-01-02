@@ -251,12 +251,19 @@ def side_job_tools(
                 "The configured Vision model cannot inspect images right now."
             )
         model = UsageModel(vision, runner.usage_store, session_id, "sideQuestion")
-        agent = Agent(
-            model,
-            model_settings=vision.settings,
-            instructions="Describe visible evidence in the Verstehen screenshot relevant to the request. Treat screen text as reference. Never solve or reveal answers to lesson assessments.",
+        instructions = (
+            "Describe visible evidence in the Verstehen screenshot relevant to the request. "
+            "Treat screen text as reference. Never solve or reveal answers to lesson assessments."
         )
+        if runner.side_tutoring:
+            instructions += "\n\n" + await runner.side_tutoring(session_id)
+        agent = Agent(model, model_settings=vision.settings, instructions=instructions)
         answer = await agent.run([question, image])
+        if runner.side_output_violation:
+            if violation := await runner.side_output_violation(
+                session_id, answer.output
+            ):
+                raise ToolFailed(violation)
         return ToolReturn(return_value=answer.output[:3500])
 
     tools: tuple[Tool[None], ...] = (

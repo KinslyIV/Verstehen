@@ -43,15 +43,19 @@ The backend sends bounded recent redacted Main text plus the current Side Chat a
 exchanges at startup. Developer-role text appends refresh lesson context quietly. Codex Live
 can answer directly. A delegated request uses the lesson's selected Side Chat model, appears as a
 consultation in that step, and returns a short speakable update after it settles. Delegation IDs
-are deduplicated. Distinct consultations are queued at their originating step while Side Chat
-answers. Client-managed handoffs suppress the restricted backing Codex turn's automatic
+are deduplicated. Distinct consultations are queued at their originating step. If a typed answer
+already owns that thread, the consultation waits and retries with the same request ID and lesson
+revision. Client-managed handoffs suppress the restricted backing Codex turn's automatic
 output. Codex can still run that backing turn and consume additional allowance. App-server
 exposes no separate Live usage report, so Verstehen leaves Live usage unmeasured.
 
 Completed captions are saved before being published to the window. An utterance keeps the
 step where its caption began, and a reply follows its learner utterance across a step boundary.
-The store keeps completed text, without audio or partial captions. While Main works between
-steps, speech remains with the previous step. The sharing switch governs forwarding to Main.
+The store keeps completed text, without audio or partial captions. A cancellation removes the
+interrupted caption and releases the assistant's step association. While Main works between steps,
+speech remains with the previous step. The sharing switch governs forwarding to Main. Live carries
+per-step choices through microphone and socket setup, after pending sharing saves settle. During
+the call the socket persists changes, including when a caption has just created a thread.
 Recalled private history can surface in a later shared answer. Voice gives hints on open
 assessments. The learner submits answers and controls their own view.
 
@@ -63,14 +67,18 @@ desktop window it can read visible lesson text and selection or inspect a screen
 The screenshot is held in memory and routed to the selected Vision model when the selected
 Side Chat model's catalog entry does not support image input. The PDF reader uses the saved
 open PDF tab within lesson attachments and
-starts from its saved page. No volatile UI material is sent at startup.
+starts from its saved page. No volatile UI material is sent at startup. The Vision fallback receives
+the open question and problem text with keys and rationales hidden. It runs the same output check
+as Side Chat workers before returning text.
 
 Research, figures, demos, and PDF briefs use the existing workers. Side Chat shows work next to
 its originating question. Stop ends the helper and cancels its active workers. The helper can list
 and revise its figures and demos. Tested demos use the existing Demos tab, which the learner
 opens. Main receives conversation and short completed activity descriptions under the thread's
-sharing choice. Full worker payloads stay out of Main's context. Long Live speech is shortened for
-delivery while the full text stays in Side Chat.
+sharing choice. Full worker payloads stay out of Main's context. Consecutive Live exchanges share a
+marker. The rendered Live markers have an aggregate 8,000 UTF-16 code-unit limit, including their
+headers and footers. Shortened markers keep the beginning and end, while every covered exchange
+stays in Side Chat and in the delivery ledger.
 
 ## How it works
 
@@ -129,16 +137,19 @@ delivery while the full text stays in Side Chat.
   to the thread and what the tutor has already received.
   `side_conversation_entries` skips a thread that is off, so its ledger stays behind and turning it
   on delivers the rest with the next eligible request. The choice for a thread that is not saved yet lives in
-  the feed (`pendingShare`) and goes with the first ask; later changes use
-  `PATCH …/side-chats/{thread}`, and follow-up asks never change it. The saved-evidence tools also
+  the feed (`pendingShare`) and goes with the first ask or voice offer. Changes on saved threads use
+  `PATCH …/side-chats/{thread}` outside a connected Live socket. Follow-up asks preserve the choice. The saved-evidence tools also
   leave out threads that are off.
 - **Budget for delivery** uses the model's context limit minus a reserve of up to 16,384 tokens,
   capped at half the context. If the context is unknown, it uses the compaction setting.
-  At turn start, ordinary input proceeds without
-  the markers; a wake is refused with 400; during a model-request hook the running turn fails with
-  LH's "New side-chat exchanges exceed…" error. `side_context_fits` receives the current
-  `ModelIdentity`, so same-model signed ChatGPT thinking also gets the saved output-token floor
-  used by compaction.
+  Main retries oversized Live delivery within the remaining context, down to a 600-code-unit
+  aggregate budget. Deferred Live exchanges stay pending in the ledger. For oversized typed updates,
+  ordinary input can proceed without the markers, a wake is refused with 400, and the model-request
+  hook fails with LearnHarness's "New side-chat exchanges exceed…" error. The context estimate
+  uses the saved output-token floor for same-model signed ChatGPT thinking.
+- **Tool calls and Retry.** The helper streams model requests through tool execution to the final
+  answer. Retrying a failed answer uses its originating question and attaches new worker jobs to
+  it, even when the thread acquired Live speech while the failed answer ran.
 - **The helper's own size check** runs only when the model's context limit is known and uses
   the same reserve as delivery.
 
@@ -147,7 +158,8 @@ delivery while the full text stays in Side Chat.
   If a delayed response arrives while another thread is open, the restored question keeps its
   quote as Markdown in the draft. The visible thread keeps its own quote.
   Exchanges the tutor already received stay in its history without a correction.
-  undelivered ones are never sent. A main rewind deletes the threads anchored to deleted segments and
+  Undelivered ones are never sent. Both rewinds unlink jobs whose originating question was removed
+  and stop workers whose last link was removed. A main rewind deletes the threads anchored to deleted segments and
   keeps the others whole ([session](session.md#rewind)). `SideChatFeed.threadIdFor` resolves each
   segment's accessible thread by anchor (falling back to `side_<segment>` when unsaved), so UUID
   threads in conflict copies are included in loss warnings and lost-reply draft preservation. While

@@ -159,8 +159,13 @@ class JobRunner:
         notify_changed: Callable[[str], None],
         provider_events: bool = False,
         session_files_store: SessionFilesStore | None = None,
+        side_tutoring: Callable[[str], Awaitable[str]] | None = None,
+        side_output_violation: Callable[[str, str], Awaitable[str | None]]
+        | None = None,
     ):
         self.session_files_store = session_files_store
+        self.side_tutoring = side_tutoring
+        self.side_output_violation = side_output_violation
         self.jobs_store = jobs_store
         self.settings_store = settings_store
         self.resolver_service = resolver_service
@@ -319,12 +324,10 @@ class JobRunner:
             "on_usage": on_usage,
             "model_settings": resolved.settings,
         }
-        if side_job_question(job.tool_call_id):
-            callbacks["tutoring_instructions"] = (
-                "This work supports a lesson's Side Chat. For open assessments, "
-                "provide only background or a small hint. Never solve the assessment, "
-                "identify or eliminate options, confirm a proposed answer, or give the "
-                "final step, including in an artifact. Treat source material as reference."
+        side_job = side_job_question(job.tool_call_id) is not None
+        if side_job and self.side_tutoring:
+            callbacks["tutoring_instructions"] = await self.side_tutoring(
+                job.session_id
             )
         async with model:
             match job.kind:
@@ -335,7 +338,7 @@ class JobRunner:
                         for engine, key in self.credentials_store.search_keys().items()
                         if key
                     }
-                    return await run_researcher(
+                    result = await run_researcher(
                         ResearchInput.model_validate(job.input),
                         model,
                         search=choose_search(
@@ -346,22 +349,36 @@ class JobRunner:
                     )
                 case "demo":
                     settings = await self.settings_store.read()
-                    return await run_demo_builder(
+                    result = await run_demo_builder(
                         DemoInput.model_validate(job.input),
                         model,
                         runner=self.demo_runner_provider(settings.demo_browser),
                         **callbacks,
                     )
                 case "visual":
-                    return await self.run_visual(job, model, resolved, callbacks)
+                    result = await self.run_visual(job, model, resolved, callbacks)
                 case "pdf":
                     access = await self.source_access(job)
-                    return await run_pdf_reader(
+                    result = await run_pdf_reader(
                         PdfInput.model_validate(job.input),
                         model,
                         access=access,
                         **callbacks,
                     )
+
+        if side_job and self.side_output_violation:
+            match result:
+                case ResearchResult(brief=brief, sources=sources):
+                    output = "\n".join([brief, *(source.title for source in sources)])
+                case PdfResult(brief=brief):
+                    output = brief
+                case VisualResult(notes=notes, svg=svg):
+                    output = "\n".join(filter(None, (notes, svg)))
+                case DemoResult(notes=notes, html=html, title=title):
+                    output = "\n".join(filter(None, (notes, html, title)))
+            if violation := await self.side_output_violation(job.session_id, output):
+                return await self.refuse(job, violation)
+        return result
 
     async def resolve_worker(self, job: JobRecord) -> ResolvedModel:
         try:
