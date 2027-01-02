@@ -12,6 +12,7 @@ from backend.tests.sidechat.test_side_chat import (
 )
 from verstehen.sidechat.delivery import side_conversation_entries
 from verstehen.sidechat.live import LIVE_CONTEXT_CHARS, LiveLesson
+from verstehen.sidechat.service import SideReservation
 from verstehen.store.entries import UserEntry
 from verstehen.store.side_chats import SideAnchor, SideThread
 from verstehen.teaching.compaction import text_chars
@@ -147,6 +148,42 @@ def test_a_live_call_with_nothing_said_saves_no_thread(tmp_path: Path):
     asyncio.run(scenario())
 
 
+def test_rewind_rejects_late_speech_even_if_the_teaching_step_survives(tmp_path: Path):
+    async def scenario():
+        async with side_context(tmp_path, model(tmp_path)) as (service, _, sid, _):
+            lesson = await service.prepare_live(sid)
+            await service.save_live(lesson, [("user", "Before rewind")])
+            async with service.session_lock(sid):
+                service.reserve(sid, SideReservation(threads=frozenset({"side_first"})))
+                service.release(sid)
+            with pytest.raises(ValueError, match="was rewound"):
+                await service.save_live(lesson, [("assistant", "Late answer")])
+            with pytest.raises(ValueError, match="was rewound"):
+                await service.live_position(lesson)
+            [thread] = await service.side_chats_store.list(sid)
+            assert [message.text for message in thread.messages] == ["Before rewind"]
+
+    asyncio.run(scenario())
+
+
+def test_long_voice_delivery_keeps_evidence_and_does_not_repeat(tmp_path: Path):
+    async def scenario():
+        async with side_context(tmp_path, model(tmp_path)) as (service, turns, sid, _):
+            lesson = await service.prepare_live(sid)
+            text = "My initial reasoning. " + "Detail. " * 1200 + "My final conclusion."
+            await service.save_live(lesson, [("user", text)])
+            threads = await service.snapshot(sid)
+            entries = await turns.entries_store.list(sid)
+            [marker] = side_conversation_entries(entries, threads)
+            assert "Learner:\nMy initial reasoning." in marker.content
+            assert "My final conclusion." in marker.content
+            assert len(marker.content) <= 8000
+            assert threads[0].messages[0].text == text
+            assert side_conversation_entries([*entries, marker], threads) == []
+
+    asyncio.run(scenario())
+
+
 def test_live_exchanges_reach_the_teacher_once_without_a_teaching_turn(
     tmp_path: Path,
 ):
@@ -158,16 +195,10 @@ def test_live_exchanges_reach_the_teacher_once_without_a_teaching_turn(
             )
             threads = await service.snapshot(sid)
             entries = await turns.entries_store.list(sid)
-            markers = side_conversation_entries(entries, threads)
-            assert [
-                label in marker.content
-                for marker, label in zip(
-                    markers,
-                    ["Learner:\nWhy?", "Helper:\nBecause.", "Learner:\nHm"],
-                    strict=True,
-                )
-            ] == [True] * 3
-            assert side_conversation_entries([*entries, *markers], threads) == []
+            [marker] = side_conversation_entries(entries, threads)
+            for label in ["Learner:\nWhy?", "Helper:\nBecause.", "Learner:\nHm"]:
+                assert label in marker.content
+            assert side_conversation_entries([*entries, marker], threads) == []
             assert await turns.entries_store.list(sid) == entries
 
     asyncio.run(scenario())
@@ -238,6 +269,6 @@ def test_share_with_tutor_off_sets_a_new_live_thread_private_but_never_changes_a
                 )
             [thread] = await store.list(sid)
             assert thread.share_with_tutor and len(thread.messages) == 2
-            assert len(side_conversation_entries(entries, [thread])) == 2
+            assert len(side_conversation_entries(entries, [thread])) == 1
 
     asyncio.run(scenario())

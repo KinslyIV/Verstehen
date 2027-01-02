@@ -11,6 +11,7 @@
 	import {
 		ArrowLeft,
 		ArrowLeftToLine,
+		AudioLines,
 		ChevronDown,
 		ClipboardCheck,
 		Cpu,
@@ -20,6 +21,7 @@
 		MessageCircleQuestion,
 		NotebookPen,
 		PanelRight,
+		PhoneOff,
 		Settings,
 		SquarePen,
 		Waypoints
@@ -644,8 +646,6 @@
 		if (
 			!(event.ctrlKey || event.metaKey) ||
 			event.altKey ||
-			event.shiftKey ||
-			event.key.toLowerCase() !== 'j' ||
 			event.defaultPrevented ||
 			event.isComposing ||
 			!watched ||
@@ -654,6 +654,16 @@
 			hasOpenOverlay()
 		)
 			return;
+		const key = event.key.toLowerCase();
+		if (event.shiftKey && key === 'l' && desktopClient && inSession) {
+			event.preventDefault();
+			if (event.repeat) return;
+			const side = watched.side;
+			if (side.voice.status === 'idle') void side.startLive();
+			else void side.voice.hangUp();
+			return;
+		}
+		if (event.shiftKey || key !== 'j') return;
 		event.preventDefault();
 		if (phone) {
 			showPhoneTab(shownPhoneTab === 'side-chat' ? null : 'side-chat');
@@ -761,7 +771,12 @@
 				/>
 			{/if}
 		{:else if value === 'side-chat' && watched}
-			<SideChatPanel feed={watched.side} acceptsImages={watched.acceptsImages} />
+			<SideChatPanel
+				feed={watched.side}
+				acceptsImages={watched.acceptsImages}
+				jobs={watched.jobs.jobs}
+				demos={watched.lessonDemos}
+			/>
 		{:else if panel && watched}
 			<PluginPanel
 				pluginId={panel.pluginId}
@@ -953,7 +968,14 @@
 			</nav>
 		</Sidebar.Footer>
 	</Sidebar.Root>
-	<main bind:this={workspace} data-app-frame class="flex min-w-0 flex-1 flex-col">
+	<main
+		bind:this={workspace}
+		data-app-frame
+		class="flex min-w-0 flex-1 flex-col"
+		data-inspect-lesson={watched && inSession && !isCodeSession && !settingsOverlay.open
+			? (shownMainTab ?? shownPhoneTab ?? (panelOpen ? `lesson with ${shownTab}` : 'lesson'))
+			: undefined}
+	>
 		<Resizable.PaneGroup
 			direction="horizontal"
 			autoSaveId={tablet ? 'verstehen-lesson-tablet' : 'verstehen-lesson'}
@@ -1105,6 +1127,43 @@
 									{/each}
 								</div>
 								{@render panelToggle()}
+							{/if}
+						{/if}
+						{#if desktopClient && inSession && watched && !isCodeSession}
+							{@const voice = watched.side.voice}
+							{#if voice.status !== 'idle'}
+								<span
+									class="flex shrink-0 items-center gap-1 text-xs text-primary"
+									data-testid="lesson-live-status"
+									role="status"
+								>
+									<AudioLines class="size-4" aria-hidden="true" />
+									{voice.status === 'connecting'
+										? 'Connecting…'
+										: voice.status === 'ending'
+											? 'Saving…'
+											: voice.muted
+												? 'Live muted'
+												: 'Live'}
+								</span>
+								<Button
+									variant="ghost"
+									size="icon-xs"
+									aria-label="Hang up Live"
+									title="Hang up Live (Ctrl+Shift+L)"
+									disabled={voice.status === 'ending'}
+									onclick={() => void voice.hangUp()}
+								>
+									<PhoneOff aria-hidden="true" />
+								</Button>
+							{:else if voice.error}
+								<span
+									role="status"
+									class="max-w-48 min-w-0 truncate text-xs text-destructive"
+									title={voice.error}
+								>
+									{voice.error}
+								</span>
 							{/if}
 						{/if}
 					</TopBar>

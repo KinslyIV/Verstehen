@@ -13,9 +13,14 @@ composer grows. Idle height measurement starts nearest the viewport and pauses d
 including smooth jumps from the minimap or **Scroll to bottom**. See
 [off-screen rows](architecture/frontend-shell.md#how-it-works).
 
-Desktop Side chat has a **Live** voice call for the current teaching segment through Codex.
-Completed speech is saved as side chat and follows its sharing switch. Real subscription
-access, sound quality and interruption timing still need a device check. See
+Desktop lessons can keep a **Codex Live** call across teaching steps and panel changes.
+Completed speech is saved in each step's Side Chat, where Live consultations and typed requests
+can also use history, research, PDF, figure and demo tools. Sharing changes during connection
+setup carry into the call. Cancelled captions are discarded, and Live consultations wait for
+active typed answers. Turning off sharing during consultation setup keeps the new thread private.
+Local and synced rewinds invalidate the call. Workers and Vision receive redacted open assessments,
+and the Jobs panel keeps progress neutral during an open assessment. Real subscription access, microphone and interruption timing, and desktop
+capture still need a device check. See
 [Live voice](architecture/sidechat.md#live-voice).
 
 PDF jobs, figure rendering, and notes conversion run PyMuPDF in a shared child process that

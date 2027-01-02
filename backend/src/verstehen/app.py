@@ -125,6 +125,7 @@ from verstehen.session.rewind import RewindService
 from verstehen.session.runtime import RuntimeRegistry
 from verstehen.session.sessions import SessionService, prune_stale_unreferenced_images
 from verstehen.session.settings_proposals import SettingsProposalService
+from verstehen.session.side_jobs import side_job_tools
 from verstehen.session.stations import StationService
 from verstehen.session.stats import StatsService
 from verstehen.session.syllabi import SyllabusService
@@ -132,6 +133,11 @@ from verstehen.session.syllabus_proposals import SyllabusProposalService
 from verstehen.session.titles import TitleService
 from verstehen.session.turns import TurnService
 from verstehen.session.upload_pins import UploadPins
+from verstehen.sidechat.lesson import (
+    ASSESSMENT_BOUNDARY,
+    open_assessment_violation,
+    open_assessments_markdown,
+)
 from verstehen.sidechat.service import SideChatService
 from verstehen.store.artifact_views import ArtifactViewsStore
 from verstehen.store.code_demos import CodeDemosStore
@@ -366,6 +372,20 @@ def create_app(
             )
             jobs_store = JobsStore(database)
 
+            async def side_tutoring(session_id: str) -> tuple[str, bool]:
+                assessments = open_assessments_markdown(
+                    await entries_store.list(session_id)
+                )
+                instructions = "\n\n".join(
+                    filter(None, (ASSESSMENT_BOUNDARY, assessments))
+                )
+                return instructions, bool(assessments)
+
+            async def side_output_violation(session_id: str, output: str) -> str | None:
+                return open_assessment_violation(
+                    output, await entries_store.list(session_id)
+                )
+
             job_runner = JobRunner(
                 jobs_store,
                 settings_store,
@@ -386,6 +406,8 @@ def create_app(
                 ),
                 settings.provider_events,
                 session_files_store=session_files_store,
+                side_tutoring=side_tutoring,
+                side_output_violation=side_output_violation,
             )
 
             await job_runner.clean_sources()
@@ -395,10 +417,11 @@ def create_app(
                 if task := runtimes.get(session_id).compaction:
                     await asyncio.shield(task)
 
+            side_chats_store = SideChatsStore(database)
             state.side_chat_service = side_chat_service = SideChatService(
                 sessions_store,
                 entries_store,
-                SideChatsStore(database),
+                side_chats_store,
                 settings_store,
                 resolver_service,
                 provider_policy,
@@ -411,6 +434,13 @@ def create_app(
                 settings.provider_events,
                 prompt_edit_lock,
                 images_lock,
+                partial(
+                    side_job_tools,
+                    job_runner,
+                    side_chats_store,
+                    inspect_lesson=getattr(state, "inspect_lesson", None),
+                ),
+                job_runner.jobs_store,
             )
 
             state.note_edit_service = note_edit_service = NoteEditService(

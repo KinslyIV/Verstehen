@@ -86,6 +86,7 @@ async def run_demo_builder(
     on_activity: ActivityCallback | None = None,
     on_usage: UsageCallback | None = None,
     model_settings: ModelSettings | None = None,
+    tutoring_instructions: str | None = None,
     max_steps: int | None = None,
 ) -> DemoResult:
     title = input.title.strip() or "Interactive demo"
@@ -105,6 +106,8 @@ async def run_demo_builder(
         ]
     )
     note = on_activity or ignore_activity
+    if input.previous_html:
+        prompt += f"\n\nRevise this tested version as requested:\n{input.previous_html}"
     looks = model.profile.get("supports_image_input", True)
     current = tested = ""
     last_result: DemoRunResult | None = None
@@ -158,6 +161,7 @@ async def run_demo_builder(
         system_prompt=(
             f"{INSTRUCTIONS}\n\n{LOOK_INSTRUCTIONS}" if looks else INSTRUCTIONS
         ),
+        instructions=tutoring_instructions,
         deps_type=type(None),
         output_type=str | None,
         tools=[

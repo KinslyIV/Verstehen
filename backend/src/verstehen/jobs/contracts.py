@@ -16,6 +16,7 @@ class ResearchInput(BaseModel):
 class DemoInput(BaseModel):
     title: str
     brief: str
+    previous_html: str | None = None
 
 
 class PdfPage(BaseModel):
@@ -27,6 +28,7 @@ class VisualInput(BaseModel):
     brief: str
     image: str | None = None
     pdf: PdfPage | None = None
+    previous_svg: str | None = None
 
 
 class PdfInput(BaseModel):

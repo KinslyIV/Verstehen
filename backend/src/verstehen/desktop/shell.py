@@ -50,6 +50,7 @@ from verstehen.desktop.folder_picker import (
     DesktopFolderPicker,
     DesktopNotePicker,
 )
+from verstehen.desktop.lesson_view import DesktopLessonView
 from verstehen.desktop.links import navigation_for
 from verstehen.desktop.native_host import NativeHost
 from verstehen.desktop.outline import (
@@ -414,6 +415,10 @@ class DesktopShell(QObject):
             self.file_picker,
             self.note_picker,
             self.window_controls,
+            DesktopLessonView(
+                self.view,
+                lambda: self.view.web if self.view.starting_overlay is None else None,
+            ),
         )
         self.page = ShellPage(self.profile, self)
         self.page.renderProcessTerminated.connect(self._renderer_ended)

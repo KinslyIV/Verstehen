@@ -218,6 +218,7 @@ async def run_researcher(
     on_activity: ActivityCallback | None = None,
     on_usage: UsageCallback | None = None,
     model_settings: ModelSettings | None = None,
+    tutoring_instructions: str | None = None,
     max_steps: int | None = None,
 ) -> ResearchResult:
     if not input.question.strip():
@@ -246,6 +247,7 @@ async def run_researcher(
                 agent = Agent(
                     WorkerModel(model, "researcher", on_usage),
                     system_prompt=instructions(search == "native"),
+                    instructions=tutoring_instructions,
                     deps_type=type(None),
                     output_type=str | None,
                     tools=research_tools(

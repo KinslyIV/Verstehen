@@ -14,6 +14,7 @@ from verstehen.store.entries import (
     ToolCallPart,
     ToolResultEntry,
 )
+from verstehen.store.jobs import SIDE_JOB_PREFIX, side_job_question
 from verstehen.store.sync_log import (
     append_sync_log,
     prune_unlinked_jobs,
@@ -117,6 +118,21 @@ def _tool_calls(entries: Sequence[Entry]) -> set[str]:
     }
 
 
+async def side_job_removal(
+    connection: Connection, session_id: str, exchange_ids: Sequence[str]
+) -> tuple[list[str], list[str]]:
+    if not exchange_ids:
+        return [], []
+    doomed = set(exchange_ids)
+    links = await connection.execute_fetchall(
+        "SELECT job_id, tool_call_id FROM session_jobs WHERE session_id = ? "
+        "AND tool_call_id GLOB ? ORDER BY job_id, tool_call_id",
+        (session_id, SIDE_JOB_PREFIX + "*"),
+    )
+    owned = [(job, call) for job, call in links if side_job_question(call) in doomed]
+    return list(dict.fromkeys(job for job, _ in owned)), [call for _, call in owned]
+
+
 async def removal_of(
     connection: Connection,
     session_id: str,
@@ -144,7 +160,7 @@ async def removal_of(
     )
     thread_ids = [row[0] for row in threads]
     exchanges = await connection.execute_fetchall(
-        "SELECT thread_id || ':' || id FROM side_exchanges "
+        "SELECT thread_id, id FROM side_exchanges "
         "WHERE thread_id IN (SELECT value FROM json_each(?)) ORDER BY thread_id, seq",
         (json.dumps(thread_ids),),
     )
@@ -153,12 +169,17 @@ async def removal_of(
         "AND tool_call_id IN (SELECT value FROM json_each(?)) ORDER BY job_id",
         (session_id, json.dumps(sorted(calls))),
     )
+    side_jobs, side_calls = await side_job_removal(
+        connection, session_id, [exchange_id for _, exchange_id in exchanges]
+    )
     return RemovedContent(
         entries=ids,
         side_threads=thread_ids,
-        side_exchanges=[row[0] for row in exchanges],
-        jobs=[row[0] for row in jobs],
-        job_calls=sorted(job_calls),
+        side_exchanges=[
+            f"{thread_id}:{exchange_id}" for thread_id, exchange_id in exchanges
+        ],
+        jobs=sorted({*(row[0] for row in jobs), *side_jobs}),
+        job_calls=sorted(job_calls.union(side_calls)),
     )
 
 
@@ -317,6 +338,12 @@ class RewindsStore:
     ) -> RemovedContent:
         async with self.database.read() as connection:
             return await removal_of(connection, session_id, entries, discarded)
+
+    async def side_job_removal(
+        self, session_id: str, exchange_ids: Sequence[str]
+    ) -> tuple[list[str], list[str]]:
+        async with self.database.read() as connection:
+            return await side_job_removal(connection, session_id, exchange_ids)
 
     async def apply(
         self, rewind_id: str, session_id: str, removed: RemovedContent

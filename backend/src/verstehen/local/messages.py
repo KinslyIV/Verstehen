@@ -38,6 +38,12 @@ class ShowFolder(Message):
     path: str
 
 
+class InspectLesson(Message):
+    method: Literal["inspect-lesson"] = "inspect-lesson"
+    session_id: str
+    screenshot: bool = False
+
+
 class RaiseWindow(Message):
     """Show the window in front; `activation_token` lets a Wayland compositor allow it."""
 
@@ -58,6 +64,7 @@ Call = Annotated[
     | OpenNote
     | CreateNote
     | ShowFolder
+    | InspectLesson
     | RaiseWindow
     | CloseWindow,
     Field(discriminator="method"),

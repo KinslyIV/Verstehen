@@ -49,7 +49,6 @@ test('starting_asks_for_echo_cancelled_audio_and_sends_one_offer_on_the_session_
 	expect(voice.status).toBe('connecting');
 	socket.open();
 	expect(socket.sent).toEqual([{ type: 'offer', sdp: 'local-offer', ...call }]);
-	expect(voice.segmentId).toBe('seg-1');
 });
 
 test('the_answer_is_applied_and_the_call_goes_live_once_connected', async () => {
@@ -247,4 +246,20 @@ test('muting_before_permission_arrives_keeps_the_new_track_silent', async () => 
 	await starting;
 	expect(fakes.track.enabled).toBe(false);
 	expect(voice.muted).toBe(true);
+});
+
+test('cancellation_discards_only_the_open_caption_for_that_speaker', async () => {
+	const { socket } = await goLive();
+	socket.receive({ type: 'transcript', role: 'user', text: 'Question on step one' });
+	socket.receive({ type: 'delta', role: 'assistant', delta: 'Abandoned answer' });
+	const abandonedId = voice.captions.at(-1)?.id;
+	socket.receive({ type: 'cancelled', role: 'assistant' });
+	socket.receive({ type: 'delta', role: 'assistant', delta: 'Answer on step two' });
+	expect(voice.captions.at(-1)?.id).not.toBe(abandonedId);
+	expect(voice.captions.map(({ text }) => text)).toEqual([
+		'Question on step one',
+		'Answer on step two'
+	]);
+	socket.receive({ type: 'transcript', role: 'assistant', text: 'Answer on step two.' });
+	expect(voice.captions.every(({ final }) => final)).toBe(true);
 });

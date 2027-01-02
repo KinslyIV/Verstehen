@@ -11,7 +11,7 @@ from verstehen.jobs.contracts import (
     steer_text,
 )
 from verstehen.store.entries import MarkerEntry
-from verstehen.store.jobs import JobKind, JobRecord
+from verstehen.store.jobs import JobKind, JobRecord, side_job_question
 
 RESULT_TYPES: dict[JobKind, TypeAdapter[JobResult]] = {
     "research": TypeAdapter(ResearchResult),
@@ -67,7 +67,11 @@ def failure_marker(job: JobRecord, failure: str) -> MarkerEntry:
 
 def delivery_marker(job: JobRecord) -> MarkerEntry | None:
     """The marker a job owes its session, or None when nothing is pending."""
-    if job.delivery is None or job.delivery.status != "pending":
+    if (
+        side_job_question(job.tool_call_id)
+        or job.delivery is None
+        or job.delivery.status != "pending"
+    ):
         return None
     if job.delivery.kind == "abort":
         return abort_marker(job)

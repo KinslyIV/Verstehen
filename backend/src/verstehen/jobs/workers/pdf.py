@@ -76,6 +76,7 @@ async def run_pdf_reader(
     on_activity: ActivityCallback | None = None,
     on_usage: UsageCallback | None = None,
     model_settings: ModelSettings | None = None,
+    tutoring_instructions: str | None = None,
     max_iterations: int | None = None,
 ) -> PdfResult:
     path = input.path
@@ -217,6 +218,7 @@ async def run_pdf_reader(
     agent = Agent(
         WorkerModel(model, "pdfReader", on_usage),
         system_prompt=INSTRUCTIONS,
+        instructions=tutoring_instructions,
         deps_type=type(None),
         output_type=str | None,
         tools=[

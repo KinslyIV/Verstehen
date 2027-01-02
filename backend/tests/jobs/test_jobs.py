@@ -56,11 +56,22 @@ from verstehen.store.entries import (
     UserEntry,
 )
 from verstehen.store.graph import GraphStore
-from verstehen.store.jobs import JobDelivery, JobPatch, JobRecord, JobsStore
+from verstehen.store.jobs import (
+    SIDE_JOB_PREFIX,
+    JobDelivery,
+    JobPatch,
+    JobRecord,
+    JobsStore,
+)
 from verstehen.store.migrate import migrate
 from verstehen.store.sessions import SessionsStore
 from verstehen.store.settings import Settings, SettingsStore, ToolSettings
-from verstehen.store.side_chats import SideThread
+from verstehen.store.side_chats import (
+    SideAnchor,
+    SideChatsStore,
+    SideExchange,
+    SideThread,
+)
 from verstehen.store.usage import UsageStore
 from verstehen.teaching.compaction import compaction_cut_index, serialize_for_summary
 from verstehen.teaching.job_tools import ACKNOWLEDGEMENTS, JobDispatcher, job_tools
@@ -1282,5 +1293,42 @@ def test_retry_replays_a_saved_job_delivery_after_the_answer_reply_failed(
             await s.idle()
             assert markers(await s.entries()) == [marker]
             assert s.recorder.teacher_texts(-1).count(marker.content) == 1
+
+    asyncio.run(scenario())
+
+
+def test_cancelled_side_chat_job_has_no_main_delivery_wait_reason(tmp_path: Path):
+    async def scenario():
+        async with stack(tmp_path, [teacher(tool_calls=[ASK])]) as s:
+            await start_turn(s)
+            await s.idle()
+            entries = await s.entries()
+            anchor = next(e for e in reversed(entries) if isinstance(e, AssistantEntry))
+            thread = SideThread(
+                id="side_wait_test",
+                anchor=SideAnchor(entry_id=anchor.entry_id),
+            )
+            await SideChatsStore(s.database).append(
+                s.session_id,
+                thread,
+                SideExchange(id="q_side", role="user", text="Help"),
+            )
+            job = await s.jobs.create(
+                s.session_id,
+                "research",
+                f"{SIDE_JOB_PREFIX}q_side:call1",
+                {"question": "Background"},
+            )
+            assert await s.runner.abort(job.id, s.session_id) == "aborted"
+            service = JobService(
+                s.turn.sessions_store,
+                s.jobs,
+                s.runner,
+                s.runtimes,
+                s.turn.delivery_service,
+            )
+            [view] = await service.views(s.session_id)
+            assert view.delivery is not None and view.delivery.kind == "abort"
+            assert view.wait_reason is None
 
     asyncio.run(scenario())

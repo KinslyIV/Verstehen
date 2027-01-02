@@ -26,18 +26,27 @@
 	import RevertButton from '#lib/session/revert-button.svelte';
 	import RevertDialog from '#lib/session/revert-dialog.svelte';
 	import { placeholder, SIDE_QUESTION_MAX_CHARS } from './thread.js';
+	import type { JobRecord } from '#lib/api/client.js';
+	import type { LessonDemos } from '#lib/jobs/lesson-demos.svelte.js';
+	import MarkerCard from '#lib/jobs/marker-card.svelte';
+	import { sideJobMarker, sideJobQuestion, workerLabel } from '#lib/jobs/jobs.js';
 
-	let { feed, acceptsImages = true }: { feed: SideChatFeed; acceptsImages?: boolean } = $props();
+	let {
+		feed,
+		acceptsImages = true,
+		jobs = [],
+		demos
+	}: {
+		feed: SideChatFeed;
+		acceptsImages?: boolean;
+		jobs?: JobRecord[];
+		demos?: LessonDemos | null;
+	} = $props();
+	let inverted = $state<Record<string, boolean>>({});
+	const jobsByQuestion = $derived(Map.groupBy(jobs, sideJobQuestion));
 	const images = $derived(feed.images);
 	const voice = $derived(feed.voice);
 	const liveAvailable = clientMode() !== 'remote';
-	const liveStartHint = $derived(
-		feed.offCurrent
-			? 'Go to the current step to talk live'
-			: feed.answering
-				? 'Wait for the side answer to finish'
-				: 'Talk with the helper by voice'
-	);
 	const liveStatus = $derived(
 		{
 			connecting: 'Connecting…',
@@ -55,8 +64,7 @@
 	let input = $state<MarkdownInput | null>(null);
 	let imageInput = $state<HTMLInputElement | null>(null);
 	const canSend = $derived(
-		voice.status === 'idle' &&
-			(feed.draft.trim() !== '' || images.items.length > 0) &&
+		(feed.draft.trim() !== '' || images.items.length > 0) &&
 			!images.blocked &&
 			(acceptsImages || images.items.length === 0)
 	);
@@ -71,16 +79,6 @@
 	$effect(() => {
 		void voice.captions;
 		if (captions) captions.scrollTop = captions.scrollHeight;
-	});
-
-	$effect(() => {
-		const current = voice;
-		return () => void current.hangUp();
-	});
-
-	$effect(() => {
-		if (voice.status !== 'idle' && (feed.offCurrent || voice.segmentId !== feed.segmentId))
-			void voice.hangUp();
 	});
 
 	$effect(() => {
@@ -120,7 +118,7 @@
 				size="xs"
 				variant="ghost"
 				data-testid="side-live-start"
-				title={liveStartHint}
+				title="Talk with the helper by voice (Ctrl+Shift+L)"
 				disabled={!feed.canStartLive}
 				onclick={() => void feed.startLive()}
 			>
@@ -135,7 +133,6 @@
 				<Switch
 					size="default"
 					data-testid="side-share-toggle"
-					disabled={voice.status !== 'idle'}
 					bind:checked={() => feed.shareWithTutor, (value) => feed.setShareWithTutor(value)}
 				/>
 			</label>{/if}
@@ -160,7 +157,7 @@
 		</p>
 		{#if liveAvailable && voice.status === 'idle'}
 			<p class="text-xs leading-5 text-muted-foreground" data-testid="side-live-hint">
-				Live counts toward your Codex limit, even when muted. The transcript is saved to this side
+				Live counts toward your Codex limit, even when muted. Speech is saved to each step's side
 				chat.
 			</p>
 		{/if}
@@ -260,6 +257,26 @@
 							</span>{/if}
 					</div>
 				{/if}
+				{#each jobsByQuestion.get(message.id) ?? [] as job (job.id)}
+					{@const result = sideJobMarker(job)}
+					{#if result}
+						<div data-testid="side-job-result">
+							<MarkerCard
+								entry={result}
+								lesson={demos}
+								inverted={inverted[job.id!] ?? false}
+								oninvert={(value) => (inverted[job.id!] = value)}
+								preview
+							/>
+						</div>
+					{:else}
+						<p class="text-xs text-muted-foreground" data-testid="side-job-status">
+							{workerLabel[job.kind]} · {job.status === 'running'
+								? job.activity
+								: (job.error ?? job.activity)}
+						</p>
+					{/if}
+				{/each}
 			{/each}
 			{#if feed.answering}
 				<div data-testid="side-streaming-answer">

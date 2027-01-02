@@ -3,6 +3,23 @@ import { asObject } from '#lib/questions/question-input.js';
 
 export type JobKind = JobRecord['kind'];
 
+export function sideJobQuestion(job: JobRecord): string | undefined {
+	if (!job.tool_call_id.startsWith('verstehen-side:')) return;
+	return job.tool_call_id.split(':', 3)[1] || undefined;
+}
+
+export function sideJobMarker(job: JobRecord): Entry | undefined {
+	if (job.status !== 'done' || !job.result || !job.id) return;
+	return {
+		kind: 'marker',
+		entry_id: `side_result_${job.id}`,
+		marker_type: 'subagent-steer',
+		content: '',
+		display: true,
+		details: { kind: job.kind, result: job.result }
+	};
+}
+
 export const JOB_KINDS: readonly JobKind[] = ['research', 'demo', 'visual', 'pdf'];
 
 export const dispatchLabel: Record<JobKind, string> = {
@@ -27,6 +44,12 @@ export function jobTitle(job: JobRecord): string {
 	const input = asObject(job.input);
 	if (job.kind === 'pdf' && typeof input?.path === 'string')
 		return input.path.split(/[\\/]/).pop() || workerLabel.pdf;
+	if (sideJobQuestion(job)) {
+		const title = job.kind === 'demo' && job.status === 'done' && asObject(job.result)?.title;
+		return typeof title === 'string' && title.trim()
+			? title.trim()
+			: `Side Chat · ${workerLabel[job.kind]}`;
+	}
 	const text = input?.title ?? input?.question ?? input?.brief;
 	return typeof text === 'string' && text.trim() ? text.trim() : workerLabel[job.kind];
 }

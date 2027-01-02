@@ -330,6 +330,7 @@ async def run_visual_maker(
     on_activity: ActivityCallback | None = None,
     on_usage: UsageCallback | None = None,
     model_settings: ModelSettings | None = None,
+    tutoring_instructions: str | None = None,
     max_iterations: int | None = None,
 ) -> VisualResult:
     image = pdf.page_image if pdf else learner_image
@@ -362,6 +363,8 @@ async def run_visual_maker(
             "Author the SVG, render it, look at it, iterate until correct, then finish with your notes.",
         ]
     )
+    if input.previous_svg:
+        prompt += f"\n\nRevise this verified figure as requested:\n{input.previous_svg}"
     note = on_activity or ignore_activity
     current = rendered = final_text = ""
 
@@ -492,6 +495,7 @@ async def run_visual_maker(
         system_prompt=INSTRUCTIONS
         + ("\n\n" + IMAGE_INSTRUCTIONS if image else "")
         + ("\n\n" + PDF_INSTRUCTIONS if pdf else ""),
+        instructions=tutoring_instructions,
         deps_type=type(None),
         output_type=str | None,
         tools=[

@@ -172,7 +172,8 @@ are known gaps until a milestone ports them or a decision records the difference
   sequentially on Pixal to avoid this contention.
 
 - **Side chat checks under load (2026-12-31).** During Live voice verification,
-  `side-chat-share` reached the 30-second flow limit before checking delivery markers.
+  `side-chat-share` reached the 30-second flow limit during its reloads. Draft persistence
+  and deferred delivery now run in separate tests with the same assertions and timeout.
   `touching_a_mermaid_diagram_quotes_its_fenced_source` timed out waiting for lazy
   diagram rendering. The diagram appeared in the failure screenshot. The same test timed out
   during custom endpoint verification while the scoped pytest run was active, alongside a
@@ -185,6 +186,26 @@ are known gaps until a milestone ports them or a decision records the difference
   `test_cli_main_startup_and_health_defer_heavy_imports`. The desktop SIGTERM-during-start
   test also found its backend still running at the deadline. All three passed in isolation.
   The cause under load remains open. No timeouts or assertions were relaxed.
+
+- **MCP plugin fixture init timeout under load (2027-01-02).** During full `make check` on Pixal
+  with four pytest workers,
+  `backend/tests/plugins/test_agent_hooks.py::test_a_toolset_tool_clashing_with_an_earlier_plugin_is_dropped_with_a_warning`
+  failed to activate the `mcp-tools` fixture (`Client failed to connect: Failed to initialize server session`),
+  hitting `MCPToolset`'s default 5-second `init_timeout` while spawning `server.py`. Passed in
+  isolation (4.02 s). Untouched by this milestone; no timeouts or assertions were relaxed.
+
+- **Session scroll-fill tests under parallel Chromium load (2027-01-02).** During scoped
+  `make check` on Pixal with parallel Vitest browser files running,
+  `app/src/lib/components/session-thread.svelte.test.ts` failed
+  `filling_waits_while_the_learner_scrolls_and_then_finishes_on_its_own` (`expected 3 to be +0`)
+  and `a_reply_streamed_during_a_fill_arrives_filled_and_nothing_is_emptied`
+  (`expected 2 to be +0`) at `expect.poll(waiting).toBe(0)` (1 s default poll timeout). All 53
+  tests in the file passed in isolation (1.21 s and 0.61 s) and in the subsequent scoped frontend
+  run. In that run, `app/src/lib/components/ui/message-scroller/measure-rows.svelte.test.ts`
+  failed `idle_measurement_waits_while_the_learner_scrolls_and_then_resumes` and
+  `a_smooth_scroll_in_flight_pauses_measurement_even_while_autoscrolling` at `expect.poll(...)`,
+  then passed 3/3 in isolation (549 ms and 184 ms). Both files are untouched by this milestone;
+  no timeouts or assertions were relaxed.
 
 Open problems found along the way. Each is fixed or decided before the milestone that touches it
 merges.

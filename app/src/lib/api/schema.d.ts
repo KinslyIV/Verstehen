@@ -5459,6 +5459,8 @@ export interface components {
 			file_access?: components['schemas']['FileAccessSettings'];
 			/** Compaction Limit */
 			compaction_limit?: number | null;
+			/** Live Idle Minutes */
+			live_idle_minutes?: number;
 		};
 		/** SettingsStatus */
 		SettingsStatus: {
@@ -5487,6 +5489,8 @@ export interface components {
 			file_access?: components['schemas']['FileAccessSettings'];
 			/** Compaction Limit */
 			compaction_limit?: number | null;
+			/** Live Idle Minutes */
+			live_idle_minutes?: number;
 			/** File Access Error */
 			file_access_error?: string | null;
 		};

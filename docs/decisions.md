@@ -14,6 +14,21 @@ constraint. A new decision replaces the one it contradicts. History lives in git
 Orchestrator decisions made during implementation wait here, each with what was decided, the
 alternative, and the consequence, until the user reviews them at the end of the milestone.
 
+**Live integration ([plan](plans/live-integration.md)).**
+
+- Distinct handoffs wait for the in-flight consultation or typed answer and keep their originating
+  step. Running them concurrently would contend for the same Side Chat thread.
+- An on-demand screenshot uses the selected Side Chat model's catalog capability to choose
+  direct image input or the Vision slot. A runtime profile check would allow the provider to
+  pick the route but can disagree with the capability Verstehen shows for the selected model.
+- Side Chat workers and Vision receive the redacted open assessments and apply a deterministic
+  check for explicit disclosures before presenting output. Side Chat job inputs go through the
+  same check before a job becomes visible, and progress during an open assessment uses generic
+  worker activity. Prompt instructions alone would allow an artifact, progress update, or Vision
+  response to bypass the tutoring boundary.
+- Keep one active Live call per desktop backend. Concurrent voice calls would contend for the
+  microphone and Codex voice session.
+
 **Demo testing ([plan](plans/demo-testing.md)).** Choices made where the plan was silent:
 
 - After a restart, `test_demo` with no document, or with `before` and `after`, starts from the saved
@@ -263,16 +278,6 @@ Approved difference from LearnHarness (see its entry below). Implementer's choic
 - **Update `shared/30-learner-files.md` and `practice/00-base.md` to mention `list_attached_files`.**
   Keeps Teaching, Practice, and Chat aware of attached session/folder files after prompt injection
   was removed (updates `approved-prompt-hashes.json` and `teacher-composition.sha256`).
-
-**Live voice** ([plan](plans/live-voice.md)).
-
-- Use a separate Codex voice thread for the current segment. Direct access to the teaching
-  thread would let spoken requests change lesson state. The helper can explain but cannot grade.
-- Keep the existing sharing switch, including a private choice, to avoid exposing earlier
-  private messages by enabling sharing automatically. Save only completed captions at hangup.
-  Incremental saving would survive a crash but could deliver half a conversation.
-- Support one call per desktop backend and end it after ten minutes without captions.
-  Keeping idle calls open could spend the learner's Codex allowance.
 
 **Terminal look.**
 
@@ -1175,8 +1180,17 @@ the brief was silent ([as built](architecture/frontend-shell.md#desktop-processe
 ### Side chat
 
 - **Live voice on desktop.** LearnHarness at the pinned revision has typed side chat.
-  Verstehen also saves completed speech as text in the current side chat. The teacher
-  receives shared messages on its next eligible turn. No audio is saved.
+  Verstehen has one Codex V3 voice call across teaching steps, with caption-based idle hangup
+  and per-step transcripts. Completed speech is stored as text. The teacher receives shared
+  messages on its next eligible turn. Consecutive Live exchanges share markers and an aggregate
+  context budget. Long deliveries keep the start and end and point to the full transcript in Side
+  Chat. Undelivered Live exchanges remain pending when the request lacks enough space.
+
+- **Side Chat tools.** Both typed requests and Live consultations can use lesson-scoped history,
+  desktop view inspection and existing workers. Recall can include private threads. Sharing
+  controls what reaches Main. Results belong to the side question, with tested interactive
+  demos also available in Demos. Main receives concise activity descriptions alongside shared
+  conversation. The helper can neither control the view nor submit or grade learner answers.
 
 - **Answer depth follows the question.** LearnHarness defaults to one or two sentences. Use a short
   definition for notation and allow comparisons, diagrams and worked examples when necessary.

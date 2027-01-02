@@ -12,6 +12,8 @@ export interface LiveCaption {
 export interface LiveOptions {
 	segmentId: string;
 	shareWithTutor: boolean;
+	shares?: Record<string, boolean>;
+	pendingShares?: () => Promise<void>[];
 }
 
 const CONNECT_TIMEOUT_MS = 20_000;
@@ -21,6 +23,8 @@ const MAX_CAPTIONS = 50;
 
 /** One voice call's browser resources; they are released together and never reused. */
 interface Call {
+	shares: Record<string, boolean>;
+	offerSent: boolean;
 	stream?: MediaStream;
 	pc?: RTCPeerConnection;
 	channel?: RTCDataChannel;
@@ -41,8 +45,6 @@ export class LiveVoice {
 	muted = $state(false);
 	captions = $state.raw<LiveCaption[]>([]);
 	error = $state<string>();
-	/** The segment whose side chat the running call saves to. */
-	segmentId = $state<string>();
 	private call?: Call;
 	private nextCaption = 0;
 
@@ -53,10 +55,13 @@ export class LiveVoice {
 
 	async start(options: LiveOptions): Promise<void> {
 		if (this.status !== 'idle') return;
-		const call: Call = { audio: new Audio() };
+		const call: Call = {
+			audio: new Audio(),
+			shares: { ...options.shares, [options.segmentId]: options.shareWithTutor },
+			offerSent: false
+		};
 		this.call = call;
 		this.status = 'connecting';
-		this.segmentId = options.segmentId;
 		this.error = undefined;
 		this.captions = [];
 		this.muted = false;
@@ -84,7 +89,7 @@ export class LiveVoice {
 			const offer = await pc.createOffer();
 			await pc.setLocalDescription(offer);
 			if (this.call !== call) return;
-			this.open(call, { ...options, sdp: offer.sdp ?? '' });
+			this.open(call, options, offer.sdp ?? '');
 		} catch (error) {
 			this.fail(call, startMessage(error));
 		}
@@ -95,6 +100,15 @@ export class LiveVoice {
 		for (const track of this.call?.stream?.getAudioTracks() ?? []) track.enabled = !this.muted;
 	}
 
+	setShare(segmentId: string, shareWithTutor: boolean): boolean {
+		const call = this.call;
+		if (!call || this.status === 'ending') return false;
+		call.shares[segmentId] = shareWithTutor;
+		if (!call.offerSent || call.socket?.readyState !== WebSocket.OPEN) return false;
+		call.socket.send(JSON.stringify({ type: 'share', segmentId, shareWithTutor }));
+		return true;
+	}
+
 	/** Stops the microphone and audio at once, then waits briefly for the server to save the
 	 * transcript before reloading the side chat.
 	 */
@@ -103,7 +117,8 @@ export class LiveVoice {
 		if (!call || this.status === 'ending') return;
 		this.status = 'ending';
 		const socket = call.socket;
-		const confirmed = socket?.readyState === WebSocket.OPEN ? this.confirmation(call) : undefined;
+		const confirmed =
+			call.offerSent && socket?.readyState === WebSocket.OPEN ? this.confirmation(call) : undefined;
 		stopMedia(call);
 		if (confirmed) {
 			socket!.send(JSON.stringify({ type: 'stop' }));
@@ -124,10 +139,26 @@ export class LiveVoice {
 		this.finish(call);
 	};
 
-	private open(call: Call, offer: LiveOptions & { sdp: string }): void {
+	private open(call: Call, options: LiveOptions, sdp: string): void {
 		const socket = new WebSocket(liveWebSocketUrl(this.sessionId));
 		call.socket = socket;
-		socket.onopen = () => socket.send(JSON.stringify({ type: 'offer', ...offer }));
+		socket.onopen = async () => {
+			let saves = options.pendingShares?.() ?? [];
+			while (saves.length && this.call === call && this.status !== 'ending') {
+				await Promise.all(saves);
+				saves = options.pendingShares?.() ?? [];
+			}
+			if (this.call !== call || this.status === 'ending' || socket.readyState !== WebSocket.OPEN)
+				return;
+			const { segmentId } = options;
+			socket.send(
+				JSON.stringify({ type: 'offer', segmentId, sdp, shareWithTutor: call.shares[segmentId] })
+			);
+			call.offerSent = true;
+			for (const [segment, share] of Object.entries(call.shares)) {
+				if (segment !== segmentId) this.setShare(segment, share);
+			}
+		};
 		socket.onmessage = (event) => this.received(call, event.data);
 		socket.onclose = () => this.socketClosed(call, false);
 	}
@@ -166,6 +197,8 @@ export class LiveVoice {
 			this.caption(role, delta, false);
 		} else if (type === 'transcript' && isRole(role) && typeof text === 'string') {
 			this.caption(role, text, true);
+		} else if (type === 'cancelled' && isRole(role)) {
+			this.captions = this.captions.filter((caption) => caption.role !== role || caption.final);
 		} else if (type === 'error') {
 			const reason = typeof message.message === 'string' ? message.message : 'Live voice failed.';
 			if (this.status === 'ending') {
@@ -232,7 +265,6 @@ export class LiveVoice {
 		window.removeEventListener('pagehide', this.dispose);
 		closeSocket(call);
 		this.call = undefined;
-		this.segmentId = undefined;
 		this.status = 'idle';
 	}
 }
@@ -255,7 +287,7 @@ function stopMedia(call: Call): void {
 }
 
 function sendStop(call: Call): void {
-	if (call.socket?.readyState === WebSocket.OPEN)
+	if (call.offerSent && call.socket?.readyState === WebSocket.OPEN)
 		call.socket.send(JSON.stringify({ type: 'stop' }));
 }
 

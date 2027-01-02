@@ -119,6 +119,8 @@ class Thread:
         self.answers: dict[str, asyncio.Future] = {}
         self.turn_id: str | None = None
         self.task: asyncio.Task | None = None
+        self.voice_updates: list[dict] = []
+        self.voice_update_after = ""
 
     def notify(self, method: str, **params: object) -> None:
         send({"method": method, "params": {"threadId": self.id, **params}})
@@ -319,6 +321,8 @@ class Server:
     def thread_realtime_start(self, params: dict):
         thread = self.thread(params)
         reply = take_reply(thread)
+        thread.voice_updates = list(reply.get("voice_updates", []))
+        thread.voice_update_after = reply.get("voice_update_after", "")
 
         def speak() -> None:
             thread.notify("thread/realtime/sdp", sdp="test answer")
@@ -326,6 +330,26 @@ class Server:
                 thread.notify("thread/realtime/" + event["method"], **event["params"])
 
         return {}, speak
+
+    def thread_realtime_appendText(self, params: dict):
+        thread = self.thread(params)
+        if thread.voice_update_after not in params["text"]:
+            return {}, None
+        events, thread.voice_updates = thread.voice_updates, []
+
+        def emit_updates():
+            for event in events:
+                thread.notify("thread/realtime/" + event["method"], **event["params"])
+
+        return {}, emit_updates
+
+    def thread_realtime_appendSpeech(self, params: dict):
+        thread = self.thread(params)
+        return {}, lambda: thread.notify(
+            "thread/realtime/transcript/done",
+            role="assistant",
+            text="Side Chat has answered.",
+        )
 
     def thread_realtime_stop(self, params: dict):
         thread = self.thread(params)

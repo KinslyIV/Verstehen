@@ -854,3 +854,74 @@ def test_a_late_title_of_a_reverted_first_message_is_dropped(tmp_path: Path):
         until(lambda: it.detail["title"] == "About Algebra")
         it.call(finish, "Geometry")
         assert it.detail["title"] == "About Algebra"
+
+
+@pytest.mark.parametrize("side_only", [True, False])
+def test_rewind_deletes_side_job_links_tombstones_and_workers_across_restart(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, side_only: bool
+):
+    with lesson(tmp_path) as lab:
+        session_id = lab.id
+        learner = UserEntry(text="Teach me")
+        teaching = said("Lesson to rewind")
+        lab.seed(learner, teaching)
+        question = SideExchange(role="user", text="Could you show an example?")
+        thread = lab.side("side_thread", teaching.entry_id, question)
+        target = question.id if side_only else learner.entry_id
+        thread_id = thread.id if side_only else None
+        before = lab.preview(target, thread_id)
+        runner = lab.state.job_service.job_runner
+        started = asyncio.Event()
+        stopped = asyncio.Event()
+
+        async def hold(job):
+            started.set()
+            try:
+                await asyncio.Future()
+            finally:
+                stopped.set()
+
+        monkeypatch.setattr(runner, "work", hold)
+        call_ids = [f"verstehen-side:{question.id}:{number}" for number in range(2)]
+        jobs = [
+            lab.call(
+                runner.jobs_store.create, lab.id, "research", call_id, {"question": "Q"}
+            )
+            for call_id in call_ids
+        ]
+        lab.call(runner.start, jobs[0].id)
+        lab.call(asyncio.wait_for, started.wait(), 3)
+        preview = lab.revert(target, thread_id)
+        assert preview["jobs"] == 2 and preview["version"] != before["version"]
+        lab.call(asyncio.wait_for, stopped.wait(), 3)
+
+        async def stored():
+            async with runner.jobs_store.database.read() as connection:
+                links = await connection.execute_fetchall(
+                    "SELECT job_id FROM session_jobs WHERE session_id = ?", (lab.id,)
+                )
+                executions = await connection.execute_fetchall("SELECT id FROM jobs")
+                tombstones = await connection.execute_fetchall(
+                    "SELECT entity, entity_id FROM sync_tombstones"
+                )
+            return list(links), list(executions), {tuple(row) for row in tombstones}
+
+        links, executions, tombstones = lab.call(stored)
+        assert links == [] and executions == []
+        assert {("session_job", f"{lab.id}:{job.id}") for job in jobs} <= tombstones
+        assert {
+            ("job_call", f"{lab.id}:{call_id}") for call_id in call_ids
+        } <= tombstones
+        removed = lab.call(lab.state.rewind_service.rewinds_store.removed, lab.id)
+        assert set(removed.jobs) == {job.id for job in jobs}
+        assert set(removed.job_calls) == set(call_ids)
+
+    with client_for(tmp_path, []) as client:
+        reopened = Lesson(client, session_id)
+        service = reopened.state.job_service
+        started_again = []
+        monkeypatch.setattr(service.job_runner, "start", started_again.append)
+        service.last_sweep = -float("inf")
+        reopened.call(service.sweep)
+        assert started_again == []
+        assert reopened.call(service.jobs_store.list, session_id) == []

@@ -14,8 +14,9 @@ from verstehen.session.results import Refused
 from verstehen.session.runtime import RuntimeRegistry
 from verstehen.store.database import wait_for_completion
 from verstehen.store.devices import DevicesStore
-from verstehen.store.jobs import JobRecord, JobSource, JobsStore
+from verstehen.store.jobs import JobRecord, JobSource, JobsStore, side_job_question
 from verstehen.store.sessions import SessionsStore
+from verstehen.store.side_chats import SideChatsStore
 from verstehen.store.sync import SyncStore
 from verstehen.teaching.practice.state import pending_problem_dismissal_of
 
@@ -73,12 +74,28 @@ class JobService:
         jobs = await self.jobs_store.list(session_id)
         if not jobs:
             return []
+        if any(side_job_question(job.tool_call_id) for job in jobs):
+            threads = await SideChatsStore(self.jobs_store.database).list(session_id)
+            questions = {
+                message.id for thread in threads for message in thread.messages
+            }
+            jobs = [
+                job
+                for job in jobs
+                if (question := side_job_question(job.tool_call_id)) is None
+                or question in questions
+            ]
         owner = await SyncStore(self.jobs_store.database).device_id()
         peers = await DevicesStore(self.jobs_store.database).sync_peers()
         wait_reason = (
             await self.delivery_wait(session_id)
             if include_delivery_wait
-            and any(job.delivery and job.delivery.status == "pending" for job in jobs)
+            and any(
+                side_job_question(job.tool_call_id) is None
+                and job.delivery
+                and job.delivery.status == "pending"
+                for job in jobs
+            )
             else None
         )
         views = []
@@ -102,7 +119,9 @@ class JobService:
                     if may_restart
                     else None,
                     wait_reason=wait_reason
-                    if job.delivery and job.delivery.status == "pending"
+                    if side_job_question(job.tool_call_id) is None
+                    and job.delivery
+                    and job.delivery.status == "pending"
                     else None,
                 )
             )

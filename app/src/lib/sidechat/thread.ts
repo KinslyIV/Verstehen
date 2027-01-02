@@ -11,7 +11,10 @@ export function placeholder(hasQuote: boolean, messageCount: number): string {
 /** Retry applies to an unanswered question or a failed answer (LH `side-thread.tsx`). */
 export function canRetry(messages: SideExchange[]): boolean {
 	const last = messages.at(-1);
-	return last?.role === 'user' || (last?.role === 'assistant' && last.error != null);
+	return (
+		(last?.role === 'user' && last.model !== 'codex-live') ||
+		(last?.role === 'assistant' && last.error != null)
+	);
 }
 
 export function hasHistory(threads: SideThread[], segmentId: string): boolean {

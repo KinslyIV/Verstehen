@@ -19,6 +19,7 @@ test('side-chat-live', async ({ page, request }, testInfo) => {
 			id,
 			role,
 			text,
+			model: 'codex-live',
 			stopped: false,
 			pending: false
 		});
@@ -36,7 +37,8 @@ test('side-chat-live', async ({ page, request }, testInfo) => {
 								'live-a',
 								'assistant',
 								'A tangent matches the slope of the curve at that point.'
-							)
+							),
+							exchange('live-follow-up', 'user', 'Let me sketch that first.')
 						]
 					}
 				],
@@ -52,15 +54,15 @@ test('side-chat-live', async ({ page, request }, testInfo) => {
 
 	// Before a call: the button and what Live costs and saves.
 	await expect(thread.getByTestId('side-live-hint')).toContainText('Codex limit');
-	await expect(thread.getByTestId('side-live-hint')).toContainText('saved to this side chat');
+	await expect(thread.getByTestId('side-live-hint')).toContainText("each step's side chat");
 	await page.screenshot({ path: testInfo.outputPath('live-idle.png') });
 
 	// A call: one send-and-receive audio track, the oai-events channel, captions, mute.
-	await thread.getByTestId('side-live-start').click();
+	await page.keyboard.press('Control+Shift+L');
 	await expect(live).toBeVisible();
 	await expect(thread.getByTestId('side-live-status')).toHaveText('Listening');
-	await expect(thread.getByTestId('side-share-toggle')).toBeDisabled();
-	await expect(thread.getByRole('button', { name: 'Send side question' })).toBeDisabled();
+	await expect(thread.getByTestId('side-share-toggle')).toBeEnabled();
+	await expect(page.getByTestId('lesson-live-status')).toHaveText('Live');
 	const caption = thread.getByTestId('side-live-caption');
 	await expect(caption).toHaveCount(2);
 	await expect(caption.first()).toHaveText('You: What is a tangent?');
@@ -84,15 +86,36 @@ test('side-chat-live', async ({ page, request }, testInfo) => {
 	expect(probe.remoteAnswer).toBe('v=0 fake-answer');
 	expect(probe.micEnabled).toBe(false);
 
+	// Closing the panel and advancing the lesson preserve the same muted call.
+	await page.keyboard.press('Control+j');
+	await expect(thread).toBeHidden();
+	await expect(page.getByTestId('lesson-live-status')).toHaveText('Live muted');
+	const next = await request.post(`/api/sessions/${sessionId()}/input`, {
+		data: { type: 'text', text: 'Keep going' }
+	});
+	expect(next.ok()).toBe(true);
+	await expect(page.getByText('The tangent line is a local approximation.')).toBeVisible();
+	await expect(page.getByTestId('lesson-live-status')).toHaveText('Live muted');
+	expect((await liveProbe(page)).sent).toHaveLength(1);
+	await page.screenshot({ path: testInfo.outputPath('live-next-step.png') });
+	await page.keyboard.press('Control+j');
+	await expect(thread.getByTestId('side-live-status')).toHaveText('Muted');
+
 	// Hang up: media stops at once, the stop message goes out, and the saved chat reloads.
 	hungUp = true;
-	await thread.getByRole('button', { name: 'Hang up' }).click();
+	await page.keyboard.press('Control+Shift+L');
 	await expect(live).toHaveCount(0);
 	expect((await liveProbe(page)).sent.at(-1)).toEqual({ type: 'stop' });
 	probe = await liveProbe(page);
 	expect([probe.micStopped, probe.peerClosed, probe.socketClosed]).toEqual([true, true, true]);
 	expect(reloadsAfterHangUp).toBeGreaterThan(0);
-	await expect(thread.getByTestId('side-learner-message')).toContainText('What is a tangent?');
+	await expect(thread.getByTestId('side-learner-message').first()).toContainText(
+		'What is a tangent?'
+	);
+	await expect(thread.getByTestId('side-learner-message').last()).toContainText(
+		'Let me sketch that first.'
+	);
+	await expect(thread.getByRole('button', { name: 'Retry answer' })).toHaveCount(0);
 	await expect(thread.getByTestId('side-helper-message')).toContainText(
 		'A tangent matches the slope of the curve at that point.'
 	);

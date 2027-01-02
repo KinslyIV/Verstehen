@@ -6,7 +6,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-# Calls `send_to_user` once, then answers its result, as the stream-json CLI would.
+# Uses one declared tool per lesson or Side Chat before returning text.
 FAKE_CLI = """
 import json, sys
 
@@ -25,7 +25,9 @@ def result(turns):
          is_error=False, num_turns=turns, session_id="s",
          usage={"input_tokens": 11, "output_tokens": 7})
 
-lesson = "--include-partial-messages" in sys.argv and "--mcp-config" in sys.argv
+prompt = sys.argv[sys.argv.index("--system-prompt") + 1]
+side_chat = "<lesson>" in prompt
+use_tools = "--mcp-config" in sys.argv
 for line in sys.stdin:
     message = json.loads(line)
     if message["type"] == "control_request":
@@ -44,19 +46,21 @@ for line in sys.stdin:
         event(type="message_start", message={"id": "msg", "type": "message",
               "role": "assistant", "model": "claude-haiku", "content": [],
               "usage": {"input_tokens": 1, "output_tokens": 0}})
-        if lesson and not answered:
+        if use_tools and not answered:
+            tool = "read_lesson" if side_chat else "send_to_user"
+            arguments = {} if side_chat else {"message": "Ratios compare."}
             event(type="content_block_start", index=0, content_block={
                   "type": "tool_use", "id": "toolu_1", "input": {},
-                  "name": "mcp__pydantic_ai__send_to_user"})
+                  "name": "mcp__pydantic_ai__" + tool})
             event(type="content_block_delta", index=0, delta={
                   "type": "input_json_delta",
-                  "partial_json": json.dumps({"message": "Ratios compare."})})
+                  "partial_json": json.dumps(arguments)})
         else:
             event(type="content_block_start", index=0,
                   content_block={"type": "text", "text": "A side answer."})
         event(type="content_block_stop", index=0)
         event(type="message_delta", usage={"output_tokens": 1}, delta={
-              "stop_reason": "tool_use" if lesson and not answered else "end_turn"})
+              "stop_reason": "tool_use" if use_tools and not answered else "end_turn"})
         event(type="message_stop")
         result(1)
 """

@@ -61,8 +61,10 @@ from verstehen.session.syllabi import (
 from verstehen.session.titles import TitleService
 from verstehen.session.tool_results import saved_tool_result
 from verstehen.sidechat.delivery import (
+    LIVE_CHAR_BUDGET,
+    MIN_LIVE_CHAR_BUDGET,
     SIDE_CONTEXT_BUDGET_ERROR,
-    side_context_fits,
+    side_context_capacity,
     side_conversation_entries,
 )
 from verstehen.store.entries import (
@@ -82,7 +84,7 @@ from verstehen.store.entries import (
     UserImage,
 )
 from verstehen.store.graph import GraphStore
-from verstehen.store.jobs import JobRecord
+from verstehen.store.jobs import JobRecord, side_job_question
 from verstehen.store.model_identity import ModelIdentity
 from verstehen.store.rewinds import RemovedContent, RewindsStore, unused_id
 from verstehen.store.session_files import SessionFilesStore
@@ -654,22 +656,28 @@ class TurnService:
         entries: list[Entry],
         state: TurnState,
         threads: list[SideThread] | None = None,
+        *,
+        live_char_budget: int = LIVE_CHAR_BUDGET,
     ) -> list[MarkerEntry]:
         if has_unresolved_question(entries):
             return []
         if threads is None:
             threads = await self.side_threads(state.session_id)
         removed = await self.rewinds_store.removed(state.session_id)
-        return side_conversation_entries(entries, threads, removed)
+        return side_conversation_entries(
+            entries, threads, removed, live_char_budget=live_char_budget
+        )
 
-    async def fits_side_context(self, state: TurnState, entries: list[Entry]) -> bool:
+    async def remaining_side_tokens(
+        self, state: TurnState, entries: list[Entry]
+    ) -> int:
         assert state.resolved is not None
         instructions = await self.turn_instructions(
             state.session_id, state.role, entries=entries
         )
         compaction_limit = await self.settings_store.read_compaction_limit()
         request = [entry for entry in entries if entry.entry_id not in state.dropped]
-        return side_context_fits(
+        return side_context_capacity(
             request,
             instructions,
             state.resolved.context_limit,
@@ -677,15 +685,56 @@ class TurnService:
             state.resolved.identity,
         )
 
+    async def fitting_side_updates(
+        self,
+        state: TurnState,
+        history: list[Entry],
+        appends: Sequence[Entry],
+        threads: list[SideThread] | None = None,
+        *,
+        turn_start: bool = False,
+    ) -> list[MarkerEntry] | None:
+        def request(updates: list[MarkerEntry]) -> list[Entry]:
+            ordered = (
+                with_updates(state.input, appends, updates)
+                if turn_start
+                else [*appends, *updates]
+            )
+            return [*history, *ordered]
+
+        base = [*history, *appends]
+        updates = await self.side_updates(base, state, threads)
+        if (
+            not updates
+            or await self.remaining_side_tokens(state, request(updates)) >= 0
+        ):
+            return updates
+        typed = await self.side_updates(base, state, threads, live_char_budget=0)
+        if updates == typed:
+            return None
+        remaining = await self.remaining_side_tokens(state, request(typed))
+        if remaining < 0:
+            return None if typed else []
+        # Token estimation rounds each marker up, which the final fit check accounts for.
+        budget = min(LIVE_CHAR_BUDGET, remaining * 4)
+        while budget >= MIN_LIVE_CHAR_BUDGET:
+            compact = await self.side_updates(
+                base, state, threads, live_char_budget=budget
+            )
+            remaining = await self.remaining_side_tokens(state, request(compact))
+            if remaining >= 0:
+                return compact
+            budget += remaining * 4
+        return typed
+
     async def side_appends(
         self, state: TurnState, appends: list[Entry], threads: list[SideThread]
     ) -> Refused | list[Entry]:
-        updates = await self.side_updates([*state.entries, *appends], state, threads)
-        if not updates:
-            return appends
-        ordered = with_updates(state.input, appends, updates)
-        if await self.fits_side_context(state, [*state.entries, *ordered]):
-            return ordered
+        updates = await self.fitting_side_updates(
+            state, state.entries, appends, threads, turn_start=True
+        )
+        if updates is not None:
+            return with_updates(state.input, appends, updates)
         if state.input.type == "steers":
             return Refused(400, {"error": SIDE_CONTEXT_BUDGET_ERROR})
         return appends
@@ -738,7 +787,6 @@ class TurnService:
         prepared_entries = before_compaction
         while True:
             resolved_role = state.role
-            threads = await self.side_threads(state.session_id)
             async with state.runtime.lock:
                 if state.runtime.deleted:
                     return Refused(404, {"error": "Not found"})
@@ -770,6 +818,7 @@ class TurnService:
                         await self.save_without_turn(state, appends)
                         return None
                 if state.role == resolved_role:
+                    threads = await self.side_threads(state.session_id)
                     with_side = await self.side_appends(state, appends, threads)
                     if isinstance(with_side, Refused):
                         return with_side
@@ -797,8 +846,11 @@ class TurnService:
         waiting = [
             job
             for job in jobs
-            if job.status == "running"
-            or (job.delivery and job.delivery.status == "pending")
+            if side_job_question(job.tool_call_id) is None
+            and (
+                job.status == "running"
+                or (job.delivery and job.delivery.status == "pending")
+            )
         ]
         if waiting:
             instructions += (
@@ -1116,10 +1168,8 @@ class TurnService:
             jobs_allowed=jobs_allowed,
             question_pending=has_unresolved_question(history),
         )
-        side_question = await self.side_updates([*history, *taken], state)
-        if side_question and not await self.fits_side_context(
-            state, [*history, *taken, *side_question]
-        ):
+        side_question = await self.fitting_side_updates(state, history, taken)
+        if side_question is None:
             delivery.release(state.run)
             raise ValueError(SIDE_CONTEXT_BUDGET_ERROR)
         taken.extend(side_question)

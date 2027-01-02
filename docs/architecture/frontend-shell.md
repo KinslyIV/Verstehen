@@ -8,8 +8,10 @@ Feature UI lives with its area (questions in [teaching](teaching.md), cards in [
 LearnHarness spec: behavior from LH, look from T3 Code ([overview](../learnharness/overview.md)).
 
 The Qt window prompts for microphone access for [Live voice](sidechat.md#live-voice).
+It also answers on-demand lesson inspection from Side Chat over the private window channel.
+Capture requires the requesting window to be active and showing that lesson.
 Only audio capture on the active desktop app origin can be approved. The prompt defaults
-to No. The WebRTC peer belongs to the side-chat panel.
+to No. The lesson shell owns the WebRTC peer for the lifetime of the lesson view.
 
 Session route loads fetch the destination record before the keyed thread changes. The controller
 applies the saved record at construction so the transcript, top bar, and Plan can update together.

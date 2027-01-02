@@ -30,6 +30,7 @@ class Window:
         self.cancelled = False
         self.closing = False
         self.answers_wait = False
+        self.inspections: list[tuple[str, bool]] = []
         # The window's answers to the tray: what raised it, and what a close does.
         self.raised: list[str | None] = []
         self.keeps_open = False
@@ -80,11 +81,20 @@ class Window:
     async def show_folder(self, path: str) -> None:
         self.shown.append(path)
 
+    async def inspect_lesson(self, session_id: str, screenshot: bool) -> str:
+        self.inspections.append((session_id, screenshot))
+        return "lesson view"
+
 
 def connect(window: Window, windows: Windows, name: str = "one") -> Channel:
     """Attach `window` to the backend's `windows`; returns the window's end of the channel."""
     host = NativeHost(
-        window.demo_runner, window.pick_folder, window.pick_files, window, window
+        window.demo_runner,
+        window.pick_folder,
+        window.pick_files,
+        window,
+        window,
+        window.inspect_lesson,
     )
     ours, theirs = socket.socketpair()
     work = {}
@@ -162,6 +172,27 @@ def test_a_window_failure_reaches_the_caller_with_its_reason():
 
     asyncio.run(ask())
     channel.close()
+
+
+def test_lesson_capture_only_uses_the_requesting_window():
+    first, second, windows = Window(), Window(), Windows()
+    channels = [connect(first, windows, "a"), connect(second, windows, "b")]
+
+    async def ask() -> None:
+        assert await windows.inspect_lesson("lesson", True) is None
+        token = requesting_window.set("a")
+        try:
+            assert await windows.inspect_lesson("lesson", True) == "lesson view"
+            assert first.inspections == [("lesson", True)]
+            assert second.inspections == []
+        finally:
+            requesting_window.reset(token)
+
+    try:
+        asyncio.run(ask())
+    finally:
+        for channel in channels:
+            channel.close()
 
 
 def test_cancelling_in_the_backend_cancels_the_work_in_the_window():
