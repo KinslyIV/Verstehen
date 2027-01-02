@@ -22,7 +22,11 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-desktop = ["PySide6-Essentials>=6.12", "PySide6-WebEngine>=6.12"]
+desktop = [
+    "dbus-fast>=5.2; sys_platform == 'linux'",
+    "PySide6-Essentials>=6.12",
+    "PySide6-WebEngine>=6.12",
+]
 server = ["playwright>=1.65.2"]
 
 [project.scripts]

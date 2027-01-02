@@ -72,6 +72,45 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/background': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Read Background */
+		get: operations['read_background_api_background_get'];
+		/** Write Background */
+		put: operations['write_background_api_background_put'];
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/background/quit': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Quit Backend
+		 * @description Start quitting; the answer lists the unfinished work that stops `if-finished`.
+		 */
+		post: operations['quit_backend_api_background_quit_post'];
+		/** Cancel Quit */
+		delete: operations['cancel_quit_api_background_quit_delete'];
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/sync/push': {
 		parameters: {
 			query?: never;
@@ -2817,6 +2856,43 @@ export interface components {
 			 */
 			custom: boolean;
 		};
+		/**
+		 * BackgroundStatus
+		 * @description `available` is only true for the shared desktop backend on Linux.
+		 */
+		BackgroundStatus: {
+			/**
+			 * Available
+			 * @default false
+			 */
+			available: boolean;
+			/**
+			 * Keep Running
+			 * @default false
+			 */
+			keep_running: boolean;
+			/**
+			 * Tray
+			 * @default off
+			 * @enum {string}
+			 */
+			tray: 'off' | 'shown' | 'missing';
+			/**
+			 * Unfinished
+			 * @default []
+			 */
+			unfinished: string[];
+			/**
+			 * Quit Pending
+			 * @default false
+			 */
+			quit_pending: boolean;
+		};
+		/** BackgroundUpdate */
+		BackgroundUpdate: {
+			/** Keep Running */
+			keep_running: boolean;
+		};
 		/** BinaryStatus */
 		BinaryStatus: {
 			/**
@@ -4199,7 +4275,8 @@ export interface components {
 				| 'sync-changed'
 				| 'sync-status-changed'
 				| 'plugins-changed'
-				| 'plugin-message';
+				| 'plugin-message'
+				| 'background-changed';
 			/**
 			 * Session Id
 			 * @default
@@ -4711,6 +4788,15 @@ export interface components {
 			images?: components['schemas']['UserImage'][];
 			/** Answered At */
 			answered_at: string;
+		};
+		/** QuitRequest */
+		QuitRequest: {
+			/**
+			 * Mode
+			 * @default if-finished
+			 * @enum {string}
+			 */
+			mode: 'if-finished' | 'when-finished' | 'now';
 		};
 		/** RecentFoldersList */
 		RecentFoldersList: {
@@ -6524,6 +6610,112 @@ export interface operations {
 				};
 				content: {
 					'application/json': components['schemas']['HTTPValidationError'];
+				};
+			};
+		};
+	};
+	read_background_api_background_get: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Successful Response */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['BackgroundStatus'];
+				};
+			};
+		};
+	};
+	write_background_api_background_put: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['BackgroundUpdate'];
+			};
+		};
+		responses: {
+			/** @description Successful Response */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['BackgroundStatus'];
+				};
+			};
+			/** @description Validation Error */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HTTPValidationError'];
+				};
+			};
+		};
+	};
+	quit_backend_api_background_quit_post: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['QuitRequest'];
+			};
+		};
+		responses: {
+			/** @description Successful Response */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['BackgroundStatus'];
+				};
+			};
+			/** @description Validation Error */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HTTPValidationError'];
+				};
+			};
+		};
+	};
+	cancel_quit_api_background_quit_delete: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Successful Response */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['BackgroundStatus'];
 				};
 			};
 		};

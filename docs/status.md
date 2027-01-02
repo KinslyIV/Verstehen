@@ -3,6 +3,11 @@
 Switching lessons now keeps the open transcript, heading, and Plan visible until the destination
 loads. App settings and built-in plugin pickers share a styled, keyboard-accessible Select.
 
+Long lessons opened at the bottom stay pinned while older messages fill and settle, even if the
+composer grows. Idle height measurement starts nearest the viewport and pauses during scrolling,
+including smooth jumps from the minimap or **Scroll to bottom**. See
+[off-screen rows](architecture/frontend-shell.md#how-it-works).
+
 Desktop Side chat has a **Live** voice call for the current teaching segment through Codex.
 Completed speech is saved as side chat and follows its sharing switch. Real subscription
 access, sound quality and interruption timing still need a device check. See
@@ -20,7 +25,7 @@ notebooks stay local while paired records and images use normal sync.
 See [storage](architecture/store.md#learnharness-import-and-export).
 
 > One page: where the project is, the next step, and open questions. History lives in git and the
-> PRs. Last update: 2026-12-31 (agent session context, attached-files tool, MCP search, and embedded
+> PRs. Last update: 2027-01-01 (keep running in the background, desktop start-up and starting outline, agent session context, attached-files tool, MCP search, and embedded
 > Code prose storage, top bar, PDF Copy, local external agents, the desktop's server in its own
 > process, syllabus coverage refresh after a done block, saved answer drafts, Codex idle stop, Marimo
 > Visualizer).
@@ -33,6 +38,38 @@ mounted or laid out.
 
 ## Where we are
 
+- **Keep running in the background** is built on `t3/run-in-background`, stacked on
+  `t3/faster-startup`: a Settings switch (off), a tray icon while on, quitting from the tray,
+  Settings or the launcher, a 1-minute idle stop instead of 15, and idle provider processes released
+  after the last window ([how it works](architecture/frontend-shell.md#keep-running-the-tray-and-quitting)).
+  Tested against a private D-Bus with a stand-in bar; on Pixal the tray adds about 6 MB and no
+  wakeups. The backend's own ~14 wakeups/s (uvicorn's tick, the database thread) are older and now
+  last as long as it is kept. Verified from source on Hyprland + Noctalia (9/9 checks:
+  StatusNotifierItem and `com.canonical.dbusmenu` registration, kept alive past idle timeout after
+  window close at ~113.6 MiB backend PSS, tray `Activate` opens and raises without duplicates,
+  `verstehen quit`, switch-off removal in 0.046 s and idle exit, `desktop-file-validate` clean, and
+  0-byte stderr logs). Verify flow `keep-running` passed. Not checked: the installed Arch package.
+- **Desktop start-up** is built on `t3/faster-startup`: the backend starts before Qt is imported,
+  the window paints an outline of the app before the web engine starts, and the outline stays until
+  the app has drawn ([how it works](architecture/frontend-shell.md#desktop-processes)). On the GPU
+  laptop (Hyprland/Wayland, from source), cold start improved across 5 alternating runs (window
+  visible `0.705 s → 0.383 s`, navigation start `2.284 s → 1.689 s`, usable `3.004 s → 2.479 s`)
+  and warm start across 3 alternating runs (window visible `0.724 s → 0.416 s`, usable
+  `1.543 s → 1.421 s`). Shimmer ON vs OFF was indistinguishable on the GPU (`2.479 s` vs
+  `2.494 s` cold), so the shimmer stays. `QT_WIDGETS_RHI=1` produced 1 `openwindow` per launch across
+  all 26 launches (0 window recreations, 0 compositor or Qt/Wayland/RHI warnings), exact dark/light
+  theme colors, 0–1 px layout alignment, and no black flash. (Earlier on Pixal under Xvfb software
+  rendering, first paint dropped from `0.75 s` to `0.54 s`.) Not checked: the installed Arch package
+  and macOS.
+- **Desktop Marimo frames** share a separate renderer on `t3/marimo-separate-renderer-process`
+  (stacked on `t3/faster-startup`). The offline Linux Qt probe passed, including `moveBefore` state
+  and renderer exit after removal. Verified from source on the AMD GPU laptop (Hyprland/Wayland):
+  app + `srcdoc` demo stayed in 1 renderer (~139 MiB), 2 Plotly notebooks shared 1 separate
+  renderer (2 total), `moveBefore` docking/undocking preserved slider state and resize, main app
+  held 58.6 fps during 30 live Plotly updates + scrolling (idle 60.0 fps), and main renderer stayed
+  ~138 MiB while warmed notebooks reached ~471 MiB (the Marimo renderer did not exit within 10 s of
+  leaving the lesson, though the first renderer had exited on a later check). Not checked: the
+  installed Arch package and macOS.
 - **One live copy of lesson demos and notebooks** ([plan](plans/code-demos.md#one-live-copy-of-a-lesson-demo-or-notebook-as-built))
   is built on `t3/one-live-demo`: each demo or notebook has one live frame in its card or the side panel
   (**Move to panel**, **Move back**, **Show**), the device setting **Show lesson demos in**, a **Marimo**
@@ -491,7 +528,7 @@ mounted or laid out.
   bounded backend streaming. Pages render within a two-page buffer (unloaded beyond three) at at
   most 2× pixel density; unloading releases canvases and PDF.js page caches, and closing destroys
   the document worker.
-- **Desktop startup:** a native Qt starting overlay avoids a temporary HTML renderer; Chromium
+- **Desktop startup:** a native Qt starting outline avoids a temporary HTML renderer; Chromium
   disables the Back-Forward Cache and requests one renderer. With `VERSTEHEN_DEVTOOLS=1`, DevTools
   attach lazily on F12 and detach/dispose on close so no idle DevTools renderer stays alive.
   Offscreen shell checks cover startup, failures, DevTools, downloads, and link blocking; live

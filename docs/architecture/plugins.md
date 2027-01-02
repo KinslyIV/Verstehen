@@ -162,8 +162,9 @@ core knows nothing about notebooks. Lessons and practice keep their venv, offlin
   every request URL at INFO, so `runtime.py` puts a filter on the `httpx2` logger that replaces
   `/r/<hex>` and `/n/<hex>` with `<hidden>`; it covers the lesson server's private routes too.
 - **Lifetime.** `ProjectServers.supervise` polls each server's `/lh-api/status` every 10 s: open notebook
-  connections (an idle websocket counts) and seconds since the last one closed. While a server is up and
-  below 15 idle minutes it calls `ctx.keep_alive()`; at 15 minutes it stops it, unless a check or an
+  connections (an idle websocket counts) and seconds since the last one closed. While a page is open
+  or a check or open is in flight it calls `ctx.keep_alive()`, so a server nobody looks at does not
+  hold the backend; at 15 idle minutes it stops the server, unless a check or an
   open is in flight (`ProjectServers.use` counts them, and the server counts a running check as
   activity). Turning trust off
   (`MarimoService.update_settings`), disabling the plugin and stopping the backend stop every project

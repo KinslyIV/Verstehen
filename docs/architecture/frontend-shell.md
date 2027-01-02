@@ -39,7 +39,7 @@ Form dropdowns share the Bits UI Select component, with a ghost trigger for tool
 | `src/lib/components/ui/` | shadcn-svelte components, generated with its CLI (excluded from the comment check) |
 | `src/lib/components/reasoning.svelte` | the thinking row |
 | `src/lib/api/client.ts` (`openExternal`, `onLinkRefused`) | opening an external link with `window.open`, and the `verstehen:link-refused` window event the desktop shell raises when it declines one |
-| `backend/src/verstehen/desktop/`, `local/` | the Qt shell that hosts this page on the desktop (window, starting and failure pages, link rules, downloads, DevTools) and the backend it shares with external agents ([Desktop processes](#desktop-processes)) |
+| `backend/src/verstehen/desktop/`, `local/` | the Qt shell that hosts this page on the desktop (window, starting outline, failure pages, link rules, downloads, DevTools) and the backend it shares with external agents ([Desktop processes](#desktop-processes)) |
 | `capacitor.config.ts`, `android/` | the Capacitor Android project around the static build (`webDir: build`, `androidScheme: 'http'`, app id `local.verstehen.app`): manifest, backup rules, and `CleartextGuard` / `GuardedWebViewClient` in `android/app/src/main/java/local/verstehen/app/`; generated parts (copied web assets, builds) are git-ignored |
 
 `obsidian-markdown.ts` configures Crepe so saved notes stay readable in Obsidian (no escapes in
@@ -193,8 +193,9 @@ cards in a preview dialog and displays source selection only when restart needs 
   is ready). The app loads once
   the server says it is listening; the overlay resizes with the view and is deleted when that load
   finishes (immediately on startup failure). The page background stays dark during loading. Normal startup never loads
-  an HTML `data:` page. Chromium disables the Back-Forward Cache and requests a renderer process
-  limit of one, preserving existing flags alongside exposed page GC. The token is set as an
+  an HTML `data:` page. Chromium disables the Back-Forward Cache and enforces a renderer process
+  limit of one (replacing any user-supplied renderer limit), preserving other existing flags
+  alongside exposed page GC. The token is set as an
   HttpOnly, SameSite=Strict cookie in the window's cookie store, so the page never sees the token.
   The app's CSP is sent by FastAPI ([API and events](api-and-events.md#access)). `SinglePageFiles`
   sends `Cache-Control: no-cache` on `index.html` and non-immutable files so upgrades never serve a stale build from the persistent
@@ -236,8 +237,10 @@ cards in a preview dialog and displays source selection only when restart needs 
   (`message-scroller-item.svelte`, intrinsic size 10 rem) so a long lesson mounts fast; LearnHarness
   renders every row ([decisions](../decisions.md)). Chromium anchors the scroll position as
   placeholders take their real height. Once every row has content, `measureRows`
-  (`measure-rows.ts`) draws the rows two at a time for one frame in idle time, so each one
-  remembers its real height and the scrollbar stops jumping on the first scroll through a lesson.
+  (`measure-rows.ts`) draws unmeasured off-screen rows nearest the viewport first, bottom-up
+  on a bottom-pinned opening. It skips visible and eager rows, pauses during learner scrolling,
+  and draws at least one row per idle batch with a 7 ms budget. Rows return to automatic
+  visibility after two animation frames so Chromium remembers their real height.
   Demo cards still grow when first seen, because they fill in their content only on screen. The
   newest 12 entries (`DeferredRow` `eager`) skip the placeholder, so the view opens pinned at the
   bottom without a frame where their real heights push it away. They still remember their height,
@@ -253,10 +256,14 @@ cards in a preview dialog and displays source selection only when restart needs 
   (`lib/session/transcript-fill.svelte.ts`) decides which have content. The last 12 entries at
   opening and everything appended since mount filled; older ones are 10rem placeholders, filled
   those nearest the view first, `FILL_BUDGET_MS` worth (at least one) per painted frame, pausing
-  while the learner scrolls. Scrolling never mounts or empties a row. Each fill holds the row being
-  read in place, with native scroll anchoring off so it is corrected only once. Idle drawing
-  (`measureRows`) and the memory cleanup run after filling. Rows older than those first 12 are
-  `aria-live="off"`, so a screen reader hears new replies and not the history filling in.
+  while the learner scrolls. Scrolling never mounts or empties a row. Filling and idle drawing
+  share a scroll guard that holds the reading row or pins the viewport to the bottom before paint.
+  Native anchoring is off during each correction, and the resulting scroll events leave the
+  learner's scroll pause alone. A dock reserve change during background layout pins the transcript
+  if it was already at the bottom. Smooth jumps from the minimap and **Scroll to bottom** pause
+  background work on click and refresh the pause as the viewport moves. Live reply following
+  still runs during a turn. Idle drawing and memory cleanup run after filling. Rows older than those
+  first 12 are `aria-live="off"`, so a screen reader hears new replies as the history fills in.
 - **Older messages** (experiment): `session-thread.svelte` shows the entries from `shownStart`
   (`lib/session/transcript-window.ts`) on: the newest `OPEN_ROWS`, back to the start of that
   exchange (a typed message, an answered question or a practice action), and further for a pending
@@ -282,11 +289,44 @@ browser-only runs are unrelated and have neither.
 
 | | Window process | Backend process |
 |---|---|---|
-| Entry | `shell.run_desktop` | `local.server.main`: `-P -m verstehen.local.server`, or the packaged app run with `--local-backend` |
-| Owns | the window and web profile, native dialogs, demo checks | the listener and tokens, the app (`create_app`), the database, turns, jobs, terminals |
+| Entry | `launch.launch_desktop`, then `shell.run_desktop` | `local.server.main`: `-P -m verstehen.local.server`, or the packaged app run with `--local-backend` |
+| Owns | the window and web profile, native dialogs, demo checks | the listener and tokens, the app (`create_app`), the database, turns, jobs, terminals, the tray icon |
 | Never loads | the app, uvicorn, the store (`cli.py` imports them only for the modes that need them) | Qt |
 | Log | `logs/desktop.log` | `logs/verstehen.log` (crash output in `logs/backend-stderr.log`) |
 
+- **Start order** (`desktop/launch.py`, no Qt). The window process writes its log, sets its heap
+  limits and Chromium flags (the backend inherits both), and begins `BackendLink` on a thread, so the
+  backend loads while Qt does. `DesktopShell` then shows the window with the outline and paints it,
+  and only then creates the web profile, which starts the web engine. A window closed during that
+  first frame detaches and exits without starting the engine. The link gets its `NativeHost` last
+  (`serve`). A request runs only once the host is there and its connection is the one chosen;
+  until then it is queued, never blocking the connection's reader, and dropped on a cancel, when
+  its connection ends, or when another one (an upgrade's new backend) is chosen. The first `connect` only reports the
+  early attempt: a backend that failed, or died since, is not replaced there, and any loss before
+  the first page load shows the failure panel. A SIGINT or SIGTERM before the window handles them
+  exits with code 0.
+- **QtWebEngine renderers.** The app on `127.0.0.1` and its sandboxed HTML `srcdoc` demos share
+  the main renderer. Marimo frames on `127.0.0.2` share one separate renderer across notebook
+  ports. Moving a frame with `moveBefore` preserves its JavaScript state and messaging channel.
+  The Linux offscreen probe checks renderer PIDs through loading, moving and removing the frames.
+- **The window** is a plain widget (`ShellView`) with the `QWebEngineView` as its child under the
+  outline. A window that shows before the web view exists must already composite on the GPU, or Qt
+  destroys and recreates it when the view arrives, so `run_desktop` sets `QT_WIDGETS_RHI=1` with
+  `putenv`, and drops it once the first frame is painted, so neither the backend, its terminals
+  nor programs opened from the window get it. A value the user set is left alone.
+- **Starting outline** (`desktop/outline.py`): the New session page's sidebar, top bar and message
+  box as grey shapes with the `layout.css` colors, drawn natively. Its numbers mirror the Svelte
+  layout: the sidebar from 1280 px, a 36 px bar there and 48 px below. A shimmer repaints only the
+  shapes, 15 times a second, while shown, and not when the system asks for reduced motion. Its
+  accessible name is "Starting Verstehen…". It goes when the page has painted an element with
+  `data-app-frame` (the lesson layout's `main`, the settings page), 3 s after the load finished if
+  none appears, 30 s after the load began if it never finishes, and at once on a failed load.
+- **Theme.** Qt cannot read the page's `localStorage` before it loads, so the window saves
+  `mode-watcher-mode` (`dark`, `light` or `system`) to `<data dir>/window-theme` when the app's frame
+  appears and when the window closes; the next outline and the page's background use it. Dark if
+  none is saved.
+- **Backend imports** are loaded with the garbage collector off (`local.server.load_app`), which
+  saves about 0.17 s of the start and about 2.5 MB more idle memory.
 - **One per data directory.** The backend holds an exclusive `flock` on `<data dir>/backend.lock`
   until it exits, and writes its pid, control socket and port there (`local/endpoint.py`). Callers
   that race each start one; the losers exit with code 3 and everyone connects to the winner. It
@@ -317,15 +357,49 @@ browser-only runs are unrelated and have neither.
 - **Backend death.** The window stays and shows **The server stopped** with **Reload**, which starts
   or attaches to a backend and returns to the same page. It also reloads by itself once another
   client has started a healthy backend; it never starts one unasked. A failed start says why.
-- **Closing the window** (after notes are saved) only detaches. When the last window detaches, or is
-  killed, the backend closes every terminal. Turns and jobs carry on.
-- **Idle shutdown.** The backend exits after 15 minutes (`VERSTEHEN_IDLE_MINUTES`) with no window,
-  no request in flight (an open demo link is one) and no unfinished turn, compaction, job, extraction, side chat, note edit,
-  title, syllabus refresh or server install (`app.state.busy` in `app.py`). Any request or new
-  client restarts the clock. A new kind of background work must join `busy`.
+- **Closing the window** (after notes are saved) only detaches, so the window process and its memory
+  are gone. When the last window detaches, or is killed, the backend closes every terminal. Turns
+  and jobs carry on.
+- **Idle shutdown.** The backend exits after 1 minute (`VERSTEHEN_IDLE_MINUTES`) with no window, no
+  request in flight (an open demo link is one) and no unfinished turn, compaction, job, extraction,
+  side chat, note edit, title, syllabus refresh or server install (`app.state.unfinished` in
+  `app.py`, which names each one). Any request or new client restarts the clock. A new kind of
+  background work must join that list.
 - **Upgrades.** A caller asks a backend from another build (`build_id`) with no other window to
   stop, and starts a new one. The backend refuses while a request or background work is
-  unfinished, and the caller then uses it as it is.
+  unfinished, and the caller then uses it as it is. A kept backend is replaced the same way.
+
+### Keep running, the tray and quitting
+
+Linux desktop only (`local/background.py`); the switch is **Settings → Appearance**, and its value
+(`keep_running` in the settings table) stays on this device. `/api/background` answers
+`available: false` everywhere else, and the switch is hidden.
+
+- **Kept.** While the switch is on, the idle countdown does not run. Turning it off starts a fresh
+  minute. The backend reads the switch when it starts, so a backend started by an agent is kept too.
+- **Tray** (`local/tray.py`): a StatusNotifierItem with a `com.canonical.dbusmenu` menu, spoken with
+  `dbus-fast` on the backend's event loop, with an icon name and pixels. `dbus-fast` is imported only
+  when the switch is on. It registers with each `org.kde.StatusNotifierWatcher` that appears, so a
+  restarted bar gets the icon back. With no watcher or no session bus nothing fails: Settings says
+  no tray was found and offers **Quit Verstehen completely**. A window that attaches retries.
+- **Menu.** **Open Verstehen** (also the left click) and **Quit Verstehen**. While work is
+  unfinished: a line naming it, **Quit when finished** and **Quit now**; while waiting, **Don't
+  quit**. The menu is rebuilt when the bar asks for it and when a quit changes, never by polling.
+- **Opening** (`local/window_launcher.py`). An open window is asked to come forward (`raise-window`,
+  with the bar's activation token); otherwise `verstehen desktop` starts as a clean process with the
+  last window's environment. A second click within 30 s of a start that has not attached yet does
+  nothing. With no display, the compositor's socket in `XDG_RUNTIME_DIR` is used, else a
+  notification says the window cannot be opened.
+- **Quitting** (`local/quitting.py`). Every window is asked to close (`close-window`) and saves its
+  notes as for a normal close; one whose note cannot be saved stays, comes forward, and the quit is
+  given up, even a forced one. If a window never answers within 60 s, a forced quit stops the backend anyway (an unresponsive window process is left alone). Opening a window calls off a waiting quit.
+- **Outside the app.** The desktop entry's **Quit Verstehen** action runs `verstehen quit --notify`
+  (`verstehen quit [--force]`). It refuses while work is unfinished unless forced, and never starts
+  a backend. Quitting does not disable anything: the next external client starts a backend again.
+- **Releasing memory** (`local/release.py`). 60 s after the last window, once no request or work is
+  left, the backend stops the idle `codex app-server` (about 97 MB) and `agy` processes, shrinks
+  SQLite and trims the heap (`app.state.release_idle_memory`). Both processes start again by
+  themselves. This happens with the switch on or off.
 
 ## Workspace controls
 

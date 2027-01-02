@@ -26,6 +26,28 @@ alternative, and the consequence, until the user reviews them at the end of the 
   A layout sized in `vh` is photographed at the new height.
 - The builder's final verification asks for no screenshot: its model never sees that run.
 
+**Keep running in the background** ([how it works](architecture/frontend-shell.md#keep-running-the-tray-and-quitting);
+LearnHarness has no desktop app). Choices made where the brief was silent:
+
+- The switch sits in **Settings → Appearance** and is never synced. Alternative: its own System
+  section. Consequence: no new section for one row.
+- **Quit now** overrides unfinished work but never an unsaved note: a window that cannot save stays
+  and the quit is given up. Alternative: force everything. Consequence: a second step after a
+  conflict. If a window never answers within 60 s, a forced quit stops the backend anyway (leaving that unresponsive window process to be closed by the user).
+- A waiting quit can be called off (**Don't quit**), and opening a window calls it off.
+  Alternative: final once chosen. Consequence: reopening the app never gets closed under the learner.
+- The desktop action passes `--notify`, so a refusal shows as a notification. Alternative: silent.
+- A Quit click on a menu drawn before work began only redraws the menu. Alternative: refuse with a
+  notification. Consequence: the learner picks from the busy choices.
+- The menu is rebuilt when the bar asks and when a quit changes, not on each change of work.
+  Alternative: poll. Consequence: a bar that caches the menu may show stale lines until reopened.
+- Memory is released 60 s after the last window: idle Codex and Antigravity processes, SQLite and
+  the heap. HTTP clients (closing three returned nothing), lazy MCP apps and lesson runtimes are
+  kept. Alternative: at once, or release everything. Consequence: a reopen within a minute stays
+  warm; a later first Codex or Antigravity message starts the process again.
+- The opened window gets the last window's environment. Alternative: the backend's own.
+  Consequence: an agent-started backend with no window yet uses the agent's environment.
+
 **Demos tab in lessons ([plan](plans/code-demos.md#demos-tab-in-lessons-as-built)).** Approved difference
 from LearnHarness (it has no side panel tab for demos; the cards stay as in LearnHarness). Implementer's
 choices, waiting for review:
@@ -101,8 +123,10 @@ Approved difference from LearnHarness (see its entry below). Implementer's choic
   `sessionTtlSeconds` are read when a server starts only.
 - The server's working directory is the project folder; whether a notebook's own relative paths work
   is marimo's behavior and was not verified. uv's own configuration is not disabled (mirrors work).
-- `keep_alive` is held while a server is up and not idle for 15 minutes (so also during the grace
-  period). Force-stopping a server marks the runtime's descendants uncertain: its data stays locked
+- `keep_alive` is held only while a page is open or a check or open is in flight, so an unused
+  server ends with an idle backend (1 minute), not 15 minutes later. Alternative: hold it for the
+  server's 15 idle minutes. Consequence: a notebook link returned with no window open must be opened
+  within about a minute unless Verstehen is kept running. Force-stopping a server marks the runtime's descendants uncertain: its data stays locked
   until the next start.
 - The tab reuses the lesson consent card and **Open Settings** for **Trust local Python execution**.
 - With no usable venv or no uv, the plugin's own venv is bootstrapped (`Runtime.ensure_environment`)
@@ -318,9 +342,10 @@ before its transcript exists. Capture starts once the file is available, so a cl
 persists a transcript cannot supply historical prose. Codex uses its native `$verstehen` skill
 syntax and requires the learner to trust the hooks. Other clients use `/verstehen`.
 
-- Use `VERSTEHEN_IDLE_MINUTES` for the configurable timeout. This avoids another Settings
-  control and takes effect on the next backend start. Closing the last window ends embedded
-  terminals, including pending launches. Other work continues. Window-only actions such as
+- The idle timeout is 1 minute (`VERSTEHEN_IDLE_MINUTES`, read at backend start); staying longer
+  is the visible **Keep running in the background** switch. Alternative: 15 minutes, silently.
+  Consequence: demo and notebook links nobody has open die after about a minute with it off.
+  Closing the last window ends embedded terminals, including pending launches. Other work continues. Window-only actions such as
   demo checks need the desktop open.
 - Reconnect to a shared backend and prefer the existing local port to preserve browser storage.
   A new build keeps the old backend while another window or unfinished work still needs it.
@@ -940,6 +965,26 @@ stale grade.
 - In-flight cancellation on disable is tested at the service level, not through an HTTP client
   that disconnects.
 
+**Desktop start-up and starting outline** (LearnHarness has no desktop window). Choices made where
+the brief was silent ([as built](architecture/frontend-shell.md#desktop-processes)):
+
+- The window is a plain widget with the web view as a child, and `QT_WIDGETS_RHI=1`, so it can be
+  painted before the web engine starts without being recreated. Alternative: create the web view
+  first, as before. Consequence: the outline shows about 0.2 s sooner; the window structure differs.
+- The shimmer runs 15 times a second. Alternative: no shimmer. Consequence: where Qt renders in
+  software (no GPU) it can cost up to about 0.4 s of start; not measured on a GPU.
+- The outline always shows the expanded sidebar from 1280 px and the New session page. Alternative:
+  save the sidebar's state with the theme. Consequence: with compact mode or a closed sidebar, the
+  sidebar's shapes vanish when the app appears.
+- The theme is saved when the app appears and when the window closes. Consequence: after a theme
+  change followed by a killed window, one start shows the old theme.
+- The outline waits for an element marked `data-app-frame`, at most 3 s after the load. Alternative:
+  remove it when the load finishes, as before. Consequence: a page without the mark waits 3 s.
+- The backend starts before Qt. Consequence: if the window cannot open at all (no display), a
+  backend is left to idle out.
+- The collector is off only while `verstehen.app` loads, without `gc.freeze()`, which would pin the
+  import garbage for good in a process that never forks.
+
 ## Constraints
 
 - **The Claude Code login is for personal use only.** Verstehen is never distributed with it.
@@ -1244,7 +1289,7 @@ stale grade.
 
 - **[Local external agents](plans/external-agents.md), approved.** Claude Code, Codex, pi and
   Oh My Pi share the on-demand desktop backend. Keep embedded terminals. Shut down after
-  15 idle minutes (configurable) once work finishes and the desktop closes. Manage installation
+  1 idle minute (configurable) once work finishes and the desktop closes, unless kept running. Manage installation
   and repair through Settings and CLI, automatically updating enabled integrations while
   preserving personal configuration and reporting conflicts.
 - Enabled clients always have read-only knowledge tools. Activate by command or natural language,
@@ -1377,6 +1422,11 @@ stale grade.
 - **Desktop plugin frames use `127.0.0.2`**, a separate loopback address from the desktop
   cookie host. LearnHarness Marimo uses `127.0.0.1` and needs its bind address, host checks
   and generated URLs adapted for Verstehen. Cookies are shared across ports on one host.
+- **Desktop renderer isolation.** `--site-per-process` keeps Marimo work off the app renderer.
+  Chromium can exceed the soft `--renderer-process-limit=1` for a separate site while reusing
+  one renderer across the ports on `127.0.0.2`. `--disable-features=IsolateSandboxedIframes`
+  keeps HTML `srcdoc` demos in the app renderer to avoid additional processes. Their iframe
+  sandbox still enforces an opaque origin, but they share the app's process and crash risk.
 - **`@ctx.expose` and `ctx.backend.<name>(input)`** replace LH's `ctx.handle` and `ctx.call`: a
   backend function is exposed by decorator, and the frontend calls it through a Proxy over one
   host route, so plugin authors write no endpoints.
@@ -1484,8 +1534,9 @@ stale grade.
 - **Demos zoom in place:** LH opens images and figures fullscreen but not demos; Verstehen zooms a
   demo in a dialog without remounting its iframe, so its state survives.
 - **Off-screen transcript rows are `content-visibility` placeholders** so a long lesson opens
-  fast, and once every row has content they are drawn two at a time in idle time so the scrollbar
-  knows their real height; LH renders every row.
+  fast. Once every row has content, unmeasured off-screen rows are drawn nearest the viewport
+  first in idle batches that hold the reading position and pause during scrolling, including
+  smooth navigation. LH renders every row.
 - **Opening a lesson renders its newest 12 rows' content first** and older rows' content a few
   milliseconds' worth per painted frame, pausing while the learner scrolls, so the lesson's end
   shows in well under half the time; those 12 rows skip the placeholder so the lesson opens pinned

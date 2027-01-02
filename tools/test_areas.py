@@ -32,6 +32,7 @@ VITEST_GLOBS: dict[str, tuple[str, ...]] = {
         "src/lib/components/composer.svelte.test.ts",
         "src/lib/components/markdown-input.svelte.test.ts",
         "src/lib/components/session-thread.svelte.test.ts",
+        "src/lib/components/ui/message-scroller/measure-rows.svelte.test.ts",
         "src/lib/components/stats-bar.svelte.test.ts",
         "src/lib/components/folder-instructions-dialog.svelte.test.ts",
         "src/lib/components/settings-notes.svelte.test.ts",

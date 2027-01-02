@@ -1,6 +1,7 @@
 import asyncio
 import json
 import socket
+from collections.abc import Callable
 
 import pytest
 
@@ -29,6 +30,18 @@ class Window:
         self.cancelled = False
         self.closing = False
         self.answers_wait = False
+        # The window's answers to the tray: what raised it, and what a close does.
+        self.raised: list[str | None] = []
+        self.keeps_open = False
+        self.on_close: Callable[[], None] = lambda: None
+
+    async def bring_forward(self, activation_token: str | None) -> None:
+        self.raised.append(activation_token)
+
+    async def close(self) -> bool:
+        if not self.keeps_open:
+            self.on_close()
+        return not self.keeps_open
 
     async def demo_runner(
         self,
@@ -70,7 +83,9 @@ class Window:
 
 def connect(window: Window, windows: Windows, name: str = "one") -> Channel:
     """Attach `window` to the backend's `windows`; returns the window's end of the channel."""
-    host = NativeHost(window.demo_runner, window.pick_folder, window.pick_files, window)
+    host = NativeHost(
+        window.demo_runner, window.pick_folder, window.pick_files, window, window
+    )
     ours, theirs = socket.socketpair()
     work = {}
 

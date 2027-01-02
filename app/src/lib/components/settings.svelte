@@ -6,6 +6,7 @@
 	import { ArrowLeft, Check, ChevronRight, Monitor, Moon, Sun } from '@lucide/svelte';
 	import { setMode, userPrefersMode } from 'mode-watcher';
 	import SettingsSwitch from './settings-switch.svelte';
+	import SettingsBackground from './settings-background.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { clientMode } from '#lib/api/connection.js';
 	import { Slider } from '#lib/components/ui/slider/index.js';
@@ -217,6 +218,9 @@
 				</div>
 			</div>
 		{/if}
+		{#if !remote}
+			<SettingsBackground />
+		{/if}
 	{:else if active === 'Models'}
 		<SettingsModels />
 	{:else if active === 'Accounts'}
@@ -290,7 +294,7 @@
 		</div>
 	</div>
 {:else}
-	<div class="min-h-svh">
+	<div class="min-h-svh" data-app-frame>
 		<header
 			class="flex h-16 items-center border-b px-6 max-md:h-[calc(3rem+var(--safe-top))] max-md:px-2 max-md:pt-(--safe-top)"
 		>

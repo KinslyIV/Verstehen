@@ -20,6 +20,8 @@ if sys.platform == "darwin":
     datas += [(str(root / "dist" / "server-bundle"), "server-bundle")]
 datas += copy_metadata("verstehen", recursive=True)
 hiddenimports = collect_submodules("uvicorn") + ["pydantic_ai.mcp"]
+if sys.platform == "linux":
+    hiddenimports += collect_submodules("dbus_fast")
 
 
 def kept_submodule(name: str) -> bool:

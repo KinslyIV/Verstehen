@@ -357,7 +357,7 @@ class ProjectServers:
             entry.unlink(missing_ok=True)
 
     async def supervise(self, server: ProjectServer) -> None:
-        """Keep the backend up while a notebook is open or recently was; stop the idle server."""
+        """Keep the backend up while a notebook is open or checked; stop the idle server."""
         while server.alive:
             await asyncio.sleep(self.poll_seconds)
             try:
@@ -367,7 +367,9 @@ class ProjectServers:
             if status["idleSeconds"] >= self.idle_seconds and not server.busy:
                 await self.stop(server)
                 return
-            self.keep_alive()
+            # An idle server alone never keeps the backend: it ends when the backend does.
+            if status["open"] or server.busy:
+                self.keep_alive()
 
     async def stop(self, server: ProjectServer) -> None:
         """Ask the server to stop, then force its whole process group; never half done."""

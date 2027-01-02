@@ -5,7 +5,7 @@ from contextlib import asynccontextmanager
 from contextvars import ContextVar
 from pathlib import Path
 from threading import Lock
-from typing import Any, Literal, Self
+from typing import TYPE_CHECKING, Any, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, JsonValue, RootModel, model_validator
 from pydantic_ai import RunContext
@@ -17,14 +17,6 @@ from pydantic_ai.messages import (
     ToolCallPart,
 )
 from pydantic_ai.models import ModelRequestParameters, StreamedResponse
-from pydantic_ai.models.function import (
-    AgentInfo,
-    DeltaThinkingCalls,
-    DeltaThinkingPart,
-    DeltaToolCall,
-    DeltaToolCalls,
-    FunctionModel,
-)
 from pydantic_ai.settings import ModelSettings
 from pydantic_ai.usage import RequestUsage
 
@@ -32,6 +24,9 @@ from verstehen.providers.accounts import Account
 from verstehen.providers.catalog import CatalogModel, default_thinking_level
 from verstehen.store.entries import EntryUsage
 from verstehen.store.settings import ModelPick
+
+if TYPE_CHECKING:
+    from pydantic_ai.models.function import FunctionModel
 
 script_role: ContextVar[str] = ContextVar("script_role", default="teacher")
 
@@ -96,6 +91,16 @@ def load_script(path: Path) -> list[ScriptReply]:
 
 
 def fake_model(script_path: Path) -> FunctionModel:
+    # Imported here: only the fake model needs it, and every server start would pay for it.
+    from pydantic_ai.models.function import (
+        AgentInfo,
+        DeltaThinkingCalls,
+        DeltaThinkingPart,
+        DeltaToolCall,
+        DeltaToolCalls,
+        FunctionModel,
+    )
+
     replies = load_script(script_path)
     request_number = 0
     reply_lock = Lock()
@@ -270,6 +275,8 @@ class FakeAccountAdapter:
         ]
 
     async def build_model(self, account: Account, pick: ModelPick) -> FunctionModel:
+        from pydantic_ai.models.function import AgentInfo, FunctionModel
+
         if pick.model not in self.models_by_id:
             if pick.model == "fake-title":
 

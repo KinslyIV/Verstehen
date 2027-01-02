@@ -170,6 +170,11 @@ class AntigravityService:
         if conversation is not None:
             await self.discard(session_id, conversation)
 
+    async def release_idle(self) -> None:
+        """End the processes no turn is using; their next turn starts one with the history."""
+        for session_id, conversation in list(self.conversations.items()):
+            await self.discard_idle(session_id, conversation)
+
     async def close(self) -> None:
         for session_id in list(self.conversations):
             await self.close_session(session_id)
