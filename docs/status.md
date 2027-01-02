@@ -1,5 +1,10 @@
 # Status
 
+Long lessons opened at the bottom stay pinned while older messages fill and settle, even if the
+composer grows. Idle height measurement starts nearest the viewport and pauses during scrolling,
+including smooth jumps from the minimap or **Scroll to bottom**. See
+[off-screen rows](architecture/frontend-shell.md#how-it-works).
+
 Desktop Side chat has a **Live** voice call for the current teaching segment through Codex.
 Completed speech is saved as side chat and follows its sharing switch. Real subscription
 access, sound quality and interruption timing still need a device check. See

@@ -6,6 +6,7 @@
 	import { flushSync, onMount, tick, untrack } from 'svelte';
 	import { ArrowRight, ChevronUp, LoaderCircle } from '@lucide/svelte';
 	import * as Scroller from '#lib/components/ui/message-scroller/index.js';
+	import { ScrollView } from '#lib/components/ui/message-scroller/scroll-view.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import AssistantMessage from '#lib/markdown/assistant-message.svelte';
 	import LearnerMessage from '#lib/markdown/learner-message.svelte';
@@ -230,11 +231,11 @@
 	});
 	/** Effects follow this: every streamed update replaces `entries`, mostly at the same length. */
 	const rowCount = $derived(controller.entries.length - shownFrom);
-	const fill = new TranscriptFill({
-		entries: () => controller.entries,
-		from: () => shownFrom,
-		viewport: () => viewport
-	});
+	const scrollView = new ScrollView();
+	const fill = new TranscriptFill(
+		{ entries: () => controller.entries, from: () => shownFrom, viewport: () => viewport },
+		scrollView
+	);
 	let viewport = $state<HTMLDivElement | null>(null);
 	let lesson = $state<HTMLElement | null>(null);
 	let dockBlock = $state<HTMLDivElement | null>(null);
@@ -244,11 +245,22 @@
 	let abortTarget = $state<'turn' | PendingQuestion | ActiveProblem>();
 	/** The learner action waiting for its revert confirmation. */
 	let revertId = $state<string>();
+	// The scroll guard owns bottom pinning during background layout.
+	let measuring = $state(false);
+	const followBottom = $derived(
+		controller.isPractice ||
+			controller.isChat ||
+			controller.questionCalls.length > 0 ||
+			cards.size > 0 ||
+			phase !== 'probe'
+	);
+	const autoScroll = $derived((controller.busy || (!fill.filling && !measuring)) && followBottom);
 	let previousHeight = 0;
 	let previousContentHeight = 0;
 	let dockHeight = $state(0);
 	let reserve = $state(0);
 	let reservedFor: string | undefined;
+	let pinAfterReserve = false;
 	let folderNotice = $state<string | null>(null);
 	const dockOwner = $derived(pending?.key ?? controller.activeProblem?.toolCallId);
 	const manuallyCollapsed = $derived(dockOwner !== undefined && collapsedFor === dockOwner);
@@ -286,13 +298,30 @@
 	});
 
 	/** The transcript's bottom reserve: the dock's tallest height while one question or problem owns it. */
-	$effect(() => {
+	$effect.pre(() => {
 		const height = dockHeight;
 		const owner = dockOwner;
 		untrack(() => {
-			reserve = owner && owner === reservedFor ? Math.max(reserve, height) : height;
+			const next = owner && owner === reservedFor ? Math.max(reserve, height) : height;
+			if (
+				next !== reserve &&
+				viewport &&
+				followBottom &&
+				!autoScroll &&
+				scrollView.atBottom(viewport)
+			) {
+				pinAfterReserve = true;
+			}
+			reserve = next;
 			reservedFor = owner;
 		});
+	});
+
+	$effect(() => {
+		void reserve;
+		if (!pinAfterReserve) return;
+		pinAfterReserve = false;
+		if (viewport) scrollView.pinToBottom(viewport);
 	});
 
 	$effect(() => {
@@ -314,23 +343,27 @@
 	$effect(() => {
 		if (fill.filling || !viewport) return;
 		void rowCount;
-		return Scroller.measureRows(viewport);
+		measuring = true;
+		return Scroller.measureRows(viewport, scrollView, () => {
+			measuring = false;
+		});
 	});
 
 	function handleScroll() {
 		if (!viewport) return;
-		fill.noteScroll();
+		const corrected = scrollView.noteScroll(viewport);
 		const resized =
 			previousHeight !== viewport.clientHeight || previousContentHeight !== viewport.scrollHeight;
 		previousHeight = viewport.clientHeight;
 		previousContentHeight = viewport.scrollHeight;
-		if (resized) return;
+		if (resized || corrected) return;
 		const distance = viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop;
 		if (distance > 96) expanded = false;
 		if (distance < 16) expanded = true;
 	}
 
 	function handleWheel(event: WheelEvent) {
+		if (event.deltaY !== 0) scrollView.noteScrollIntent();
 		if (
 			!dockExpanded &&
 			event.deltaY > 0 &&
@@ -600,18 +633,13 @@
 				onwrapup={() => void controller.sendWrapUp()}
 			/>
 		{/if}
-		<Scroller.Provider
-			autoScroll={controller.isPractice ||
-				controller.isChat ||
-				controller.questionCalls.length > 0 ||
-				cards.size > 0 ||
-				phase !== 'probe'}
-		>
+		<Scroller.Provider {autoScroll}>
 			<Scroller.Root>
 				<Scroller.Viewport
 					bind:ref={viewport}
 					onscroll={handleScroll}
 					onwheel={handleWheel}
+					ontouchmove={() => scrollView.noteScrollIntent()}
 					aria-label="Conversation"
 				>
 					<Scroller.Content
@@ -872,9 +900,17 @@
 							</p>{/if}
 					</Scroller.Content>
 				</Scroller.Viewport>
-				<TurnMinimap {ticks} reveal={(id) => (prepareJump(id) ? 'auto' : 'smooth')} />
+				<TurnMinimap
+					{ticks}
+					reveal={(id) => {
+						if (prepareJump(id)) return 'auto';
+						scrollView.noteScrollIntent();
+						return 'smooth';
+					}}
+				/>
 				<Scroller.Button
 					aria-label="Scroll to bottom"
+					onclick={() => scrollView.noteScrollIntent()}
 					variant="outline"
 					size="icon"
 					class={cn(

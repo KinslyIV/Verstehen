@@ -1534,8 +1534,9 @@ the brief was silent ([as built](architecture/frontend-shell.md#desktop-processe
 - **Demos zoom in place:** LH opens images and figures fullscreen but not demos; Verstehen zooms a
   demo in a dialog without remounting its iframe, so its state survives.
 - **Off-screen transcript rows are `content-visibility` placeholders** so a long lesson opens
-  fast, and once every row has content they are drawn two at a time in idle time so the scrollbar
-  knows their real height; LH renders every row.
+  fast. Once every row has content, unmeasured off-screen rows are drawn nearest the viewport
+  first in idle batches that hold the reading position and pause during scrolling, including
+  smooth navigation. LH renders every row.
 - **Opening a lesson renders its newest 12 rows' content first** and older rows' content a few
   milliseconds' worth per painted frame, pausing while the learner scrolls, so the lesson's end
   shows in well under half the time; those 12 rows skip the placeholder so the lesson opens pinned
