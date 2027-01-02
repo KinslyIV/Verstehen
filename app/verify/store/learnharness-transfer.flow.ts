@@ -59,10 +59,11 @@ test('learnharness-transfer', async ({ page, request }) => {
 		await page.getByRole('button', { name: 'Export', exact: true }).click();
 		await page.getByRole('button', { name: 'Preview export', exact: true }).click();
 		const action = page.getByRole('combobox', { name: 'Action for Slopes' });
-		await expect(action).toHaveValue('');
+		await expect(action).toHaveText(/Skip: LearnHarness is ahead|Create a copy/);
 		await expect(page.getByRole('checkbox', { name: /^Notes/ })).not.toBeChecked();
-		await action.selectOption('chat_fx_teach');
-		await expect(action).toHaveValue('chat_fx_teach');
+		await action.click();
+		await page.getByRole('option', { name: /Overwrite .*chat_fx_teach/ }).click();
+		await expect(action).toHaveText(/Overwrite .*chat_fx_teach/);
 		const noteWarning = page.getByText('LearnHarness note differs; its text will be kept.');
 		await expect(noteWarning).toBeHidden();
 		await page.getByRole('checkbox', { name: /^Notes/ }).check();

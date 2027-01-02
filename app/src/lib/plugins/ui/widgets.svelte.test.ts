@@ -476,3 +476,63 @@ test('same_anchor_menu_dismissal_uses_updated_onclose_and_disposes_even_when_onc
 	await expect.poll(() => document.querySelector('[role="menu"]')).toBeNull();
 	logged.mockRestore();
 });
+
+test('a_select_supports_keyboard_selection_and_cleans_up_its_open_list_on_abort', async () => {
+	const activation = new AbortController();
+	const onValueChange = vi.fn((value: string) => handle.update({ value }));
+	const handle = createPluginUi(activation.signal).mountSelect(
+		container,
+		{
+			'aria-label': 'Notebook',
+			'data-testid': 'notebook-picker',
+			value: '',
+			options: [
+				{ value: '', label: 'None' },
+				{ value: 'blocked', label: 'Blocked', disabled: true },
+				{ value: 'ready', label: 'Ready' }
+			],
+			onValueChange,
+			variant: 'ghost'
+		},
+		options()
+	);
+	const trigger = page.getByRole('combobox', { name: 'Notebook' });
+	await expect.element(trigger).toHaveAttribute('data-testid', 'notebook-picker');
+	await expect.element(trigger).toHaveTextContent('None');
+	await trigger.click();
+	await expect.element(page.getByRole('option', { name: 'Blocked' })).toBeDisabled();
+	await expect
+		.element(page.getByRole('option', { name: 'None' }))
+		.toHaveAttribute('aria-selected', 'true');
+	await userEvent.keyboard('{ArrowDown}{Enter}');
+	expect(onValueChange).toHaveBeenLastCalledWith('ready');
+	await expect.element(trigger).toHaveTextContent('Ready');
+
+	await trigger.click();
+	await expect.element(page.getByRole('listbox')).toBeVisible();
+	activation.abort(ABORTED);
+	await expect.element(page.getByRole('listbox')).not.toBeInTheDocument();
+	await expect.element(trigger).not.toBeInTheDocument();
+});
+
+test('a_select_rejects_invalid_updates_before_changing_the_widget', async () => {
+	const props = {
+		'aria-label': 'Notebook',
+		value: '',
+		placeholder: 'Choose a notebook',
+		options: [],
+		onValueChange: vi.fn()
+	};
+	expect(() =>
+		pluginUi.mountSelect(container, { ...props, onValueChange: null! }, options())
+	).toThrow('onValueChange must be a function');
+	const handle = pluginUi.mountSelect(container, props, options());
+	const option = { value: 'a', label: 'A' };
+	expect(() => handle.update({ options: [option, option] })).toThrow('duplicate option value');
+	expect(() => handle.update({ options: [{ ...option, disabled: 1 as never }] })).toThrow(
+		'option disabled must be boolean'
+	);
+	await expect
+		.element(page.getByRole('combobox', { name: 'Notebook' }))
+		.toHaveTextContent('Choose a notebook');
+});

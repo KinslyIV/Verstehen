@@ -27,12 +27,14 @@ beforeEach(() => {
 test('custom_colors_can_be_picked_again_after_trying_a_scheme', async () => {
 	const screen = await render(SettingsTerminal);
 	const colors = screen.getByTestId('terminal-colors-select');
-	await expect.element(colors).toHaveValue('custom');
-	await colors.selectOptions('Dracula');
-	await expect.element(colors).toHaveValue('Dracula');
+	await expect.element(colors).toHaveTextContent('Custom');
+	await colors.click();
+	await screen.getByRole('option', { name: 'Dracula', exact: true }).click();
+	await expect.element(colors).toHaveTextContent('Dracula');
 	await expect.element(colors).toBeEnabled();
-	await colors.selectOptions('Custom');
-	await expect.element(colors).toHaveValue('custom');
+	await colors.click();
+	await screen.getByRole('option', { name: 'Custom', exact: true }).click();
+	await expect.element(colors).toHaveTextContent('Custom');
 	expect(saved.terminal).toMatchObject({ colors: custom });
 });
 
@@ -40,18 +42,21 @@ test('a_failed_save_shows_the_saved_choice_again', async () => {
 	const screen = await render(SettingsTerminal);
 	const colors = screen.getByTestId('terminal-colors-select');
 	const weight = screen.getByTestId('terminal-bold-weight-select');
-	await expect.element(colors).toHaveValue('custom');
+	await expect.element(colors).toHaveTextContent('Custom');
 	vi.mocked(saveSettings).mockRejectedValueOnce(new Error('No connection'));
-	await colors.selectOptions('Dracula');
+	await colors.click();
+	await screen.getByRole('option', { name: 'Dracula', exact: true }).click();
 	await expect.element(screen.getByRole('alert')).toHaveTextContent('No connection');
-	await expect.element(colors).toHaveValue('custom');
+	await expect.element(colors).toHaveTextContent('Custom');
 	vi.mocked(saveSettings).mockRejectedValueOnce(new Error('No connection'));
-	await weight.selectOptions('SemiBold');
+	await weight.click();
+	await screen.getByRole('option', { name: 'SemiBold', exact: true }).click();
 	await expect.element(screen.getByRole('alert')).toHaveTextContent('No connection');
-	await expect.element(weight).toHaveValue('700');
-	await weight.selectOptions('SemiBold');
+	await expect.poll(() => weight.element().textContent?.trim()).toBe('Bold');
+	await weight.click();
+	await screen.getByRole('option', { name: 'SemiBold', exact: true }).click();
 	await expect.element(weight).toBeEnabled();
-	await expect.element(weight).toHaveValue('600');
+	await expect.element(weight).toHaveTextContent('SemiBold');
 });
 
 test('a_background_that_is_not_a_color_is_refused_and_not_saved', async () => {

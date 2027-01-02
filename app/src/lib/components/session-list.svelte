@@ -4,7 +4,7 @@
 	import { SvelteSet } from 'svelte/reactivity';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { page } from '$app/state';
+	import { navigating, page } from '$app/state';
 	import {
 		Archive,
 		ChevronRight,
@@ -389,6 +389,7 @@
 	rowKey: string
 )}
 	{@const isActive = page.params.id === session.id}
+	{@const isPending = !isActive && navigating.to?.params?.id === session.id}
 	<ContextMenu.Root
 		onOpenChange={(open) => {
 			if (open) menuRow = rowKey;
@@ -399,7 +400,8 @@
 			class={cn(
 				'group/row relative block rounded-md transition-colors hover:bg-sidebar-accent/80',
 				walkedKey === rowKey && 'bg-sidebar-accent/70 ring-1 ring-sidebar-ring/50 ring-inset',
-				isActive && 'bg-sidebar-accent font-medium text-sidebar-accent-foreground'
+				isActive && 'bg-sidebar-accent font-medium text-sidebar-accent-foreground',
+				isPending && 'bg-sidebar-accent/70'
 			)}
 			data-testid={`sidebar-row-${rowKey}`}
 			data-sidebar-row-key={rowKey}

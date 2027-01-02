@@ -71,7 +71,7 @@ beforeEach(() => {
 	vi.mocked(api.getImage)
 		.mockReset()
 		.mockResolvedValue(new Blob([new Uint8Array(4)], { type: 'image/png' }));
-	controller = new SessionController('one', 1, 20);
+	controller = new SessionController('one', undefined, 1, 20);
 });
 afterEach(() => controller.dispose());
 test('refused_send_restores_draft_and_opens_setup', async () => {
@@ -119,7 +119,7 @@ test('a_demo_delivered_live_joins_the_list_as_one_arrival_and_a_reload_makes_non
 	);
 	await controller.synchronize();
 	expect(demos.list.map((demo) => demo.title)).toEqual(['Orbit', 'Slope']);
-	const reopened = new SessionController('one', 1, 20);
+	const reopened = new SessionController('one', undefined, 1, 20);
 	await reopened.load();
 	expect(reopened.lessonDemos?.takeArrival(false)).toBeNull();
 	reopened.dispose();
@@ -237,7 +237,7 @@ test('a_server_error_still_fails_the_turn_instead_of_waiting', async () => {
 });
 test('conflict_polls_and_retries_the_same_input', async () => {
 	controller.dispose();
-	controller = new SessionController('one', 1, 5_000);
+	controller = new SessionController('one', undefined, 1, 5_000);
 	await controller.load();
 	controller.draft = 'Why?';
 	vi.mocked(api.postInput)
@@ -1383,8 +1383,8 @@ test('attach_to_active_input_routes_to_composer_question_and_practice_and_enforc
 	expect(controller.attachToActiveInput([png('q.png')])).toEqual({ ok: true, target: 'question' });
 	expect(controller.dockImagesFor(controller.pendingQuestion!.key).items).toHaveLength(1);
 
-	const practice = new SessionController('two', 1, 5_000);
-	const noVision = new SessionController('three', 1, 5_000);
+	const practice = new SessionController('two', undefined, 1, 5_000);
+	const noVision = new SessionController('three', undefined, 1, 5_000);
 	try {
 		vi.mocked(api.getSession).mockResolvedValue(record(pose('p-dock'), false, 'practice'));
 		await practice.load();
@@ -1865,7 +1865,7 @@ test('confirmed_side_work_left_alone_after_a_lost_main_revert_reply_is_not_moved
 test('question_selection_dont_know_and_confidence_changes_after_a_lost_reply_move_to_the_composer', async () => {
 	const reset = () => {
 		controller.dispose();
-		controller = new SessionController('one', 1, 20);
+		controller = new SessionController('one', undefined, 1, 20);
 	};
 	await loadThenRewind([learner('u1', 'First'), questionBatch('q1')], []);
 	const optionLabel = controller.pendingQuestion!.question.options[0]!.label;
@@ -1949,7 +1949,7 @@ test('persists_composer_draft_references_and_images_across_controller_recreation
 	flushSync();
 	controller.dispose();
 
-	controller = new SessionController('one', 1, 20);
+	controller = new SessionController('one', undefined, 1, 20);
 	expect(controller.draft).toBe('Draft message');
 	expect(controller.pendingReferences).toEqual([reference]);
 	expect(controller.images.uploaded).toEqual([image]);
@@ -1967,7 +1967,7 @@ test('an_unsent_answer_survives_leaving_the_lesson_and_goes_once_answered', asyn
 	flushSync();
 	controller.dispose();
 
-	controller = new SessionController('one', 1, 20);
+	controller = new SessionController('one', undefined, 1, 20);
 	flushSync();
 	await controller.load();
 	expect(controller.openDraft).toMatchObject({ selection, thinking: 'Half an idea' });
@@ -1997,7 +1997,7 @@ test('unsent_thinking_survives_leaving_the_lesson_and_goes_once_accepted', async
 	flushSync();
 	controller.dispose();
 
-	controller = new SessionController('one', 1, 20);
+	controller = new SessionController('one', undefined, 1, 20);
 	await controller.load();
 	expect(controller.thinkingDraft).toBe('Power rule');
 	await controller.sendThinking();
@@ -2020,7 +2020,7 @@ test('unsent_side_questions_survive_leaving_the_lesson_with_their_quote_and_shar
 	expect(readComposerDraft(sessionDraftKey('one'))?.side?.threads.side_s2?.images).toEqual([image]);
 	controller.dispose();
 
-	controller = new SessionController('one', 1, 20);
+	controller = new SessionController('one', undefined, 1, 20);
 	await controller.load();
 	expect(controller.side.segmentId).toBe('s2');
 	expect(controller.side.pendingQuote).toBe('A passage');
@@ -2041,7 +2041,7 @@ test('a_waiting_passage_keeps_its_share_choice_and_never_moves_to_another_step',
 	controller.side.setShareWithTutor(false);
 	controller.dispose();
 
-	controller = new SessionController('one', 1, 20);
+	controller = new SessionController('one', undefined, 1, 20);
 	await controller.load();
 	expect(controller.side.pendingQuote).toBe('A passage');
 	expect(controller.side.shareWithTutor).toBe(false);
@@ -2061,7 +2061,7 @@ test('side_drafts_of_a_deleted_step_are_not_restored', async () => {
 		}
 	});
 	controller.dispose();
-	controller = new SessionController('one', 1, 20);
+	controller = new SessionController('one', undefined, 1, 20);
 	await controller.load();
 	await controller.side.refresh();
 	expect(controller.side.pendingQuote).toBeUndefined();
@@ -2088,7 +2088,7 @@ test('sent_thinking_is_no_draft_after_leaving_unless_the_send_fails', async () =
 	await leaveWhileSending((post) => post.resolve());
 	expect(readComposerDraft(sessionDraftKey('one'))).toBeUndefined();
 
-	controller = new SessionController('one', 1, 20);
+	controller = new SessionController('one', undefined, 1, 20);
 	await leaveWhileSending((post) => post.reject(new Error('Refused')));
 	expect(readComposerDraft(sessionDraftKey('one'))?.docks?.p1).toMatchObject({
 		thinking: 'Power rule',
@@ -2143,7 +2143,7 @@ test('a_sent_side_question_is_no_draft_after_leaving_unless_the_ask_fails', asyn
 	await leaveWhileAsking((ask) => ask.resolve({} as api.SideThread));
 	expect(readComposerDraft(sessionDraftKey('one'))).toBeUndefined();
 
-	controller = new SessionController('one', 1, 20);
+	controller = new SessionController('one', undefined, 1, 20);
 	await leaveWhileAsking((ask) => ask.reject(new Error('Refused')));
 	expect(readComposerDraft(sessionDraftKey('one'))?.side).toEqual({
 		threads: { side_s1: { text: 'Why?', images: [], share: false } },
@@ -2202,7 +2202,7 @@ test('a_sent_message_is_no_draft_after_leaving_unless_the_send_fails', async () 
 	await leaveWhileSending((post) => post.resolve());
 	expect(readComposerDraft(sessionDraftKey('one'))?.text).toBe('Typed since');
 
-	controller = new SessionController('one', 1, 20);
+	controller = new SessionController('one', undefined, 1, 20);
 	await leaveWhileSending((post) => post.reject(new Error('Refused')));
 	expect(readComposerDraft(sessionDraftKey('one'))?.text).toBe('On its way\n\nTyped since');
 });
@@ -2257,7 +2257,7 @@ test('expired_restored_draft_image_blocks_until_checked_and_drops_from_storage',
 	);
 
 	controller.dispose();
-	controller = new SessionController('one', 1, 20);
+	controller = new SessionController('one', undefined, 1, 20);
 	expect(controller.images.blocked).toBe(true);
 	rejectImage(new api.ApiError(404, 'not_found', 'Not found'));
 	await vi.waitFor(() => {

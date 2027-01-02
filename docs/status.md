@@ -1,5 +1,8 @@
 # Status
 
+Switching lessons now keeps the open transcript, heading, and Plan visible until the destination
+loads. App settings and built-in plugin pickers share a styled, keyboard-accessible Select.
+
 Desktop Side chat has a **Live** voice call for the current teaching segment through Codex.
 Completed speech is saved as side chat and follows its sharing switch. Real subscription
 access, sound quality and interruption timing still need a device check. See

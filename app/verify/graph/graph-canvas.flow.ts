@@ -135,6 +135,15 @@ test('graph search filters nodes and display settings survive reload', async ({
 	await panel.getByRole('slider', { name: 'Node size' }).fill('90');
 	await panel.getByRole('slider', { name: 'Labels until zoom' }).fill('100');
 	await panel.getByRole('checkbox', { name: 'Cluster labels' }).uncheck();
+	const depth = panel.getByRole('combobox', { name: 'Depth anchor' });
+	await depth.click();
+	await expect(page.getByRole('option', { name: 'Radial (outward)' })).toBeVisible();
+	await page.screenshot({
+		path: test.info().outputPath('depth-options.png'),
+		animations: 'disabled'
+	});
+	await page.getByRole('option', { name: 'Radial (outward)' }).click();
+	await expect(depth).toHaveText('Radial (outward)');
 	await page.waitForTimeout(600);
 	await page.screenshot({ path: test.info().outputPath('settings.png'), animations: 'disabled' });
 	await expect

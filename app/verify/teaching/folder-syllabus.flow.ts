@@ -153,6 +153,14 @@ test('folder-syllabus', async ({ page, request, appendEntries, seedGraph, projec
 	await expect(page.getByTestId('syllabus-dag-node-b1')).toBeVisible();
 	await expect(page.getByTestId('syllabus-dag-node-b2')).toHaveAttribute('data-optional', 'true');
 	await expect(page.getByTestId('block-detail-title')).toHaveText('DWH Architecture & OLAP');
+	await page.getByTestId('block-edit-button').click();
+	const editor = page.getByTestId('block-editor-dialog');
+	const priority = editor.getByRole('combobox', { name: 'Priority' });
+	await expect(priority).toHaveText('High');
+	await priority.click();
+	await page.getByRole('option', { name: 'Low' }).click();
+	await expect(priority).toHaveText('Low');
+	await editor.getByRole('button', { name: 'Cancel' }).click();
 
 	// Link an external concept via the concept picker.
 	await page.getByTestId('block-link-concept').click();

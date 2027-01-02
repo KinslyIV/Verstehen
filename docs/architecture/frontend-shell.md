@@ -11,6 +11,11 @@ The Qt window prompts for microphone access for [Live voice](sidechat.md#live-vo
 Only audio capture on the active desktop app origin can be approved. The prompt defaults
 to No. The WebRTC peer belongs to the side-chat panel.
 
+Session route loads fetch the destination record before the keyed thread changes. The controller
+applies the saved record at construction so the transcript, top bar, and Plan can update together.
+If preload fails, the thread tries through its usual load path and displays the error inline.
+Form dropdowns share the Bits UI Select component, with a ghost trigger for toolbars.
+
 ## Code map
 
 `app/`:

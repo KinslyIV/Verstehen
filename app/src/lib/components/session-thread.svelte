@@ -90,7 +90,7 @@
 	import { responseProse, type ResponseItem } from '#lib/teaching/response-prose.js';
 	import { questionNeedsReveal, revealArrival } from '#lib/questions/question-input.js';
 	import type { PendingQuestion } from '#lib/questions/pending.js';
-	import type { Entry, Reference, UserImage } from '#lib/api/client.js';
+	import type { Entry, Reference, SessionDetail, UserImage } from '#lib/api/client.js';
 	import Revertible from '#lib/session/revertible.svelte';
 	import RevertDialog from '#lib/session/revert-dialog.svelte';
 	import Composer from './composer.svelte';
@@ -101,11 +101,12 @@
 	import RenameSession from './rename-session.svelte';
 	import { holdCleanup, scheduleCleanup } from '#lib/layout/idle-cleanup.js';
 	/** `problem` is the id of a teacher message that posed a problem: the thread opens scrolled to it. */
-	let { id, problem }: { id: string; problem?: string } = $props();
+	let { id, problem, initial }: { id: string; problem?: string; initial?: SessionDetail } =
+		$props();
 	const savedReferences = (details: unknown) =>
 		asObject(details)?.references as Reference[] | undefined;
 	const savedImages = (details: unknown) => asObject(details)?.images as UserImage[] | undefined;
-	const controller = new SessionController(untrack(() => id));
+	const controller = untrack(() => new SessionController(id, initial));
 	const panel = getPlanPanel();
 	controller.onNewPlan = panel?.open;
 	const phases = $derived(controller.phases);

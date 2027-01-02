@@ -1,3 +1,4 @@
+import { flushSync, mount, unmount } from 'svelte';
 import { beforeEach, expect, test, vi } from 'vitest';
 import '../../routes/layout.css';
 import { userEvent } from 'vitest/browser';
@@ -1462,4 +1463,43 @@ test('a_message_sent_after_reverting_the_first_one_arrives_filled', async () => 
 	await reload([{ kind: 'user', entry_id: 'again', text: 'Start over.' }]);
 	await expect.element(screen.getByText('Start over.')).toBeInTheDocument();
 	expect(rowOf('again').getAttribute('aria-live')).toBeNull();
+});
+
+test('a_preloaded_thread_renders_the_entry_heading_and_plan_on_mount_without_refetching', async () => {
+	const initial: api.SessionDetail = {
+		side_segments: { by_entry: {}, entry_points: {}, current: null },
+		id: 'one',
+		title: 'Slopes lesson',
+		kind: 'teach',
+		turn_in_flight: false,
+		turn_error: null,
+		entries: [
+			{ kind: 'user', entry_id: 'u', text: 'Study slopes' },
+			{
+				kind: 'tool_result',
+				entry_id: 'p',
+				tool_call_id: 'plan',
+				tool_name: 'plan_init',
+				is_error: false,
+				text: 'Plan',
+				details: { ok: true, tree: { nodes: [{ id: 'slope', title: 'Measure rise' }], edges: [] } }
+			}
+		]
+	};
+	const target = document.createElement('div');
+	document.body.append(target);
+	const thread = flushSync(() =>
+		mount(SessionThreadHost, { target, props: { id: 'one', initial } })
+	);
+	try {
+		expect(target.textContent).toContain('Study slopes');
+		expect(target.querySelector('h1')?.textContent).toBe('Slopes lesson');
+		expect(target.querySelector('aside')?.textContent).toBe('Measure rise');
+		expect(api.getSession).not.toHaveBeenCalled();
+		await expect.poll(() => vi.mocked(api.getJobs).mock.calls.length).toBeGreaterThan(0);
+		expect(api.getSession).not.toHaveBeenCalled();
+	} finally {
+		await unmount(thread);
+		target.remove();
+	}
 });

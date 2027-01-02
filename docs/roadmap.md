@@ -156,6 +156,10 @@ are known gaps until a milestone ports them or a decision records the difference
 
 ## Known gaps
 
+- **Marimo server cleanup under load.** While a frontend build and four pytest workers ran on
+  Pixal, `test_a_clean_stop_still_ends_what_the_server_left_in_its_group` observed a child still
+  alive immediately after `stop_all()`. The test passed in isolation and the timing remains open.
+
 - **Codex lesson verification under CPU contention.** While the scoped pytest run was active on
   Pixal, `codex-lessons` spent 14.3 seconds in fixture startup and hit Playwright's 30-second test
   limit after reaching the final research screenshot. Run the browser flows and scoped checks

@@ -23,7 +23,7 @@ const mockApi = vi.hoisted(() => ({
 }));
 
 vi.mock('$app/navigation', () => ({ goto: mockGoto }));
-vi.mock('$app/state', () => ({ page: mockPage }));
+vi.mock('$app/state', () => ({ page: mockPage, navigating: { to: null } }));
 vi.mock('#lib/api/client.js', async (importOriginal) => {
 	const actual = await importOriginal<typeof import('#lib/api/client.js')>();
 	return {

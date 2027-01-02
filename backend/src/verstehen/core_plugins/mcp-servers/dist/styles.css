@@ -23,19 +23,15 @@
 	font-size: 0.75rem;
 }
 
-.mcp-settings :is(input:not([type='checkbox']), textarea, select, button) {
+.mcp-settings :is(input:not([type='checkbox']), textarea, button:not([role="combobox"])) {
 	border: 1px solid var(--border);
 	border-radius: 0.375rem;
 	padding: 0.375rem 0.625rem;
 }
 
-.mcp-settings :is(input:not([type='checkbox']), textarea, select) {
+.mcp-settings :is(input:not([type='checkbox']), textarea) {
 	background: var(--background);
 	min-width: 0;
-}
-
-.mcp-settings select {
-	color-scheme: light dark;
 }
 
 .mcp-settings textarea,
@@ -43,13 +39,13 @@
 	font-family: var(--font-mono, monospace);
 }
 
-.mcp-settings button {
+.mcp-settings button:not([role="combobox"]) {
 	width: fit-content;
 	font-weight: 500;
 	cursor: pointer;
 }
 
-.mcp-settings button:enabled:hover {
+.mcp-settings button:not([role="combobox"]):enabled:hover {
 	background: var(--accent);
 	color: var(--accent-foreground);
 }
@@ -88,7 +84,7 @@
 	margin-bottom: 0.875rem;
 }
 
-.mcp-server-list label,
+.mcp-server-list [data-server-field],
 .mcp-tool-controls label {
 	flex: 1;
 }

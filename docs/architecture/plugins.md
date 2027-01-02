@@ -40,7 +40,7 @@ Frontend, `app/src/lib/plugins/` (plus the lesson layout, graph page, and Settin
 | `load-module.ts` | the one dynamic `import()` of a plugin's `main.js` |
 | `panels.ts`, `panel-tabs.svelte.ts`, `plugin-panel.svelte` | a panel's tab value (`plugin:<plugin id>:<panel id>`), the tabs the plugins offer a session kind, and the mount point of a panel's tab |
 | `plugin-view.svelte`, `plugin-actions.svelte`, `plugin-settings-page.svelte`, `plugin-icon.svelte` | a view's mount point, placed actions per surface, a plugin's settings page, and the one place trusted SVG is rendered |
-| `ui/widgets.svelte.ts`, `ui/plugin-*.svelte` | `pluginUi`: `mountButton`, `mountBadge`, `mountMarkdown`, `mountSettingsRows`, `openDialog`, `openMenu`, `highlightCode` |
+| `ui/widgets.svelte.ts`, `ui/plugin-*.svelte` | `pluginUi`: `mountButton`, `mountBadge`, `mountSelect`, `mountMarkdown`, `mountSettingsRows`, `openDialog`, `openMenu`, `highlightCode` |
 | `lib/components/settings-plugins.svelte` | Settings → Plugins |
 | `routes/(lesson)/plugin/[id]/[view]/+page.svelte` | a plugin view's route; the layout draws its top bar |
 

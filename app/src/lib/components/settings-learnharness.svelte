@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { Select } from '#lib/components/ui/select/index.js';
 	import { onMount } from 'svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import {
@@ -216,25 +217,26 @@
 						</span>
 					</label>
 					{#if direction === 'export' && row.overwrite_candidates?.length}
-						<label class="block text-sm">
+						<div class="text-sm">
 							Action for {row.title}
-							<select
-								class="mt-1 block w-full rounded-md border bg-background p-2"
+							<Select
+								class="mt-1 w-full"
 								aria-label={`Action for ${row.title}`}
 								value={overwrite[row.id] ?? ''}
-								onchange={(event) => chooseOverwrite(row.id, event.currentTarget.value)}
+								onValueChange={(value) => chooseOverwrite(row.id, value)}
 								disabled={busy}
-							>
-								<option value="">
-									{row.action === 'ahead' ? 'Skip: LearnHarness is ahead' : 'Create a copy'}
-								</option>
-								{#each row.overwrite_candidates as candidate (candidate.id)}
-									<option value={candidate.id}>
-										Overwrite {candidate.title} ({candidate.messages} messages, {candidate.id})
-									</option>
-								{/each}
-							</select>
-						</label>
+								options={[
+									{
+										value: '',
+										label: row.action === 'ahead' ? 'Skip: LearnHarness is ahead' : 'Create a copy'
+									},
+									...row.overwrite_candidates.map((candidate) => ({
+										value: candidate.id,
+										label: `Overwrite ${candidate.title} (${candidate.messages} messages, ${candidate.id})`
+									}))
+								]}
+							/>
+						</div>
 						{#if notes && row.overwrite_candidates.find((candidate) => candidate.id === overwrite[row.id])?.note_warning}
 							<p class="text-sm text-muted-foreground">
 								{row.overwrite_candidates.find((candidate) => candidate.id === overwrite[row.id])

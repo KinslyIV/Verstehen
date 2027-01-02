@@ -266,8 +266,11 @@ export class SessionController {
 		return lessonFocus.watch(() => (this.record && !this.isCode ? this.id : null));
 	}
 
+	private preloaded: boolean;
+
 	constructor(
 		readonly id: string,
+		initial?: SessionDetail,
 		private pollMs = 500,
 		private waitMaxMs = 30_000
 	) {
@@ -294,6 +297,12 @@ export class SessionController {
 		this.lastSavedDraft = composerDraftSignature(
 			savedDraft ?? { text: '', references: [], images: [] }
 		);
+		this.preloaded = initial !== undefined;
+		if (initial) {
+			this.adoptRecord(initial);
+			this.applyLoadedTurn(initial);
+			this.loading = false;
+		}
 		this.stopDraftSync = $effect.root(() => {
 			$effect(() => {
 				this.persistDraft();
@@ -703,13 +712,18 @@ export class SessionController {
 		}
 	}
 
+	private applyLoadedTurn(record: SessionDetail): void {
+		if (record.kind === 'code') return;
+		this.busy = record.turn_in_flight;
+		if (!this.busy) this.runAcceptsImages = null;
+		this.error = record.turn_error ?? this.savedFailure(record);
+	}
+
 	async load(): Promise<void> {
 		try {
-			const record = await this.refresh();
-			if (record.kind === 'code') return;
-			this.busy = record.turn_in_flight;
-			if (!this.busy) this.runAcceptsImages = null;
-			this.error = record.turn_error ?? this.savedFailure(record);
+			if (this.preloaded) this.preloaded = false;
+			else this.applyLoadedTurn(await this.refresh());
+			if (this.isCode) return;
 			if (this.busy) void this.attach();
 		} catch (error) {
 			this.fail(error);
