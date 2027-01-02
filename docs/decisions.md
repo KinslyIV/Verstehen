@@ -1422,6 +1422,11 @@ the brief was silent ([as built](architecture/frontend-shell.md#desktop-processe
 - **Desktop plugin frames use `127.0.0.2`**, a separate loopback address from the desktop
   cookie host. LearnHarness Marimo uses `127.0.0.1` and needs its bind address, host checks
   and generated URLs adapted for Verstehen. Cookies are shared across ports on one host.
+- **Desktop renderer isolation.** `--site-per-process` keeps Marimo work off the app renderer.
+  Chromium can exceed the soft `--renderer-process-limit=1` for a separate site while reusing
+  one renderer across the ports on `127.0.0.2`. `--disable-features=IsolateSandboxedIframes`
+  keeps HTML `srcdoc` demos in the app renderer to avoid additional processes. Their iframe
+  sandbox still enforces an opaque origin, but they share the app's process and crash risk.
 - **`@ctx.expose` and `ctx.backend.<name>(input)`** replace LH's `ctx.handle` and `ctx.call`: a
   backend function is exposed by decorator, and the frontend calls it through a Proxy over one
   host route, so plugin authors write no endpoints.

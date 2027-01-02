@@ -53,6 +53,15 @@ mounted or laid out.
   theme colors, 0–1 px layout alignment, and no black flash. (Earlier on Pixal under Xvfb software
   rendering, first paint dropped from `0.75 s` to `0.54 s`.) Not checked: the installed Arch package
   and macOS.
+- **Desktop Marimo frames** share a separate renderer on `t3/marimo-separate-renderer-process`
+  (stacked on `t3/faster-startup`). The offline Linux Qt probe passed, including `moveBefore` state
+  and renderer exit after removal. Verified from source on the AMD GPU laptop (Hyprland/Wayland):
+  app + `srcdoc` demo stayed in 1 renderer (~139 MiB), 2 Plotly notebooks shared 1 separate
+  renderer (2 total), `moveBefore` docking/undocking preserved slider state and resize, main app
+  held 58.6 fps during 30 live Plotly updates + scrolling (idle 60.0 fps), and main renderer stayed
+  ~138 MiB while warmed notebooks reached ~471 MiB (the Marimo renderer did not exit within 10 s of
+  leaving the lesson, though the first renderer had exited on a later check). Not checked: the
+  installed Arch package and macOS.
 - **One live copy of lesson demos and notebooks** ([plan](plans/code-demos.md#one-live-copy-of-a-lesson-demo-or-notebook-as-built))
   is built on `t3/one-live-demo`: each demo or notebook has one live frame in its card or the side panel
   (**Move to panel**, **Move back**, **Show**), the device setting **Show lesson demos in**, a **Marimo**

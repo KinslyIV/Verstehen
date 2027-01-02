@@ -6,7 +6,9 @@ import signal
 import sys
 import time
 from collections.abc import Callable
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from threading import Thread
 
 from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QApplication
@@ -76,6 +78,100 @@ class Window:
         self.shell.view.close()
         self.until(lambda: not self.shell.view.isVisible())
         return time.monotonic() - started
+
+
+class Notebook(BaseHTTPRequestHandler):
+    def do_GET(self) -> None:
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html")
+        self.end_headers()
+        self.wfile.write(b"""<script>
+            let count = 0;
+            onmessage = () => parent.postMessage(++count, '*');
+            parent.postMessage(count, '*');
+        </script>""")
+
+
+def renderer_pids(parent: str = "self") -> set[int]:
+    pids = set()
+    for children in Path(f"/proc/{parent}/task").glob("*/children"):
+        try:
+            child_ids = children.read_text().split()
+        except FileNotFoundError:
+            continue
+        for pid in child_ids:
+            try:
+                args = (
+                    Path(f"/proc/{pid}/cmdline")
+                    .read_bytes()
+                    .replace(b"\0", b" ")
+                    .split()
+                )
+            except FileNotFoundError:
+                continue
+            if (
+                args
+                and args[0].endswith(b"QtWebEngineProcess")
+                and b"--type=renderer" in args
+            ):
+                pids.add(int(pid))
+            elif b"--type=zygote" in args:
+                pids.update(renderer_pids(pid))
+    return pids
+
+
+def isolation(window: Window) -> dict[str, object]:
+    main_pid = window.shell.page.renderProcessPid()
+    window.evaluate("""
+        const replies = {};
+        onmessage = event => replies[event.origin] = event.data;
+        const demo = document.createElement('iframe');
+        demo.sandbox = 'allow-scripts';
+        demo.srcdoc = `<body>demo<script>parent.postMessage(document.body.innerText, '*')</script>`;
+        document.body.append(demo);
+    """)
+    window.until(lambda: window.evaluate("replies.null === 'demo'"))
+    demo = renderer_pids()
+    assert demo == {main_pid}, demo
+    with (
+        ThreadingHTTPServer(("127.0.0.2", 0), Notebook) as first,
+        ThreadingHTTPServer(("127.0.0.2", 0), Notebook) as second,
+    ):
+        for server in (first, second):
+            Thread(target=server.serve_forever, daemon=True).start()
+        window.evaluate(f"""
+            const left = document.createElement('div'), right = document.createElement('div');
+            document.body.append(left, right);
+            const notebooks = [{first.server_port}, {second.server_port}].map(port => {{
+                const frame = document.createElement('iframe');
+                frame.sandbox = 'allow-scripts allow-same-origin allow-forms allow-downloads';
+                frame.src = 'http://127.0.0.2:' + port + '/';
+                left.append(frame);
+                return frame;
+            }});
+            const count = frame => replies[new URL(frame.src).origin];
+        """)
+        window.until(
+            lambda: window.evaluate("notebooks.every(frame => count(frame) === 0)")
+        )
+        notebooks = renderer_pids()
+        assert demo < notebooks and len(notebooks) == 2, notebooks
+        window.evaluate("notebooks[0].contentWindow.postMessage('ping', '*')")
+        window.until(lambda: window.evaluate("count(notebooks[0]) === 1"))
+        window.evaluate("""
+            right.moveBefore(notebooks[0], null);
+            notebooks[0].contentWindow.postMessage('ping', '*');
+        """)
+        window.until(lambda: window.evaluate("count(right.firstChild) === 2"))
+        window.evaluate("notebooks.forEach(frame => frame.remove())")
+        window.until(lambda: renderer_pids() == demo, seconds=5)
+        for server in (first, second):
+            server.shutdown()
+    return {
+        "demo": len(demo),
+        "notebooks": len(notebooks),
+        "after_removal": len(renderer_pids()),
+    }
 
 
 def dead(window: Window) -> dict[str, object]:
@@ -234,6 +330,7 @@ def client_restarts(window: Window) -> dict[str, object]:
 def main() -> int:
     window = Window()
     scenario = {
+        "isolation": isolation,
         "dead": dead,
         "dies-while-saving": dies_while_saving,
         "timed-close": timed_close,
