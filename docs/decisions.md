@@ -26,6 +26,8 @@ alternative, and the consequence, until the user reviews them at the end of the 
   same check before a job becomes visible, and progress during an open assessment uses generic
   worker activity. Prompt instructions alone would allow an artifact, progress update, or Vision
   response to bypass the tutoring boundary.
+- Keep one active Live call per desktop backend. Concurrent voice calls would contend for the
+  microphone and Codex voice session.
 
 **Demo testing ([plan](plans/demo-testing.md)).** Choices made where the plan was silent:
 
@@ -252,16 +254,6 @@ Approved difference from LearnHarness (see its entry below). Implementer's choic
 - **Update `shared/30-learner-files.md` and `practice/00-base.md` to mention `list_attached_files`.**
   Keeps Teaching, Practice, and Chat aware of attached session/folder files after prompt injection
   was removed (updates `approved-prompt-hashes.json` and `teacher-composition.sha256`).
-
-**Live voice** ([plan](plans/live-voice.md)).
-
-- Use a separate Codex voice thread for the current segment. Direct access to the teaching
-  thread would let spoken requests change lesson state. The helper can explain but cannot grade.
-- Keep the existing sharing switch, including a private choice, to avoid exposing earlier
-  private messages by enabling sharing automatically. Save only completed captions at hangup.
-  Incremental saving would survive a crash but could deliver half a conversation.
-- Support one call per desktop backend and end it after ten minutes without captions.
-  Keeping idle calls open could spend the learner's Codex allowance.
 
 **Terminal look.**
 

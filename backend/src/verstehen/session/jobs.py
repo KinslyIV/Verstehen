@@ -90,7 +90,12 @@ class JobService:
         wait_reason = (
             await self.delivery_wait(session_id)
             if include_delivery_wait
-            and any(job.delivery and job.delivery.status == "pending" for job in jobs)
+            and any(
+                side_job_question(job.tool_call_id) is None
+                and job.delivery
+                and job.delivery.status == "pending"
+                for job in jobs
+            )
             else None
         )
         views = []
@@ -114,7 +119,9 @@ class JobService:
                     if may_restart
                     else None,
                     wait_reason=wait_reason
-                    if job.delivery and job.delivery.status == "pending"
+                    if side_job_question(job.tool_call_id) is None
+                    and job.delivery
+                    and job.delivery.status == "pending"
                     else None,
                 )
             )
