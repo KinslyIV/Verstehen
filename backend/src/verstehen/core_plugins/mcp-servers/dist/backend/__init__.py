@@ -1,9 +1,15 @@
-from typing import get_args
+from typing import Any, get_args
 
 from pydantic import BaseModel, ValidationError
 
 from .settings import AgentName, Command, ServerDraft, ServerSettings
-from .toolsets import AgentServers, ServerPool, command_key, discover_tools
+from .toolsets import (
+    AgentServers,
+    DiscoveryError,
+    ServerPool,
+    command_key,
+    discover_tools,
+)
 
 
 class SaveServer(BaseModel):
@@ -26,6 +32,11 @@ def activate(ctx):
     async def test_connection(data):
         try:
             tools = await discover_tools(Command.model_validate(data))
+        except DiscoveryError as error:
+            result: dict[str, Any] = {"error": str(error)}
+            if error.details:
+                result["details"] = error.details
+            return result
         except (ValidationError, ValueError) as error:
             return {"error": error_message(error)}
         return {"tools": [tool.model_dump() for tool in tools]}

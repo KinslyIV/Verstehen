@@ -366,9 +366,14 @@ the running plugin.
 
 The [MCP Servers plugin](../../backend/src/verstehen/core_plugins/mcp-servers/README.md) is built
 into the desktop app. An earlier manual installation keeps its enable choice and server settings.
-Its settings page discovers tools from local stdio commands and saves the launch settings and
-per-agent tool selections in `mcp-servers/data/servers.json`. **Select all** and **Clear all** apply to
-the selected agent across the current tool catalog. Tool discovery lists metadata without invoking tools.
+Its settings page lets the learner switch servers via a chip strip, paste either a shell command
+or a README `mcpServers`/`servers`/command JSON snippet (with a live parsed preview and auto-filled
+server name and environment variables), manage environment variables as key/value rows, and inspect
+real server errors plus collapsible captured stderr on failed `test_connection` calls. Discovered
+tools are assigned in a 4-column agent matrix (**Prober**, **Teacher**, **Practice**, **Chat**)
+with per-column select-all/indeterminate headers, 2-line clamped expandable descriptions, a
+zero-tools warning banner, and saved launch settings and selections in `mcp-servers/data/servers.json`.
+Tool discovery lists metadata without invoking tools.
 
 On each agent run, the plugin resolves the saved configuration into run-owned toolsets and
 starts only the servers with tools selected for that agent. A server that fails to start or list

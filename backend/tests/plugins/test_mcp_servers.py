@@ -323,3 +323,65 @@ def test_mcp_server_pool_reuses_warm_process_reaps_idle_and_restarts_on_command_
         await assert_exited(fifth_pid)
 
     asyncio.run(scenario())
+
+
+def test_mcp_server_discovery_reports_real_stderr_and_timeout(
+    tmp_path: Path, monkeypatch
+):
+    failing = tmp_path / "failing_server.py"
+    failing.write_text(
+        "import sys\n"
+        "print('Booting MCP fixture...', file=sys.stderr, flush=True)\n"
+        "print('Fatal: Missing ZOTERO_API_KEY', file=sys.stderr, flush=True)\n"
+        "sys.exit(1)\n"
+    )
+    hanging = tmp_path / "hanging_server.py"
+    hanging.write_text(
+        "import sys, time\n"
+        "print('Waiting for remote index...', file=sys.stderr, flush=True)\n"
+        "time.sleep(5)\n"
+    )
+
+    async def scenario():
+        installed = tmp_path / "plugins"
+        service = PluginService(
+            PluginsStore(tmp_path),
+            installed,
+            "0.2.0",
+            True,
+            lambda: None,
+            lambda *_: None,
+            core_plugins=CORE_PLUGINS,
+        )
+        await service.discover()
+        await service.set_enabled(PLUGIN_ID, True)
+        await service.settled()
+        try:
+            failed = await service.call(
+                PLUGIN_ID,
+                "test_connection",
+                {"command": sys.executable, "args": [str(failing)], "env": {}},
+            )
+            assert isinstance(failed, dict), failed
+            assert failed["error"] == "Fatal: Missing ZOTERO_API_KEY"
+            assert isinstance(failed.get("details"), str)
+            assert "Booting MCP fixture..." in failed["details"]
+            assert "Fatal: Missing ZOTERO_API_KEY" in failed["details"]
+
+            toolsets_mod = sys.modules["verstehen_plugins.mcp_servers.toolsets"]
+            monkeypatch.setattr(toolsets_mod, "CONNECT_TIMEOUT", 0.4)
+            timed_out = await service.call(
+                PLUGIN_ID,
+                "test_connection",
+                {"command": sys.executable, "args": [str(hanging)], "env": {}},
+            )
+            assert isinstance(timed_out, dict), timed_out
+            assert isinstance(timed_out.get("error"), str)
+            assert "timed out" in timed_out["error"].lower()
+            assert "Waiting for remote index..." in timed_out["error"]
+            assert isinstance(timed_out.get("details"), str)
+            assert "Waiting for remote index..." in timed_out["details"]
+        finally:
+            await service.close()
+
+    asyncio.run(scenario())
