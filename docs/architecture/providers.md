@@ -221,11 +221,13 @@ correction, reported metadata, or the 8,192 default. Small contexts reserve at m
 for compaction. Thinking support comes from reported metadata or a correction. Dispatch uses
 a conservative Chat Completions profile and identifies responses by a stored reasoning identity and model. Editing the address rotates
 the reasoning identity while keeping saved picks. There is one background
-consent switch and no native web search. Changes invalidate the saved catalog and the UI
-refreshes it. Dispatch always resolves against the current endpoint record. Settings uses a
+consent switch and no native web search. Changes invalidate the endpoint's catalog entry and
+the UI coalesces background refreshes and reuses other providers' caches.
+Dispatch always resolves against the current endpoint record. Settings uses a
 searchable checklist with All and Enabled views and up to 100 matching rows. Clicking a model
 opens its context and thinking settings, and unsaved context corrections survive filtering,
-collapsing, and changing the enabled selection.
+collapsing, and changing the enabled selection. Selection changes appear immediately and save
+serially per endpoint. If a save fails, the checklist restores the last confirmed selection.
 
 ## Traps found in M1–M9
 

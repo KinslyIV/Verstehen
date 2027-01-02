@@ -441,7 +441,7 @@ test('the_enabled_filter_and_disable_all_follow_checkbox_changes_and_keep_drafts
 	await checkbox.click();
 	await expect.element(checkbox).not.toBeChecked();
 	expect(api.setCustomEndpointEnabledModels).toHaveBeenLastCalledWith(endpoint.id, ['model-1']);
-	expect(api.refreshModels).toHaveBeenCalledWith(true);
+	expect(api.refreshModels).toHaveBeenCalledWith(false);
 	await expect.element(correction).toHaveValue(64000);
 
 	await item.getByRole('button', { name: 'Enabled (1)' }).click();
@@ -456,6 +456,70 @@ test('the_enabled_filter_and_disable_all_follow_checkbox_changes_and_keep_drafts
 	await expect.element(checkbox).toBeChecked();
 	await expect.element(item.getByText('Ready · 1 of 2 models enabled')).toBeVisible();
 	expect(api.setCustomEndpointEnabledModels).toHaveBeenLastCalledWith(endpoint.id, ['model-0']);
+});
+
+test('rapid_model_changes_are_saved_in_order_while_the_catalog_refreshes', async () => {
+	const endpoint = endpointWithModels(4);
+	const firstRefresh = Promise.withResolvers<void>();
+	const secondWrite = Promise.withResolvers<api.CustomEndpoint>();
+	const withEnabled = (ids: string[]) => ({
+		...endpoint,
+		models: endpoint.models.map((model) => ({ ...model, enabled: ids.includes(model.id) }))
+	});
+	vi.mocked(api.listCustomEndpoints).mockResolvedValue([endpoint]);
+	vi.mocked(api.refreshModels).mockReturnValueOnce(firstRefresh.promise);
+	vi.mocked(api.setCustomEndpointEnabledModels)
+		.mockResolvedValueOnce(withEnabled(['model-1', 'model-2', 'model-3']))
+		.mockReturnValueOnce(secondWrite.promise)
+		.mockImplementation(async (_id, ids) => withEnabled(ids));
+	await render(SettingsAccounts);
+	const item = page.getByRole('article', { name: 'Local' });
+	const checkbox = (i: number) => item.getByRole('checkbox', { name: `Enable model-${i}` });
+
+	await checkbox(0).click();
+	await expect.poll(() => vi.mocked(api.refreshModels).mock.calls).toEqual([[false]]);
+
+	await checkbox(1).click();
+	await checkbox(2).click();
+	await checkbox(3).click();
+	for (const i of [1, 2, 3]) await expect.element(checkbox(i)).not.toBeChecked();
+	await expect.element(item.getByRole('button', { name: 'Edit', exact: true })).toBeDisabled();
+	await expect.element(item.getByRole('button', { name: 'Remove', exact: true })).toBeDisabled();
+	expect(vi.mocked(api.setCustomEndpointEnabledModels).mock.calls).toEqual([
+		[endpoint.id, ['model-1', 'model-2', 'model-3']],
+		[endpoint.id, ['model-2', 'model-3']]
+	]);
+
+	secondWrite.resolve(withEnabled(['model-2', 'model-3']));
+	await expect.element(item.getByRole('button', { name: 'Edit', exact: true })).toBeEnabled();
+	expect(api.setCustomEndpointEnabledModels).toHaveBeenCalledTimes(3);
+	expect(api.setCustomEndpointEnabledModels).toHaveBeenLastCalledWith(endpoint.id, []);
+	expect(api.refreshModels).toHaveBeenCalledOnce();
+	firstRefresh.resolve();
+	await expect.poll(() => vi.mocked(api.refreshModels).mock.calls).toEqual([[false], [false]]);
+});
+
+test('a_failed_model_change_restores_the_confirmed_selection_and_shows_the_error', async () => {
+	const endpoint = endpointWithModels(2);
+	const failedWrite = Promise.withResolvers<api.CustomEndpoint>();
+	vi.mocked(api.listCustomEndpoints).mockResolvedValue([endpoint]);
+	vi.mocked(api.setCustomEndpointEnabledModels)
+		.mockResolvedValueOnce({
+			...endpoint,
+			models: [{ ...endpoint.models[0], enabled: false }, endpoint.models[1]]
+		})
+		.mockReturnValueOnce(failedWrite.promise);
+	await render(SettingsAccounts);
+	const first = page.getByRole('checkbox', { name: 'Enable model-0' });
+	const second = page.getByRole('checkbox', { name: 'Enable model-1' });
+	await first.click();
+	await second.click();
+	await expect.element(second).not.toBeChecked();
+	failedWrite.reject(new Error('Could not save model selection'));
+	await expect.element(page.getByRole('alert')).toHaveTextContent('Could not save model selection');
+	await expect.element(first).not.toBeChecked();
+	await expect.element(second).toBeChecked();
+	expect(api.refreshModels).toHaveBeenCalledOnce();
 });
 
 test('a_filter_stays_clearable_when_an_edit_shrinks_the_model_list', async () => {

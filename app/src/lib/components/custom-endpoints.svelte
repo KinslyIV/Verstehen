@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { ChevronRight } from '@lucide/svelte';
 	import { onMount, type Snippet } from 'svelte';
-	import { SvelteMap } from 'svelte/reactivity';
+	import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 	import SettingsSwitch from './settings-switch.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
@@ -28,10 +28,13 @@
 	const enabledOnly = new SvelteMap<string, boolean>();
 	const openModels = new SvelteMap<string, string>();
 	const contextDrafts = new SvelteMap<string, string>();
+	const pendingSelections = new SvelteMap<string, SvelteSet<string>>();
 	let busy = $state(false);
 	let error = $state('');
 	let loaded = false;
 	let disposed = false;
+	let refreshRunning = false;
+	let refreshQueued = false;
 
 	async function load() {
 		try {
@@ -57,6 +60,7 @@
 	});
 
 	function open(endpoint: CustomEndpoint | null) {
+		if (endpoint && pendingSelections.has(endpoint.id)) return;
 		editing = endpoint;
 		form = {
 			name: endpoint?.name ?? '',
@@ -68,13 +72,30 @@
 		error = '';
 	}
 
+	async function scheduleCatalogRefresh() {
+		if (disposed) return;
+		if (refreshRunning) {
+			refreshQueued = true;
+			return;
+		}
+		refreshRunning = true;
+		try {
+			do {
+				refreshQueued = models.refreshing;
+				await models.refresh();
+			} while (refreshQueued && !disposed);
+		} finally {
+			refreshRunning = false;
+		}
+	}
+
 	async function change(action: () => Promise<void>) {
 		if (busy) return;
 		busy = true;
 		error = '';
 		try {
 			await action();
-			await models.refresh(true);
+			void scheduleCatalogRefresh();
 		} catch (cause) {
 			error = cause instanceof Error ? cause.message : String(cause);
 		} finally {
@@ -98,6 +119,7 @@
 
 	function submit(event: SubmitEvent) {
 		event.preventDefault();
+		if (editing && pendingSelections.has(editing.id)) return;
 		void change(async () => {
 			const endpoint = await saveCustomEndpoint(form, editing?.id);
 			if (editing) {
@@ -112,6 +134,7 @@
 	}
 
 	function remove(endpoint: CustomEndpoint) {
+		if (pendingSelections.has(endpoint.id)) return;
 		void change(async () => {
 			await removeCustomEndpoint(endpoint.id);
 			endpoints = endpoints.filter((item) => item.id !== endpoint.id);
@@ -122,23 +145,42 @@
 		});
 	}
 
-	function saveEnabled(id: string, ids: string[]) {
-		void change(async () => replace(await setCustomEndpointEnabledModels(id, ids)));
+	async function saveEnabled(endpoint: CustomEndpoint, enabled: SvelteSet<string>) {
+		if (busy || editing !== undefined || disposed) return;
+		const { id, base_url } = endpoint;
+		const saving = pendingSelections.has(id);
+		pendingSelections.set(id, enabled);
+		error = '';
+		if (saving) return;
+
+		const isCurrent = () =>
+			!disposed && endpoints.some((item) => item.id === id && item.base_url === base_url);
+		try {
+			let selection = enabled;
+			while (isCurrent()) {
+				const result = await setCustomEndpointEnabledModels(id, [...selection]);
+				if (!isCurrent()) return;
+				replace(result);
+				void scheduleCatalogRefresh();
+				const latest = pendingSelections.get(id);
+				if (!latest || latest === selection) return;
+				selection = latest;
+			}
+		} catch (cause) {
+			if (isCurrent()) error = cause instanceof Error ? cause.message : String(cause);
+		} finally {
+			pendingSelections.delete(id);
+		}
 	}
 
-	function toggleEnabled(
-		checkbox: HTMLInputElement,
-		endpoint: CustomEndpoint,
-		model: CustomEndpoint['models'][number]
-	) {
-		checkbox.checked = model.enabled;
-		const enabled = endpoint.models.filter((item) =>
-			item.id === model.id ? !item.enabled : item.enabled
+	function toggleEnabled(endpoint: CustomEndpoint, modelId: string, checked: boolean) {
+		const enabled = new SvelteSet(
+			pendingSelections.get(endpoint.id) ??
+				endpoint.models.filter((model) => model.enabled).map((model) => model.id)
 		);
-		saveEnabled(
-			endpoint.id,
-			enabled.map((item) => item.id)
-		);
+		if (checked) enabled.add(modelId);
+		else enabled.delete(modelId);
+		void saveEnabled(endpoint, enabled);
 	}
 
 	function contextLabel(model: CustomEndpoint['models'][number]): string {
@@ -148,6 +190,7 @@
 	}
 
 	function correct(id: string, input: OverrideInput, draftKey?: string) {
+		if (pendingSelections.has(id)) return;
 		void change(async () => {
 			const result = await updateCustomModel(id, input);
 			replace(result);
@@ -244,12 +287,14 @@
 	{#if error}<p role="alert" class="text-sm text-destructive">{error}</p>{/if}
 	{#each endpoints as endpoint (endpoint.id)}
 		{@const query = filter[endpoint.id] ?? ''}
-		{@const enabledCount = endpoint.models.filter((model) => model.enabled).length}
+		{@const pending = pendingSelections.get(endpoint.id)}
+		{@const enabledCount = pending?.size ?? endpoint.models.filter((model) => model.enabled).length}
 		{@const count = endpoint.models.length}
 		{@const onlyEnabled = enabledOnly.get(endpoint.id) ?? false}
 		{@const matching = endpoint.models.filter(
 			(model) =>
-				(!onlyEnabled || model.enabled) && model.id.toLowerCase().includes(query.toLowerCase())
+				(!onlyEnabled || (pending?.has(model.id) ?? model.enabled)) &&
+				model.id.toLowerCase().includes(query.toLowerCase())
 		)}
 		<article class="space-y-3 rounded-lg border p-4" aria-label={endpoint.name}>
 			<div class="flex items-start justify-between gap-2">
@@ -270,7 +315,7 @@
 					<Button
 						variant="ghost"
 						size="sm"
-						disabled={busy || editing !== undefined}
+						disabled={busy || editing !== undefined || !!pending}
 						onclick={() => open(endpoint)}
 					>
 						Edit
@@ -278,7 +323,7 @@
 					<Button
 						variant="ghost"
 						size="sm"
-						disabled={busy || editing !== undefined}
+						disabled={busy || editing !== undefined || !!pending}
 						onclick={() => remove(endpoint)}
 					>
 						Remove
@@ -327,9 +372,10 @@
 									type="checkbox"
 									class="size-4 shrink-0 cursor-pointer accent-primary disabled:cursor-default"
 									aria-label={`Enable ${model.id}`}
-									checked={model.enabled}
+									checked={pending?.has(model.id) ?? model.enabled}
 									disabled={busy || editing !== undefined}
-									onchange={(event) => toggleEnabled(event.currentTarget, endpoint, model)}
+									onchange={(event) =>
+										toggleEnabled(endpoint, model.id, event.currentTarget.checked)}
 								/>
 								<button
 									type="button"
@@ -390,7 +436,7 @@
 												disabled={busy}
 											/>
 										</label>
-										<Button type="submit" variant="outline" size="sm" disabled={busy}>
+										<Button type="submit" variant="outline" size="sm" disabled={busy || !!pending}>
 											Save context
 										</Button>
 									</form>
@@ -400,7 +446,7 @@
 										<SettingsSwitch
 											aria-label={`Supports thinking for ${model.id}`}
 											checked={model.thinking}
-											disabled={busy}
+											disabled={busy || !!pending}
 											onCheckedChange={(thinking) =>
 												correct(endpoint.id, {
 													model: model.id,
@@ -427,7 +473,7 @@
 							variant="ghost"
 							size="sm"
 							disabled={busy || editing !== undefined}
-							onclick={() => saveEnabled(endpoint.id, [])}
+							onclick={() => void saveEnabled(endpoint, new SvelteSet<string>())}
 						>
 							Disable all
 						</Button>

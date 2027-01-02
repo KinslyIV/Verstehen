@@ -105,7 +105,8 @@ mounted or laid out.
   real Claude Code, Codex or pi, an installed app, or on the laptop's desktop window.
 - **[Custom endpoints](plans/custom-endpoints.md)** are available in desktop Settings → Accounts.
   Add multiple OpenAI-compatible servers and use a searchable checklist to choose which models
-  appear in Main, Cheap, and Vision. Open a row to correct context or thinking support. Hiding
+  appear in Main, Cheap, and Vision. Selections update immediately while saves and catalog
+  refreshes run in the background. Open a row to correct context or thinking support. Hiding
   a listed model keeps existing picks usable. Address edits keep picks and rotate the reasoning
   identity. See [providers](architecture/providers.md#custom-endpoints).
 - Code terminals render inline images (SIXEL, iTerm2 IIP, and alpha Kitty direct graphics) via
