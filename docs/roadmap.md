@@ -190,8 +190,12 @@ are known gaps until a milestone ports them or a decision records the difference
   `filling_waits_while_the_learner_scrolls_and_then_finishes_on_its_own` (`expected 3 to be +0`)
   and `a_reply_streamed_during_a_fill_arrives_filled_and_nothing_is_emptied`
   (`expected 2 to be +0`) at `expect.poll(waiting).toBe(0)` (1 s default poll timeout). All 53
-  tests in the file passed in isolation (1.21 s and 0.61 s). Untouched by this milestone; no
-  timeouts or assertions were relaxed.
+  tests in the file passed in isolation (1.21 s and 0.61 s) and in the subsequent scoped frontend
+  run. In that run, `app/src/lib/components/ui/message-scroller/measure-rows.svelte.test.ts`
+  failed `idle_measurement_waits_while_the_learner_scrolls_and_then_resumes` and
+  `a_smooth_scroll_in_flight_pauses_measurement_even_while_autoscrolling` at `expect.poll(...)`,
+  then passed 3/3 in isolation (549 ms and 184 ms). Both files are untouched by this milestone;
+  no timeouts or assertions were relaxed.
 
 Open problems found along the way. Each is fixed or decided before the milestone that touches it
 merges.
