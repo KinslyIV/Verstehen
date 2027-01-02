@@ -290,7 +290,7 @@
 		</div>
 	</div>
 {:else}
-	<div class="min-h-svh">
+	<div class="min-h-svh" data-app-frame>
 		<header
 			class="flex h-16 items-center border-b px-6 max-md:h-[calc(3rem+var(--safe-top))] max-md:px-2 max-md:pt-(--safe-top)"
 		>

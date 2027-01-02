@@ -11,6 +11,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWebEngineCore import QWebEngineSettings
 from PySide6.QtWidgets import QApplication
 
+from verstehen.desktop import launch
 from verstehen.desktop import shell as desktop_shell
 from verstehen.desktop.shell import DesktopShell
 
@@ -33,7 +34,7 @@ SERVER_MODULES = (
 
 
 def main() -> int:
-    desktop_shell.expose_page_gc()
+    launch.expose_page_gc()
     app = QApplication(sys.argv)
     shell = DesktopShell(app)
     navigations: list[str] = []
@@ -50,7 +51,7 @@ def main() -> int:
     assert overlay is not None
     result: dict[str, object] = {
         "startup_url": shell.page.url().toString(),
-        "startup_text": overlay.text(),
+        "startup_text": overlay.accessibleName(),
         "startup_visible": overlay.isVisible(),
     }
     shell.view.resize(960, 640)
@@ -144,7 +145,9 @@ def main() -> int:
     deadline = time.monotonic() + STARTUP_TIMEOUT_SECONDS
 
     def probe_once_shown(text: str) -> None:
-        if EXPECTED_TEXT not in text and time.monotonic() < deadline:
+        # The outline goes a moment after the text shows, once the app's frame is painted.
+        loading = EXPECTED_TEXT not in text or shell.view.starting_overlay is not None
+        if loading and time.monotonic() < deadline:
             QTimer.singleShot(200, wait_until_shown)
         else:
             result["text"] = text

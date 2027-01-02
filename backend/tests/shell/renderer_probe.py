@@ -11,6 +11,7 @@ from pathlib import Path
 from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QApplication
 
+from verstehen.desktop import launch
 from verstehen.desktop import shell as desktop_shell
 from verstehen.desktop.shell import DesktopShell, quit_on_signals
 from verstehen.local.client import START_TIMEOUT_SECONDS, connect_backend
@@ -20,7 +21,7 @@ SILENCE_SECONDS = 1.0
 
 class Window:
     def __init__(self) -> None:
-        desktop_shell.expose_page_gc()
+        launch.expose_page_gc()
         desktop_shell.NOTES_SILENCE_SECONDS = SILENCE_SECONDS
         self.app = QApplication(sys.argv)
         self.shell = DesktopShell(self.app)
@@ -165,6 +166,7 @@ def server_dies(window: Window) -> dict[str, object]:
     window.until(lambda: window.starts == 2, START_TIMEOUT_SECONDS)
     window.until(lambda: page.url().toString() == before and window.loads > loads)
     window.until(lambda: window.evaluate_once("window.health ?? 0"))
+    window.until(lambda: shell.view.starting_overlay is None)
     second = shell.backend_link.pid
     result |= {
         "starting_screen_removed": shell.view.starting_overlay is None,
@@ -181,6 +183,30 @@ def server_dies(window: Window) -> dict[str, object]:
         time.sleep(0.1)
     result["server_left_after_idling"] = Path(f"/proc/{second}").exists()
     return result
+
+
+def late_frame(window: Window) -> dict[str, object]:
+    """The page draws the app's frame some time after it loaded."""
+    view = window.shell.view
+    outline = view.starting_overlay
+    window.until(lambda: view.starting_overlay is None)
+    saved = Path(os.environ["VERSTEHEN_DATA_DIR"]) / "window-theme"
+    window.until(saved.exists)
+    view.show_starting_overlay()
+    assert view.starting_overlay is not None
+    return {
+        "kept_after_load": outline is not None,
+        "framed_when_removed": window.evaluate(
+            "document.querySelector('[data-app-frame]') !== null"
+        ),
+        "next_background": view.starting_overlay.theme.background,
+    }
+
+
+def no_frame(window: Window) -> dict[str, object]:
+    kept = window.shell.view.starting_overlay is not None
+    window.until(lambda: window.shell.view.starting_overlay is None)
+    return {"kept_after_load": kept, "removed": True}
 
 
 def client_restarts(window: Window) -> dict[str, object]:
@@ -214,6 +240,8 @@ def main() -> int:
         "reload-then-sigterm": reload_then_sigterm,
         "server-dies": server_dies,
         "client-restarts": client_restarts,
+        "late-frame": late_frame,
+        "no-frame": no_frame,
     }[sys.argv[1]]
     result = scenario(window)
     window.shell.close()

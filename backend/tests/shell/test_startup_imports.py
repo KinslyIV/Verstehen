@@ -1,3 +1,4 @@
+import gc
 import json
 import os
 import selectors
@@ -472,5 +473,48 @@ sys.modules["verstehen.cli"] = types.SimpleNamespace(main=seen.append)
 runpy.run_module("verstehen.desktop", run_name="__main__")
 (arguments,) = seen
 assert (arguments.command, arguments.self_check, arguments.port) == ("desktop", True, "0")
+"""
+    _run_python(code, tmp_path)
+
+
+def test_the_server_start_defers_the_function_model(tmp_path: Path):
+    code = """
+import sys
+import verstehen.app
+
+assert "pydantic_ai.models.function" not in sys.modules
+"""
+    _run_python(code, tmp_path)
+
+
+def test_the_collector_is_paused_while_the_app_loads_and_on_again_after_a_failure(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    from verstehen.local import server
+
+    seen = []
+
+    def broken_import(name: str) -> None:
+        seen.append((name, gc.isenabled()))
+        raise ImportError("broken")
+
+    monkeypatch.setattr(server.importlib, "import_module", broken_import)
+    with pytest.raises(ImportError):
+        server.load_app()
+    assert seen == [("verstehen.app", False)]
+    assert gc.isenabled()
+
+
+def test_the_desktop_starts_the_backend_before_it_imports_qt(tmp_path: Path):
+    code = """
+import sys
+import types
+from verstehen.desktop import backend_link, launch
+
+qt_loaded = []
+backend_link.BackendLink.begin = lambda self: qt_loaded.append("PySide6" in sys.modules)
+sys.modules["verstehen.desktop.shell"] = types.SimpleNamespace(run_desktop=lambda link: 0)
+assert launch.launch_desktop() == 0
+assert qt_loaded == [False]
 """
     _run_python(code, tmp_path)

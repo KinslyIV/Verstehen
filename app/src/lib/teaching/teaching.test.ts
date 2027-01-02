@@ -157,7 +157,13 @@ test('a_tool_that_is_not_built_in_renders_as_a_card_even_after_an_error_or_an_ab
 	const entry = call('hello_lookup', { word: 'slope' });
 	const ok = { ...result, tool_name: 'hello_lookup', tool_call_id: 'hello_lookup', text: 'ok' };
 	const failed = { ...ok, text: 'Tool hello_lookup failed: boom', is_error: true };
-	const card = { kind: 'tool', name: 'hello_lookup', args: { word: 'slope' }, stopped: false };
+	const card = {
+		kind: 'tool',
+		name: 'hello_lookup',
+		args: { word: 'slope' },
+		stopped: false,
+		toolCallId: 'hello_lookup'
+	};
 	expect(responseProse(entry, new Map([['hello_lookup', ok]]), false)).toEqual([
 		{ ...card, result: ok }
 	]);

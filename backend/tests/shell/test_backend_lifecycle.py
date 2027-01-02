@@ -1,3 +1,4 @@
+import contextlib
 import json
 import os
 import signal
@@ -6,9 +7,11 @@ import subprocess
 import sys
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
+from types import SimpleNamespace
 
+import httpx2
 import pytest
 
 from backend.tests.shell.process_support import (
@@ -23,12 +26,19 @@ from backend.tests.shell.process_support import (
     wait_until_gone,
 )
 from backend.tests.shell.test_window_channel import Window
+from verstehen.desktop import backend_link
 from verstehen.desktop.backend_link import BackendLink
 from verstehen.desktop.native_host import NativeHost
 from verstehen.local import BACKEND_FLAG, client
 from verstehen.local.client import BackendUnavailable, connect_backend, reach_backend
 from verstehen.local.endpoint import read_advertisement
-from verstehen.local.messages import Hello
+from verstehen.local.messages import (
+    Cancel,
+    Hello,
+    PickFolder,
+    Request,
+    Response,
+)
 
 pytestmark = pytest.mark.slow
 
@@ -121,11 +131,26 @@ def test_no_process_gets_a_token_or_the_backends_sockets_and_lock(
     private = open_sockets(backend)
     lock = environment / "data" / "backend.lock"
     assert holds_file(backend, lock)
-    for pid in [backend, *below]:
-        assert read_proc(pid, "environ"), pid
+    backend_env = read_proc(backend, "environ")
+    assert backend_env, backend
+    for token in tokens:
+        assert token not in read_proc(backend, "cmdline")
+        assert token not in backend_env
+    inspected = 0
+    for pid in below:
+        try:
+            environ = Path(f"/proc/{pid}/environ").read_bytes()
+            cmdline = Path(f"/proc/{pid}/cmdline").read_bytes()
+        except FileNotFoundError, ProcessLookupError:
+            continue
+        if not alive(pid):
+            continue
+        assert environ, pid
+        inspected += 1
         for token in tokens:
-            assert token not in read_proc(pid, "cmdline")
-            assert token not in read_proc(pid, "environ")
+            assert token not in cmdline
+            assert token not in environ
+    assert inspected >= 1, "the terminal should still be running"
     for pid in below:
         assert not private & open_sockets(pid)
         assert not holds_file(pid, lock)
@@ -295,6 +320,202 @@ def test_a_backend_that_cannot_start_says_why_and_can_be_tried_again(
     assert desktop.losses == 0
     monkeypatch.setenv("VERSTEHEN_SPA_DIR", str(environment / "spa"))
     desktop.connect()
+
+
+def counted_exit(starts: Path) -> tuple[str, ...]:
+    """A backend command that notes each start and dies before it is ready."""
+    code = f"open({str(starts)!r}, 'a').write('x'); raise SystemExit(7)"
+    return (sys.executable, "-c", code)
+
+
+def test_what_the_backend_asks_before_the_window_exists_waits_for_it(
+    environment: Path,
+):
+    window = Window()
+    link = BackendLink()
+    try:
+        link.begin()
+        deadline = time.monotonic() + 30
+        while not link.attached and time.monotonic() < deadline:
+            time.sleep(0.05)
+        answers: list[object] = []
+
+        def ask() -> None:
+            with api(link.port, link.token) as http:
+                answers.append(http.post("/api/files/pick-folder").json())
+
+        asking = threading.Thread(target=ask)
+        asking.start()
+        time.sleep(0.5)
+        assert answers == []
+        host = NativeHost(
+            window.demo_runner, window.pick_folder, window.pick_files, window
+        )
+        link.serve(host, lambda: None)
+        asking.join(10)
+        assert answers == [{"path": "/chosen"}]
+    finally:
+        link.close()
+
+
+def wait_for(done: Callable[[], object], seconds: float = 30) -> None:
+    deadline = time.monotonic() + seconds
+    while not done():
+        assert time.monotonic() < deadline, "timed out"
+        time.sleep(0.05)
+
+
+def test_a_request_from_before_the_window_never_hides_that_its_backend_went(
+    environment: Path,
+):
+    window = Window()
+    asked: list[bool] = []
+
+    async def pick_folder() -> str | None:
+        asked.append(True)
+        return None
+
+    link = BackendLink()
+    try:
+        link.begin()
+        wait_for(lambda: link.attached)
+
+        def ask() -> None:
+            with contextlib.suppress(httpx2.HTTPError):
+                with api(link.port, link.token) as http:
+                    http.post("/api/files/pick-folder")
+
+        threading.Thread(target=ask, daemon=True).start()
+        time.sleep(0.5)
+        pid = link.pid
+        assert pid is not None
+        os.kill(pid, signal.SIGKILL)
+        wait_for(lambda: not link.attached, 10)
+        host = NativeHost(window.demo_runner, pick_folder, window.pick_files, window)
+        link.serve(host, lambda: None)
+        time.sleep(0.5)
+        assert asked == []
+    finally:
+        link.close()
+
+
+class Connection:
+    """A stand-in for a `ControlLink` that keeps what was answered over it."""
+
+    def __init__(self) -> None:
+        self.answers: list[object] = []
+        self.channel = SimpleNamespace(
+            send=self.answers.append, closed=threading.Event()
+        )
+
+    def close(self) -> None:
+        self.channel.closed.set()
+
+
+def ask_over(connection: Connection, on_message, number: int) -> None:
+    on_message(Request(id=number, call=PickFolder()), connection.channel.send)
+
+
+def test_a_request_cancelled_before_the_window_exists_never_runs(
+    environment: Path, monkeypatch: pytest.MonkeyPatch
+):
+    window = Window()
+    host = NativeHost(window.demo_runner, window.pick_folder, window.pick_files, window)
+    chosen = Connection()
+
+    def reach(hello, on_message, on_close, **_):
+        ask_over(chosen, on_message, 1)
+        ask_over(chosen, on_message, 2)
+        on_message(Cancel(id=1), chosen.channel.send)
+        return chosen, SimpleNamespace(pid=1)
+
+    monkeypatch.setattr(backend_link, "reach_backend", reach)
+    link = BackendLink()
+    try:
+        link.connect()
+        link.serve(host, lambda: None)
+        wait_for(lambda: chosen.answers, 10)
+        time.sleep(0.2)
+        assert chosen.answers == [Response(id=2, result="/chosen")]
+    finally:
+        link.close()
+
+
+def test_a_window_arriving_while_a_backend_is_replaced_runs_nothing_for_the_old_one(
+    environment: Path, monkeypatch: pytest.MonkeyPatch
+):
+    window = Window()
+    host = NativeHost(window.demo_runner, window.pick_folder, window.pick_files, window)
+    old, new = Connection(), Connection()
+    link = BackendLink()
+
+    def reach(hello, on_message, on_close, **_):
+        ask_over(old, on_message, 1)
+        link.serve(host, lambda: None)
+        ask_over(old, on_message, 2)
+        # Time for anything wrongly run for the old backend to answer it.
+        time.sleep(0.2)
+        on_close(old)
+        ask_over(new, on_message, 3)
+        return new, SimpleNamespace(pid=1)
+
+    monkeypatch.setattr(backend_link, "reach_backend", reach)
+    try:
+        link.connect()
+        wait_for(lambda: new.answers, 10)
+        assert old.answers == []
+        assert new.answers == [Response(id=3, result="/chosen")]
+    finally:
+        link.close()
+
+
+def test_a_backend_that_died_before_the_window_asked_is_a_failed_start(
+    environment: Path,
+):
+    link = BackendLink()
+    try:
+        link.begin()
+        wait_for(lambda: link.attached)
+        pid = link.pid
+        assert pid is not None
+        os.kill(pid, signal.SIGKILL)
+        wait_for(lambda: not link.attached, 10)
+        with pytest.raises(BackendUnavailable, match="the server stopped"):
+            link.connect()
+        assert not link.attached
+        # Only a later try starts another.
+        link.connect()
+        assert link.attached
+    finally:
+        link.close()
+
+
+def test_the_failure_of_a_connection_begun_early_starts_no_second_backend(
+    environment: Path,
+):
+    starts = environment / "starts"
+    link = BackendLink(command=counted_exit(starts))
+    link.begin()
+    with pytest.raises(BackendUnavailable, match="the server stopped"):
+        link.connect()
+    assert starts.read_text() == "x"
+    # A Reload after it tries again.
+    with pytest.raises(BackendUnavailable, match="the server stopped"):
+        link.connect()
+    assert starts.read_text() == "xx"
+
+
+def test_a_connection_begun_early_uses_the_backend_that_is_already_running(
+    environment: Path,
+):
+    running = connect_backend()
+    starts = environment / "starts"
+    link = BackendLink(command=counted_exit(starts))
+    link.begin()
+    link.connect()
+    assert link.pid == running.pid
+    assert not starts.exists()
+    link.close()
 
 
 def test_a_data_directory_that_is_a_file_is_reported(

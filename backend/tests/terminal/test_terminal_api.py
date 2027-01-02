@@ -373,7 +373,10 @@ def test_code_session_routes_and_deletion_terminates_terminals(
             with pytest.raises(ProcessLookupError):
                 os.kill(pid, 0)
         assert client.get(f"/api/code/sessions/{data_a['id']}").status_code == 404
-        assert asyncio.run(app.state.code_sessions_store.get(data_a["id"])) is None
+        assert client.portal is not None
+        assert (
+            client.portal.call(app.state.code_sessions_store.get, data_a["id"]) is None
+        )
         assert project_a.is_dir()
         assert kept_file.read_text(encoding="utf-8") == "keep me"
 

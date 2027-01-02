@@ -1,6 +1,8 @@
 """The backend process: one per data directory, shared by windows and external clients."""
 
 import asyncio
+import gc
+import importlib
 import logging
 import os
 import signal
@@ -198,6 +200,15 @@ async def serve(control: Control, lock: int, previous_port: int) -> None:
         raise RuntimeError("the server stopped before it was ready")
 
 
+def load_app() -> None:
+    """Import the app with the collector paused: loading modules makes little garbage."""
+    gc.disable()
+    try:
+        importlib.import_module("verstehen.app")
+    finally:
+        gc.enable()
+
+
 def main() -> int:
     data_dir = shared_data_dir()
     lock = claim(data_dir)
@@ -216,6 +227,7 @@ def main() -> int:
         Advertisement(pid=os.getpid(), socket=str(control.path), port=previous_port),
     )
     try:
+        load_app()
         asyncio.run(serve(control, lock, previous_port))
     except (Exception, SystemExit) as error:
         logger.exception("The API server failed")
