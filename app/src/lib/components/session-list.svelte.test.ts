@@ -308,3 +308,9 @@ test('hovering_the_search_row_still_brightens_its_placeholder', async () => {
 	await search.hover();
 	await expect.poll(color).not.toBe(resting);
 });
+
+test('sidebar_lesson_links_only_preload_on_tap', async () => {
+	render(SessionList);
+	const link = page.getByRole('link', { name: /Linear Algebra/ });
+	await expect.element(link).toHaveAttribute('data-sveltekit-preload-data', 'tap');
+});

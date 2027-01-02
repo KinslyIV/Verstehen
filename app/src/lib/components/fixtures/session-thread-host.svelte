@@ -2,6 +2,7 @@
 	import { setPlanPanel, type PlanPanel } from '#lib/teaching/plan-panel.js';
 	import type { SessionDetail } from '#lib/api/client.js';
 	import type { SessionController } from '#lib/session/controller.svelte.js';
+	import type { PreloadedSession } from '#lib/session/preload.js';
 	import SessionThread from '../session-thread.svelte';
 
 	let {
@@ -11,7 +12,7 @@
 		onjump
 	}: {
 		id: string;
-		initial?: SessionDetail;
+		initial?: SessionDetail | PreloadedSession;
 		attach?: Pick<PlanPanel, 'attachFiles' | 'attachFolder'>;
 		onjump?: (jump: Parameters<PlanPanel['watch']>[1]) => void;
 	} = $props();

@@ -11,6 +11,7 @@
 	import AssistantMessage from '#lib/markdown/assistant-message.svelte';
 	import LearnerMessage from '#lib/markdown/learner-message.svelte';
 	import { SessionController } from '#lib/session/controller.svelte.js';
+	import type { PreloadedSession } from '#lib/session/preload.js';
 	import { clientMode } from '#lib/api/connection.js';
 	import OpenOnLaptop from '#lib/code/open-on-laptop.svelte';
 	import LazyView from '#lib/layout/lazy-view.svelte';
@@ -102,8 +103,11 @@
 	import RenameSession from './rename-session.svelte';
 	import { holdCleanup, scheduleCleanup } from '#lib/layout/idle-cleanup.js';
 	/** `problem` is the id of a teacher message that posed a problem: the thread opens scrolled to it. */
-	let { id, problem, initial }: { id: string; problem?: string; initial?: SessionDetail } =
-		$props();
+	let {
+		id,
+		problem,
+		initial
+	}: { id: string; problem?: string; initial?: SessionDetail | PreloadedSession } = $props();
 	const savedReferences = (details: unknown) =>
 		asObject(details)?.references as Reference[] | undefined;
 	const savedImages = (details: unknown) => asObject(details)?.images as UserImage[] | undefined;

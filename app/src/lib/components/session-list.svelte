@@ -439,6 +439,7 @@
 				<div class="flex min-h-8 items-center coarse:min-h-11">
 					<a
 						href={resolve('/(lesson)/session/[id]', { id: session.id })}
+						data-sveltekit-preload-data="tap"
 						class={cn(
 							'flex min-w-0 flex-1 items-center gap-2 rounded-md py-1.5 pr-1 text-[13px] leading-5 coarse:min-h-11',
 							isActive

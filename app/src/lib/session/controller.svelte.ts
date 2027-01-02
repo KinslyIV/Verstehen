@@ -56,6 +56,7 @@ import {
 	type DockDraft
 } from './composer-drafts.js';
 import { isLeaving } from './leaving-sessions.js';
+import { PRELOAD_FRESH_MS, type PreloadedSession } from './preload.js';
 import { SessionFilesController } from '#lib/files/store.svelte.js';
 import { SessionNotesController } from '#lib/files/notes.svelte.js';
 import { CodeDemosController } from '#lib/code/demos.svelte.js';
@@ -267,10 +268,11 @@ export class SessionController {
 	}
 
 	private preloaded: boolean;
+	private preloadedAt: number | null;
 
 	constructor(
 		readonly id: string,
-		initial?: SessionDetail,
+		initial?: SessionDetail | PreloadedSession,
 		private pollMs = 500,
 		private waitMaxMs = 30_000
 	) {
@@ -297,10 +299,12 @@ export class SessionController {
 		this.lastSavedDraft = composerDraftSignature(
 			savedDraft ?? { text: '', references: [], images: [] }
 		);
-		this.preloaded = initial !== undefined;
-		if (initial) {
-			this.adoptRecord(initial);
-			this.applyLoadedTurn(initial);
+		const initialRecord = initial && 'record' in initial ? initial.record : initial;
+		this.preloaded = initialRecord !== undefined;
+		this.preloadedAt = initial ? ('record' in initial ? initial.loadedAt : Date.now()) : null;
+		if (initialRecord) {
+			this.adoptRecord(initialRecord);
+			this.applyLoadedTurn(initialRecord);
 			this.loading = false;
 		}
 		this.stopDraftSync = $effect.root(() => {
@@ -721,8 +725,17 @@ export class SessionController {
 
 	async load(): Promise<void> {
 		try {
-			if (this.preloaded) this.preloaded = false;
-			else this.applyLoadedTurn(await this.refresh());
+			if (this.preloaded) {
+				const stale = this.preloadedAt !== null && Date.now() - this.preloadedAt > PRELOAD_FRESH_MS;
+				this.preloaded = false;
+				if (stale) {
+					if (!this.isCode && this.busy) void this.attach();
+					void this.synchronize();
+					return;
+				}
+			} else {
+				this.applyLoadedTurn(await this.refresh());
+			}
 			if (this.isCode) return;
 			if (this.busy) void this.attach();
 		} catch (error) {

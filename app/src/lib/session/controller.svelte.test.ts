@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { flushSync } from 'svelte';
 import { SessionController } from './controller.svelte';
+import { PRELOAD_FRESH_MS } from './preload.js';
 import { announcedDemos } from '#lib/jobs/lesson-demos.svelte.js';
 import {
 	COMPOSER_DRAFTS_STORAGE_KEY,
@@ -2369,4 +2370,58 @@ test('a_side_chat_picture_waits_for_the_first_lesson_step', async () => {
 		reason: 'Side chat opens once the lesson has started.'
 	});
 	expect(controller.side.pendingQuote).toBeUndefined();
+});
+
+test('fresh_preloaded_session_skips_refetch_on_load', async () => {
+	const fresh = new SessionController('one', { record: record(), loadedAt: Date.now() }, 1, 20);
+	try {
+		expect(fresh.loading).toBe(false);
+		await fresh.load();
+		expect(api.getSession).not.toHaveBeenCalled();
+	} finally {
+		fresh.dispose();
+	}
+});
+
+test('stale_preloaded_session_renders_immediately_and_resyncs_without_continuing_stale_snapshot', async () => {
+	const staleEntries = [questionBatch('one'), questionResult('one')];
+	const staleRecord: api.SessionDetail = { ...record(staleEntries), title: 'Old title' };
+	const freshReply: api.Entry = {
+		kind: 'assistant',
+		entry_id: 'a-fresh',
+		stop_reason: 'stop',
+		parts: [{ type: 'text', text: 'Updated reply' }]
+	};
+	const freshRecord: api.SessionDetail = {
+		...record([...staleEntries, freshReply]),
+		title: 'Fresh title'
+	};
+	let resolveRefresh!: (value: api.SessionDetail) => void;
+	vi.mocked(api.getSession).mockImplementation(
+		() => new Promise<api.SessionDetail>((resolve) => (resolveRefresh = resolve))
+	);
+
+	const stale = new SessionController(
+		'one',
+		{ record: staleRecord, loadedAt: Date.now() - PRELOAD_FRESH_MS - 500 },
+		1,
+		20
+	);
+	try {
+		expect(stale.loading).toBe(false);
+		expect(stale.record?.title).toBe('Old title');
+		await stale.load();
+		expect(api.getSession).toHaveBeenCalledTimes(1);
+		expect(api.postInput).not.toHaveBeenCalled();
+		expect(stale.record?.title).toBe('Old title');
+
+		resolveRefresh(freshRecord);
+		await vi.waitFor(() => {
+			expect(stale.record?.title).toBe('Fresh title');
+		});
+		expect(stale.entries.map((entry) => entry.entry_id)).toContain('a-fresh');
+		expect(api.postInput).not.toHaveBeenCalled();
+	} finally {
+		stale.dispose();
+	}
 });

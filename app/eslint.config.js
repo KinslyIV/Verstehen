@@ -18,8 +18,8 @@ const bareAbort = {
 const nativeSelect = {
 	selector: [
 		"SvelteElement[name.name='select']",
-		"CallExpression[callee.object.name='document'][callee.property.name='createElement'][arguments.0.value='select']",
-		"CallExpression[callee.object.name='document'][callee.property.value='createElement'][arguments.0.value='select']"
+		"CallExpression[callee.property.name='createElement'][arguments.0.value='select']",
+		"CallExpression[callee.property.value='createElement'][arguments.0.value='select']"
 	].join(', '),
 	message: 'Use #lib/components/ui/select/ in Svelte or ctx.ui.mountSelect in plugins.'
 };
