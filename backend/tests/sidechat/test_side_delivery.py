@@ -1,5 +1,6 @@
 import asyncio
 from collections.abc import Sequence
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -40,6 +41,7 @@ from verstehen.teaching.compaction import (
     compaction_cut_index,
     new_compaction_marker,
     serialize_for_summary,
+    text_chars,
 )
 
 START = datetime(2026, 1, 1, tzinfo=UTC)
@@ -213,8 +215,11 @@ def test_side_marker_projects_as_user_text_and_empty_ones_are_skipped():
 
 def test_side_context_fits_the_limit_minus_reserve_or_the_compaction_threshold():
     entries: list[Entry] = [UserEntry(text="x" * 4_000)]
-    assert side_context_fits(entries, "", 20_000, None)
-    assert not side_context_fits(entries, "", 17_000, None)
+    large = [UserEntry(text="x" * 80_000)]
+    assert side_context_fits(large, "", 36_384, None)
+    assert not side_context_fits(large, "", 36_383, None)
+    assert side_context_fits(entries, "", 1_999, None)
+    assert not side_context_fits(entries, "", 1_998, None)
     assert side_context_fits(entries, "", None, 1_001)
     assert not side_context_fits(entries, "", None, 999)
 
@@ -470,5 +475,81 @@ def test_side_marker_texts_reach_the_model_as_user_text(tmp_path: Path):
             assert str(prompts[-3]).startswith(
                 "Recorded learner–helper conversation update"
             )
+
+    asyncio.run(scenario())
+
+
+def many_live_captions() -> SideThread:
+    return thread(
+        *(
+            exchange(
+                "user",
+                f"Utterance {i:03d} with a short thought 💭",
+                i,
+                model="codex-live",
+            )
+            for i in range(260)
+        )
+    )
+
+
+def test_live_delivery_bounds_aggregate_envelopes_and_records_every_covered_exchange():
+    voice = many_live_captions()
+    quiet = thread(
+        exchange("assistant", "Another conversation", 261, model="codex-live"),
+        id="side_b",
+    )
+    markers = side_conversation_entries([], [voice, quiet], live_char_budget=1800)
+    assert sum(text_chars(marker.content) for marker in markers) <= 1800
+    assert (
+        "Utterance 000" in markers[0].content and "Utterance 259" in markers[0].content
+    )
+    assert (
+        "middle Live utterances omitted. The full transcript is in Side Chat."
+        in markers[0].content
+    )
+    assert [item["id"] for item in updates_of(markers[0])] == [
+        m.id for m in voice.messages
+    ]
+    later = side_conversation_entries(markers, [voice, quiet])
+    assert [
+        item["id"] for marker in [*markers[1:], *later] for item in updates_of(marker)
+    ] == [quiet.messages[0].id]
+    assert side_conversation_entries([*markers, *later], [voice, quiet]) == []
+
+
+def test_small_context_tightens_live_delivery_and_keeps_deferred_exchanges_pending(
+    tmp_path,
+):
+    async def scenario():
+        voice = many_live_captions()
+        async with stack(tmp_path, [], threads=[voice]) as s:
+            state = TurnState(
+                s.session_id, TurnInput(type="text", text="Continue"), s.runtime
+            )
+            state.entries.extend(await s.entries())
+            state.update_role()
+            resolved = await s.turn.resolver_service.resolve("teacher")
+            appends: list[Entry] = [UserEntry(text="Continue")]
+            state.resolved = replace(resolved, context_limit=8000)
+            used = 4000 - await s.turn.remaining_side_tokens(
+                state, [*state.entries, *appends]
+            )
+            state.resolved = replace(resolved, context_limit=2 * (used + 100))
+            deferred = await s.turn.side_appends(state, appends, [voice])
+            assert deferred == appends and not side_markers(state.entries)
+
+            state.resolved = replace(resolved, context_limit=2 * (used + 400))
+            delivered = await s.turn.side_appends(state, appends, [voice])
+            assert isinstance(delivered, list)
+            [marker] = side_markers(delivered)
+            assert text_chars(marker.content) <= 1600
+            assert len(updates_of(marker)) == 260
+            assert (
+                await s.turn.remaining_side_tokens(state, [*state.entries, *delivered])
+                >= 0
+            )
+            state.entries.extend(delivered)
+            assert await s.turn.side_updates(state.entries, state, [voice]) == []
 
     asyncio.run(scenario())

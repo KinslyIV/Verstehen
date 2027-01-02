@@ -2,7 +2,7 @@ import { createReadStream, existsSync, readdirSync, readFileSync, statSync } fro
 import path from 'node:path';
 import { playwright } from '@vitest/browser-playwright';
 import tailwindcss from '@tailwindcss/vite';
-import type { Connect } from 'vite';
+import { searchForWorkspaceRoot, type Connect } from 'vite';
 import { defineConfig, type Plugin } from 'vitest/config';
 import adapter from '@sveltejs/adapter-static';
 import { sveltekit } from '@sveltejs/kit/vite';
@@ -95,6 +95,13 @@ export default defineConfig({
 		})
 	],
 	server: {
+		// Tests of a built-in plugin's frontend import its files from the backend package.
+		fs: {
+			allow: [
+				searchForWorkspaceRoot(process.cwd()),
+				path.resolve(import.meta.dirname, '../backend/src')
+			]
+		},
 		proxy: {
 			'/api': {
 				target: `http://127.0.0.1:${process.env.VERSTEHEN_PORT ?? '8765'}`,
@@ -132,10 +139,15 @@ export default defineConfig({
 						'@xterm/addon-fit',
 						'@xterm/addon-web-links',
 						'@xterm/addon-webgl',
+						'@xterm/addon-image',
 						'bits-ui',
 						'paneforge',
 						'tailwind-variants',
 						'shiki',
+						'shiki/core',
+						'shiki/engine/javascript',
+						'shiki/langs',
+						'shiki/themes',
 						'pele',
 						'mode-watcher',
 						'@streamdown/cjk',

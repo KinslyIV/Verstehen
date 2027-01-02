@@ -3,7 +3,7 @@ import json
 import os
 import re
 import shutil
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Literal
 
@@ -86,8 +86,11 @@ class BrowserDownloadService:
     Shutdown cancels the task and reaps its driver process.
     """
 
-    def __init__(self, data_dir: Path):
+    def __init__(
+        self, data_dir: Path, on_downloaded: Callable[[], None] = lambda: None
+    ):
         self.data_dir = data_dir
+        self.on_downloaded = on_downloaded
         self.progress = BrowserDownloadProgress()
         self.task: asyncio.Task[None] | None = None
 
@@ -139,6 +142,7 @@ class BrowserDownloadService:
                 )
             self.progress.state = "complete"
             self.progress.percent = 100
+            self.on_downloaded()
         except asyncio.CancelledError:
             self.progress.state = "failed"
             self.progress.error = "Chromium download cancelled."

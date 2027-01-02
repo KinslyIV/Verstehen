@@ -116,12 +116,14 @@
 	data-testid="notes-panel"
 >
 	<div
-		class="flex shrink-0 flex-wrap items-center gap-0.5 border-b px-1.5 py-1 text-muted-foreground"
+		class="flex shrink-0 flex-wrap items-center gap-0.5 border-b px-1.5 py-0.5 text-muted-foreground coarse:py-1"
+		data-testid="notes-toolbar"
 	>
 		{#if files}
 			<Button
 				variant={showTree ? 'secondary' : 'ghost'}
 				size="icon-sm"
+				class="size-7"
 				aria-label="Toggle notes folders"
 				title={showTree ? 'Hide note folders' : 'Browse note folders'}
 				aria-pressed={showTree}
@@ -137,7 +139,7 @@
 			variant="ghost"
 			size="sm"
 			title="New note"
-			class="px-2 text-[13px]"
+			class="h-7 px-2 text-[13px]"
 			disabled={notes.busy}
 			onclick={() => void notes.newNote((path) => files?.refreshParent(path))}
 		>
@@ -147,7 +149,7 @@
 			variant="ghost"
 			size="sm"
 			title="Open note"
-			class="px-2 text-[13px]"
+			class="h-7 px-2 text-[13px]"
 			disabled={notes.busy}
 			onclick={() => void notes.openNote()}
 		>
@@ -160,7 +162,7 @@
 			<Button
 				variant="ghost"
 				size="sm"
-				class="px-2 text-[13px]"
+				class="h-7 px-2 text-[13px]"
 				title="Insert a math symbol (Ctrl+Shift+M)"
 				aria-keyshortcuts="Control+Shift+M"
 				onclick={openMathPicker}
@@ -170,7 +172,7 @@
 			<Button
 				variant="ghost"
 				size="sm"
-				class="px-2 text-[13px]"
+				class="h-7 px-2 text-[13px]"
 				title="Write or edit with AI (Ctrl+Shift+K)"
 				aria-keyshortcuts="Control+Shift+K"
 				onclick={openAi}
@@ -180,7 +182,7 @@
 			<Button
 				variant="ghost"
 				size="sm"
-				class="px-2 text-[13px]"
+				class="h-7 px-2 text-[13px]"
 				title="Extract this note's saved text into the knowledge graph"
 				disabled={notes.extract?.status === 'running' || draft.conflict}
 				onclick={() => void notes.extractActive()}

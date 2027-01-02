@@ -2,14 +2,16 @@ import asyncio
 import json
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Request, Response
 from pydantic import BaseModel
 from starlette.datastructures import UploadFile
 from starlette.formparsers import MultiPartException, MultiPartParser
 from starlette.responses import JSONResponse
 
+from verstehen.api.access import code_request_refusal
 from verstehen.api.deps import get_extraction_service
 from verstehen.api.sessions import ApiError
+from verstehen.graph.conversation_sources import ConversationSource
 from verstehen.graph.costs import GraphCostSummary
 from verstehen.graph.errors import GraphRefused
 from verstehen.graph.extraction_service import (
@@ -164,6 +166,25 @@ async def get_graph(graph_service: GraphServiceDependency):
 @router.get("/titles", response_model=GraphTitles)
 async def get_titles(graph_service: GraphServiceDependency):
     return await graph_service.titles()
+
+
+@router.get(
+    "/nodes/{node_id}/code-source",
+    response_model=ConversationSource,
+    responses={403: {"model": ApiError}},
+)
+async def get_code_source(
+    node_id: str,
+    session_id: str,
+    request: Request,
+    response: Response,
+    graph_service: GraphServiceDependency,
+):
+    refusal = code_request_refusal(request, request.app.state.settings)
+    if refusal is not None:
+        return JSONResponse({"error": refusal[1]}, status_code=refusal[0])
+    response.headers["Cache-Control"] = "no-store"
+    return await graph_service.conversation_source(node_id, session_id)
 
 
 @router.delete("/nodes/{id}", response_model=NodeDeleted)

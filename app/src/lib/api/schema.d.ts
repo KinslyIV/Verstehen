@@ -72,6 +72,45 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/background': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Read Background */
+		get: operations['read_background_api_background_get'];
+		/** Write Background */
+		put: operations['write_background_api_background_put'];
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/background/quit': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Quit Backend
+		 * @description Start quitting; the answer lists the unfinished work that stops `if-finished`.
+		 */
+		post: operations['quit_backend_api_background_quit_post'];
+		/** Cancel Quit */
+		delete: operations['cancel_quit_api_background_quit_delete'];
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/sync/push': {
 		parameters: {
 			query?: never;
@@ -477,6 +516,23 @@ export interface paths {
 		};
 		/** Get Titles */
 		get: operations['get_titles_api_graph_titles_get'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/graph/nodes/{node_id}/code-source': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Get Code Source */
+		get: operations['get_code_source_api_graph_nodes__node_id__code_source_get'];
 		put?: never;
 		post?: never;
 		delete?: never;
@@ -1827,6 +1883,74 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/code/sessions/{session_id}/demos': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** List Demos */
+		get: operations['list_demos_api_code_sessions__session_id__demos_get'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/code/sessions/{session_id}/demos/{demo_id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Get Demo */
+		get: operations['get_demo_api_code_sessions__session_id__demos__demo_id__get'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/code/integrations': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** List External Integrations */
+		get: operations['list_external_integrations_api_code_integrations_get'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/code/integrations/{agent}/{action}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Manage External Integration */
+		post: operations['manage_external_integration_api_code_integrations__agent___action__post'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/code/agent-turn': {
 		parameters: {
 			query?: never;
@@ -2493,6 +2617,76 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/accounts/custom': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** List Endpoints */
+		get: operations['list_endpoints_api_accounts_custom_get'];
+		put?: never;
+		/** Add Endpoint */
+		post: operations['add_endpoint_api_accounts_custom_post'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/accounts/custom/{account_id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		/** Update Endpoint */
+		put: operations['update_endpoint_api_accounts_custom__account_id__put'];
+		post?: never;
+		/** Remove Endpoint */
+		delete: operations['remove_endpoint_api_accounts_custom__account_id__delete'];
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/accounts/custom/{account_id}/model': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		/** Set Model Override */
+		put: operations['set_model_override_api_accounts_custom__account_id__model_put'];
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/accounts/custom/{account_id}/enabled-models': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		/** Set Enabled Models */
+		put: operations['set_enabled_models_api_accounts_custom__account_id__enabled_models_put'];
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -2512,7 +2706,7 @@ export interface components {
 			 * Kind
 			 * @enum {string}
 			 */
-			kind: 'fake' | 'claude_code' | 'chatgpt' | 'antigravity' | 'codex';
+			kind: 'fake' | 'claude_code' | 'chatgpt' | 'antigravity' | 'codex' | 'custom';
 			/** Label */
 			label: string;
 			/**
@@ -2673,6 +2867,48 @@ export interface components {
 			 * @default true
 			 */
 			codex: boolean;
+			/**
+			 * Custom
+			 * @default true
+			 */
+			custom: boolean;
+		};
+		/**
+		 * BackgroundStatus
+		 * @description `available` is only true for the shared desktop backend on Linux.
+		 */
+		BackgroundStatus: {
+			/**
+			 * Available
+			 * @default false
+			 */
+			available: boolean;
+			/**
+			 * Keep Running
+			 * @default false
+			 */
+			keep_running: boolean;
+			/**
+			 * Tray
+			 * @default off
+			 * @enum {string}
+			 */
+			tray: 'off' | 'shown' | 'missing';
+			/**
+			 * Unfinished
+			 * @default []
+			 */
+			unfinished: string[];
+			/**
+			 * Quit Pending
+			 * @default false
+			 */
+			quit_pending: boolean;
+		};
+		/** BackgroundUpdate */
+		BackgroundUpdate: {
+			/** Keep Running */
+			keep_running: boolean;
 		};
 		/** BinaryStatus */
 		BinaryStatus: {
@@ -2832,6 +3068,13 @@ export interface components {
 			signed_in: boolean;
 			sign_in?: components['schemas']['CodexSignIn'] | null;
 		};
+		/** ConversationSource */
+		ConversationSource: {
+			/** Excerpts */
+			excerpts: components['schemas']['SourceMessage'][][];
+			/** Missing Count */
+			missing_count: number;
+		};
 		/** CostTotals */
 		CostTotals: {
 			/**
@@ -2877,12 +3120,69 @@ export interface components {
 			/** Id */
 			id: string;
 		};
+		/**
+		 * CustomEndpoint
+		 * @description An endpoint as the client sees it: whether it has a key, never the key.
+		 */
+		CustomEndpoint: {
+			/** Id */
+			id: string;
+			/** Name */
+			name: string;
+			/** Base Url */
+			base_url: string;
+			/** Has Key */
+			has_key: boolean;
+			/** Model Ids */
+			model_ids: string[];
+			/** Models */
+			models: components['schemas']['EndpointModel'][];
+		};
 		/** DemoBrowser */
 		DemoBrowser: {
 			/** Path */
 			path?: string | null;
 			/** Source */
 			source?: ('setting' | 'path' | 'downloaded') | null;
+		};
+		/** DemoDetail */
+		DemoDetail: {
+			/** Id */
+			id: string;
+			/** Title */
+			title: string;
+			/**
+			 * State
+			 * @enum {string}
+			 */
+			state: 'checked' | 'unchecked' | 'rejected';
+			/** Error */
+			error: string | null;
+			/** Updated At */
+			updated_at: string;
+			/** Html */
+			html: string | null;
+		};
+		/** DemoItem */
+		DemoItem: {
+			/** Id */
+			id: string;
+			/** Title */
+			title: string;
+			/**
+			 * State
+			 * @enum {string}
+			 */
+			state: 'checked' | 'unchecked' | 'rejected';
+			/** Error */
+			error: string | null;
+			/** Updated At */
+			updated_at: string;
+		};
+		/** DemoList */
+		DemoList: {
+			/** Demos */
+			demos: components['schemas']['DemoItem'][];
 		};
 		/** Device */
 		Device: {
@@ -2940,6 +3240,55 @@ export interface components {
 		EnabledInput: {
 			/** Enabled */
 			enabled: boolean;
+		};
+		/** EnabledModelsInput */
+		EnabledModelsInput: {
+			/** Models */
+			models: string[];
+		};
+		/**
+		 * EndpointInput
+		 * @description The form. A blank key keeps the saved one, unless the address changed.
+		 */
+		EndpointInput: {
+			/** Name */
+			name: string;
+			/** Base Url */
+			base_url: string;
+			/** Api Key */
+			api_key?: string | null;
+			/**
+			 * Remove Key
+			 * @default false
+			 */
+			remove_key: boolean;
+			/**
+			 * Model Ids
+			 * @default
+			 */
+			model_ids: string;
+		};
+		/** EndpointModel */
+		EndpointModel: {
+			/** Id */
+			id: string;
+			/** Enabled */
+			enabled: boolean;
+			/** Context Limit */
+			context_limit: number;
+			/**
+			 * Context Source
+			 * @enum {string}
+			 */
+			context_source: 'default' | 'set' | 'reported';
+			/** Context Override */
+			context_override: number | null;
+			/** Thinking */
+			thinking: boolean;
+			/** Thinking Override */
+			thinking_override: boolean | null;
+			/** Reported Thinking */
+			reported_thinking: boolean;
 		};
 		/** EntryUsage */
 		EntryUsage: {
@@ -3270,6 +3619,8 @@ export interface components {
 			node_sessions: {
 				[key: string]: string[];
 			};
+			/** Code Source Ids */
+			code_source_ids?: string[];
 			/** Clusters */
 			clusters: components['schemas']['Cluster'][];
 			/** Positions */
@@ -3400,6 +3751,36 @@ export interface components {
 			status: 'pending' | 'running' | 'done' | 'warning' | 'failed';
 			/** Detail */
 			detail?: string | null;
+		};
+		/** IntegrationSettings */
+		IntegrationSettings: {
+			/** Agents */
+			agents: components['schemas']['IntegrationStatus'][];
+			/** Executable */
+			executable: string;
+			/** Data Dir */
+			data_dir: string;
+		};
+		/** IntegrationStatus */
+		IntegrationStatus: {
+			/**
+			 * Agent
+			 * @enum {string}
+			 */
+			agent: 'claude' | 'codex' | 'pi' | 'omp';
+			/**
+			 * State
+			 * @enum {string}
+			 */
+			state: 'disabled' | 'installed' | 'outdated' | 'repair_needed' | 'conflict';
+			/** Enabled */
+			enabled: boolean;
+			/** Available */
+			available: boolean;
+			/** Detail */
+			detail: string;
+			/** Hint */
+			hint: string;
 		};
 		/** InvalidSyncPayloadResponse */
 		InvalidSyncPayloadResponse: {
@@ -3907,6 +4288,8 @@ export interface components {
 				| 'turn-started'
 				| 'turn-settled'
 				| 'chats-changed'
+				| 'session-deleted'
+				| 'code-demos-changed'
 				| 'compaction-changed'
 				| 'jobs-changed'
 				| 'side-chats-changed'
@@ -3916,7 +4299,8 @@ export interface components {
 				| 'sync-changed'
 				| 'sync-status-changed'
 				| 'plugins-changed'
-				| 'plugin-message';
+				| 'plugin-message'
+				| 'background-changed';
 			/**
 			 * Session Id
 			 * @default
@@ -3935,6 +4319,7 @@ export interface components {
 			/** Topic */
 			topic?: string | null;
 			data?: components['schemas']['JsonValue'];
+			demo?: components['schemas']['ShownDemo'] | null;
 		};
 		/** ObjectiveCoverage */
 		ObjectiveCoverage: {
@@ -3998,6 +4383,18 @@ export interface components {
 			current?: components['schemas']['JsonValue'];
 			/** Error */
 			error?: string | null;
+		};
+		/**
+		 * OverrideInput
+		 * @description Replaces one model's corrections; None removes that correction.
+		 */
+		OverrideInput: {
+			/** Model */
+			model: string;
+			/** Context Limit */
+			context_limit?: number | null;
+			/** Thinking */
+			thinking?: boolean | null;
 		};
 		/** OverrideSwitch */
 		OverrideSwitch: {
@@ -4415,6 +4812,15 @@ export interface components {
 			images?: components['schemas']['UserImage'][];
 			/** Answered At */
 			answered_at: string;
+		};
+		/** QuitRequest */
+		QuitRequest: {
+			/**
+			 * Mode
+			 * @default if-finished
+			 * @enum {string}
+			 */
+			mode: 'if-finished' | 'when-finished' | 'now';
 		};
 		/** RecentFoldersList */
 		RecentFoldersList: {
@@ -5053,6 +5459,8 @@ export interface components {
 			file_access?: components['schemas']['FileAccessSettings'];
 			/** Compaction Limit */
 			compaction_limit?: number | null;
+			/** Live Idle Minutes */
+			live_idle_minutes?: number;
 		};
 		/** SettingsStatus */
 		SettingsStatus: {
@@ -5081,8 +5489,20 @@ export interface components {
 			file_access?: components['schemas']['FileAccessSettings'];
 			/** Compaction Limit */
 			compaction_limit?: number | null;
+			/** Live Idle Minutes */
+			live_idle_minutes?: number;
 			/** File Access Error */
 			file_access_error?: string | null;
+		};
+		/**
+		 * ShownDemo
+		 * @description A Code demo that has just passed its check, named so a window can tell the learner.
+		 */
+		ShownDemo: {
+			/** Id */
+			id: string;
+			/** Title */
+			title: string;
 		};
 		/** SideAnchor */
 		SideAnchor: {
@@ -5263,6 +5683,15 @@ export interface components {
 			import_path?: string | null;
 			/** Instructions */
 			instructions?: string | null;
+		};
+		/** SourceMessage */
+		SourceMessage: {
+			/** Role */
+			role: string;
+			/** Text */
+			text: string;
+			/** Matched */
+			matched: boolean;
 		};
 		/** SourceOrganization */
 		SourceOrganization: {
@@ -5627,6 +6056,7 @@ export interface components {
 		/**
 		 * TerminalColors
 		 * @description A full terminal color scheme: strict #rrggbb colors and the 16 ANSI palette entries.
+		 *     Without `selection_foreground`, selected text keeps its own colors.
 		 */
 		TerminalColors: {
 			/** Background */
@@ -5637,6 +6067,8 @@ export interface components {
 			cursor: string;
 			/** Selection Background */
 			selection_background: string;
+			/** Selection Foreground */
+			selection_foreground?: string | null;
 			/** Palette */
 			palette: string[];
 		};
@@ -5658,6 +6090,17 @@ export interface components {
 			 */
 			font_size: number;
 			/**
+			 * Bold Weight
+			 * @default 700
+			 * @enum {integer}
+			 */
+			bold_weight: 500 | 600 | 700;
+			/**
+			 * Bright Bold
+			 * @default true
+			 */
+			bright_bold: boolean;
+			/**
 			 * Ligatures
 			 * @default false
 			 */
@@ -5667,6 +6110,11 @@ export interface components {
 			 * @default false
 			 */
 			gpu_rendering: boolean;
+			/**
+			 * Scrollback Lines
+			 * @default 10000
+			 */
+			scrollback_lines: number;
 			/**
 			 * Screen Reader
 			 * @default false
@@ -6190,6 +6638,112 @@ export interface operations {
 				};
 				content: {
 					'application/json': components['schemas']['HTTPValidationError'];
+				};
+			};
+		};
+	};
+	read_background_api_background_get: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Successful Response */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['BackgroundStatus'];
+				};
+			};
+		};
+	};
+	write_background_api_background_put: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['BackgroundUpdate'];
+			};
+		};
+		responses: {
+			/** @description Successful Response */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['BackgroundStatus'];
+				};
+			};
+			/** @description Validation Error */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HTTPValidationError'];
+				};
+			};
+		};
+	};
+	quit_backend_api_background_quit_post: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['QuitRequest'];
+			};
+		};
+		responses: {
+			/** @description Successful Response */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['BackgroundStatus'];
+				};
+			};
+			/** @description Validation Error */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HTTPValidationError'];
+				};
+			};
+		};
+	};
+	cancel_quit_api_background_quit_delete: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Successful Response */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['BackgroundStatus'];
 				};
 			};
 		};
@@ -7941,6 +8495,75 @@ export interface operations {
 				};
 				content: {
 					'application/json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	get_code_source_api_graph_nodes__node_id__code_source_get: {
+		parameters: {
+			query: {
+				session_id: string;
+			};
+			header?: never;
+			path: {
+				node_id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Successful Response */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ConversationSource'];
+				};
+			};
+			/** @description Bad Request */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Forbidden */
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Not Found */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Conflict */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Validation Error */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HTTPValidationError'];
 				};
 			};
 		};
@@ -13387,6 +14010,175 @@ export interface operations {
 			};
 		};
 	};
+	list_demos_api_code_sessions__session_id__demos_get: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				session_id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Successful Response */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['DemoList'];
+				};
+			};
+			/** @description Not Found */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Validation Error */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HTTPValidationError'];
+				};
+			};
+		};
+	};
+	get_demo_api_code_sessions__session_id__demos__demo_id__get: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				session_id: string;
+				demo_id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Successful Response */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['DemoDetail'];
+				};
+			};
+			/** @description Not Found */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Validation Error */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HTTPValidationError'];
+				};
+			};
+		};
+	};
+	list_external_integrations_api_code_integrations_get: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Successful Response */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['IntegrationSettings'];
+				};
+			};
+			/** @description Forbidden */
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Not Found */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	manage_external_integration_api_code_integrations__agent___action__post: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				agent: 'claude' | 'codex' | 'pi' | 'omp';
+				action: 'install' | 'disable' | 'repair' | 'update';
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Successful Response */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['IntegrationStatus'];
+				};
+			};
+			/** @description Forbidden */
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Not Found */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Validation Error */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HTTPValidationError'];
+				};
+			};
+		};
+	};
 	agent_turn_api_code_agent_turn_post: {
 		parameters: {
 			query?: never;
@@ -15617,6 +16409,355 @@ export interface operations {
 			};
 			/** @description Service Unavailable */
 			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	list_endpoints_api_accounts_custom_get: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Successful Response */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['CustomEndpoint'][];
+				};
+			};
+			/** @description Bad Request */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Not Found */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Bad Gateway */
+			502: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	add_endpoint_api_accounts_custom_post: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['EndpointInput'];
+			};
+		};
+		responses: {
+			/** @description Successful Response */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['CustomEndpoint'];
+				};
+			};
+			/** @description Bad Request */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Not Found */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Validation Error */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HTTPValidationError'];
+				};
+			};
+			/** @description Bad Gateway */
+			502: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	update_endpoint_api_accounts_custom__account_id__put: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				account_id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['EndpointInput'];
+			};
+		};
+		responses: {
+			/** @description Successful Response */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['CustomEndpoint'];
+				};
+			};
+			/** @description Bad Request */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Not Found */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Validation Error */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HTTPValidationError'];
+				};
+			};
+			/** @description Bad Gateway */
+			502: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	remove_endpoint_api_accounts_custom__account_id__delete: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				account_id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Successful Response */
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			/** @description Bad Request */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Not Found */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Validation Error */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HTTPValidationError'];
+				};
+			};
+			/** @description Bad Gateway */
+			502: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	set_model_override_api_accounts_custom__account_id__model_put: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				account_id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['OverrideInput'];
+			};
+		};
+		responses: {
+			/** @description Successful Response */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['CustomEndpoint'];
+				};
+			};
+			/** @description Bad Request */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Not Found */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Validation Error */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HTTPValidationError'];
+				};
+			};
+			/** @description Bad Gateway */
+			502: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	set_enabled_models_api_accounts_custom__account_id__enabled_models_put: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				account_id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['EnabledModelsInput'];
+			};
+		};
+		responses: {
+			/** @description Successful Response */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['CustomEndpoint'];
+				};
+			};
+			/** @description Bad Request */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Not Found */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Validation Error */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HTTPValidationError'];
+				};
+			};
+			/** @description Bad Gateway */
+			502: {
 				headers: {
 					[name: string]: unknown;
 				};

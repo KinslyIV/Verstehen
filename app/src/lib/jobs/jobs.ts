@@ -3,6 +3,23 @@ import { asObject } from '#lib/questions/question-input.js';
 
 export type JobKind = JobRecord['kind'];
 
+export function sideJobQuestion(job: JobRecord): string | undefined {
+	if (!job.tool_call_id.startsWith('verstehen-side:')) return;
+	return job.tool_call_id.split(':', 3)[1] || undefined;
+}
+
+export function sideJobMarker(job: JobRecord): Entry | undefined {
+	if (job.status !== 'done' || !job.result || !job.id) return;
+	return {
+		kind: 'marker',
+		entry_id: `side_result_${job.id}`,
+		marker_type: 'subagent-steer',
+		content: '',
+		display: true,
+		details: { kind: job.kind, result: job.result }
+	};
+}
+
 export const JOB_KINDS: readonly JobKind[] = ['research', 'demo', 'visual', 'pdf'];
 
 export const dispatchLabel: Record<JobKind, string> = {
@@ -27,6 +44,12 @@ export function jobTitle(job: JobRecord): string {
 	const input = asObject(job.input);
 	if (job.kind === 'pdf' && typeof input?.path === 'string')
 		return input.path.split(/[\\/]/).pop() || workerLabel.pdf;
+	if (sideJobQuestion(job)) {
+		const title = job.kind === 'demo' && job.status === 'done' && asObject(job.result)?.title;
+		return typeof title === 'string' && title.trim()
+			? title.trim()
+			: `Side Chat · ${workerLabel[job.kind]}`;
+	}
 	const text = input?.title ?? input?.question ?? input?.brief;
 	return typeof text === 'string' && text.trim() ? text.trim() : workerLabel[job.kind];
 }
@@ -34,13 +57,14 @@ export function jobTitle(job: JobRecord): string {
 export const providerLabel: Record<string, string> = {
 	chatgpt: 'ChatGPT',
 	claude_code: 'Claude Code',
-	codex: 'Codex'
+	codex: 'Codex',
+	custom: 'Custom endpoint'
 };
 
 /** LearnHarness's `planCostLabel` for unpriced runs: the plan name, else a dash. */
 export function jobCostLabel(job: JobRecord): string {
 	const kind = job.usage?.account_kind;
-	return kind === 'chatgpt' || kind === 'codex' ? providerLabel[kind] : '—';
+	return kind === 'chatgpt' || kind === 'codex' || kind === 'custom' ? providerLabel[kind] : '—';
 }
 
 export function totalCostLabel(jobs: JobRecord[]): string {
@@ -208,15 +232,13 @@ export function reduceDemoBridgeState(state: DemoBridgeState, data: unknown): De
 	return state;
 }
 
-/** How far above and below the transcript viewport a demo frame stays loaded: twice its height. */
+/** How far above and below the transcript viewport a demo frame stays loaded: its height. */
 export function demoLoadMargin(viewportHeight: number): string {
-	return `${Math.round(viewportHeight * 2)}px 0px`;
+	return `${Math.round(viewportHeight)}px 0px`;
 }
 
-/** A demo frame's error ends with the frame; its measured height stays so the layout does not move. */
-export function resetDemoFrameError(state: DemoBridgeState): DemoBridgeState {
-	return state.error === null ? state : { ...state, error: null };
-}
+/** A card must stay near this long before its frame starts, so a quick scroll starts nothing. */
+export const DEMO_NEAR_MS = 150;
 
 /** Whether a demo card keeps its iframe mounted: near the viewport, or zoomed (never unloaded). */
 export function demoFrameMounted(near: boolean, zoomed: boolean): boolean {

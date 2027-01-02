@@ -9,7 +9,7 @@ import {
 	saveConnection,
 	type ServerConnection
 } from './connection';
-import type { components, operations } from './schema';
+import type { components, operations, paths } from './schema';
 
 export type SessionDetail = components['schemas']['SessionDetail'];
 export type SessionItem = components['schemas']['SessionItem'];
@@ -39,6 +39,7 @@ export type CodexSignIn = components['schemas']['CodexSignIn'];
 export type SignInStatus = components['schemas']['SignInStatus'];
 export type GraphSnapshot = components['schemas']['GraphSnapshot'];
 export type GraphTitles = components['schemas']['GraphTitles'];
+export type ConversationSource = components['schemas']['ConversationSource'];
 export type GraphNode = components['schemas']['GraphNode'];
 export type GraphChain = components['schemas']['GraphChain'];
 export type GraphRenderSettings = components['schemas']['GraphRenderSettings'];
@@ -80,6 +81,8 @@ export type PromptSegments = components['schemas']['PromptSegments'];
 export type PluginInfo = components['schemas']['PluginInfo'];
 export type PluginList = components['schemas']['PluginList'];
 export type CodeSessionDetail = components['schemas']['CodeSessionDetail'];
+export type CodeDemoItem = components['schemas']['DemoItem'];
+export type CodeDemoDetail = components['schemas']['DemoDetail'];
 export type TerminalAgent = components['schemas']['TerminalAgent'];
 export type PaneKind = TerminalAgent['kind'];
 export type ReconciledLayout = components['schemas']['ReconciledLayout'];
@@ -232,6 +235,23 @@ export async function pairDevice(
 
 export async function health(): Promise<{ status: string; desktop?: boolean }> {
 	return requestJson('/api/health');
+}
+
+export type BackgroundStatus = components['schemas']['BackgroundStatus'];
+export type QuitMode = components['schemas']['QuitRequest']['mode'];
+
+export async function getBackground(): Promise<BackgroundStatus> {
+	return requestJson('/api/background');
+}
+export async function setKeepRunning(keep_running: boolean): Promise<BackgroundStatus> {
+	return requestJson('/api/background', { method: 'PUT', json: { keep_running } });
+}
+/** Quits the background backend, closing its windows; `if-finished` only when nothing is unfinished. */
+export async function quitBackground(mode: QuitMode): Promise<BackgroundStatus> {
+	return requestJson('/api/background/quit', { method: 'POST', json: { mode } });
+}
+export async function cancelQuit(): Promise<BackgroundStatus> {
+	return requestJson('/api/background/quit', { method: 'DELETE' });
 }
 export async function listSessions(signal?: AbortSignal): Promise<SessionItem[]> {
 	return (await requestJson<{ sessions: SessionItem[] }>('/api/sessions', { signal })).sessions;
@@ -762,6 +782,45 @@ export async function setModelSlot(
 export async function setSessionModel(id: string, model: ModelPick): Promise<void> {
 	await requestSettled(sessionPath(id), { method: 'PATCH', json: { model } });
 }
+export type CustomEndpoint = components['schemas']['CustomEndpoint'];
+export type EndpointInput = components['schemas']['EndpointInput'];
+export type OverrideInput = components['schemas']['OverrideInput'];
+
+export function listCustomEndpoints(): Promise<CustomEndpoint[]> {
+	return requestJson('/api/accounts/custom');
+}
+
+export function saveCustomEndpoint(body: EndpointInput, id?: string): Promise<CustomEndpoint> {
+	return requestJson(
+		id ? `/api/accounts/custom/${encodeURIComponent(id)}` : '/api/accounts/custom',
+		{
+			method: id ? 'PUT' : 'POST',
+			json: body
+		}
+	);
+}
+
+export function updateCustomModel(id: string, body: OverrideInput): Promise<CustomEndpoint> {
+	return requestJson(`/api/accounts/custom/${encodeURIComponent(id)}/model`, {
+		method: 'PUT',
+		json: body
+	});
+}
+
+export function setCustomEndpointEnabledModels(
+	id: string,
+	models: string[]
+): Promise<CustomEndpoint> {
+	return requestJson(`/api/accounts/custom/${encodeURIComponent(id)}/enabled-models`, {
+		method: 'PUT',
+		json: { models }
+	});
+}
+
+export async function removeCustomEndpoint(id: string): Promise<void> {
+	await requestSettled(`/api/accounts/custom/${encodeURIComponent(id)}`, { method: 'DELETE' });
+}
+
 export async function listChatGPTAccounts(): Promise<Account[]> {
 	return requestJson('/api/accounts/chatgpt');
 }
@@ -998,6 +1057,13 @@ export async function getGraph(signal?: AbortSignal): Promise<GraphSnapshot> {
 }
 export async function getGraphTitles(signal?: AbortSignal): Promise<GraphTitles> {
 	return requestJson('/api/graph/titles', { signal });
+}
+export async function getGraphCodeSource(
+	nodeId: string,
+	sessionId: string
+): Promise<ConversationSource> {
+	const query = new URLSearchParams({ session_id: sessionId });
+	return requestJson(`/api/graph/nodes/${encodeURIComponent(nodeId)}/code-source?${query}`);
 }
 /** Saves the layout; resolves with the graph revision the save produced. */
 export async function putGraphPositions(
@@ -1241,6 +1307,17 @@ export async function restoreCodeSession(
 ): Promise<ReconciledLayout> {
 	return requestJson(`${codeSessionPath(id)}/restore`, { method: 'POST', json: {}, signal });
 }
+export async function listCodeDemos(id: string, signal?: AbortSignal): Promise<CodeDemoItem[]> {
+	return (await requestJson<{ demos: CodeDemoItem[] }>(`${codeSessionPath(id)}/demos`, { signal }))
+		.demos;
+}
+export async function getCodeDemo(
+	id: string,
+	demoId: string,
+	signal?: AbortSignal
+): Promise<CodeDemoDetail> {
+	return requestJson(`${codeSessionPath(id)}/demos/${encodeURIComponent(demoId)}`, { signal });
+}
 export async function listTerminalAgents(signal?: AbortSignal): Promise<TerminalAgent[]> {
 	return (await requestJson<{ agents: TerminalAgent[] }>('/api/terminal/agents', { signal }))
 		.agents;
@@ -1257,13 +1334,36 @@ export function terminalWebSocketUrl(
 	return size ? `${path}?cols=${size.cols}&rows=${size.rows}` : path;
 }
 
+export function liveWebSocketUrl(sessionId: string): string {
+	const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+	return `${protocol}//${window.location.host}/api/sessions/${encodeURIComponent(sessionId)}/live`;
+}
+
+export type TerminalFontStyle =
+	'regular' | 'italic' | `${'medium' | 'semibold' | 'bold'}${'' | '-italic'}`;
+
 export async function getTerminalFontFile(
 	family: string,
-	style: 'bold' | 'italic' | 'bold-italic' | 'regular' = 'regular'
+	style: TerminalFontStyle = 'regular'
 ): Promise<ArrayBuffer> {
 	const query = `family=${encodeURIComponent(family)}&style=${style}`;
 	const response = await request(`/api/terminal/font-file?${query}`);
 	return response.arrayBuffer();
+}
+
+export type ExternalIntegration = components['schemas']['IntegrationStatus'];
+export type ExternalIntegrationAction =
+	paths['/api/code/integrations/{agent}/{action}']['post']['parameters']['path']['action'];
+
+export function listExternalIntegrations(): Promise<components['schemas']['IntegrationSettings']> {
+	return requestJson('/api/code/integrations');
+}
+
+export function manageExternalIntegration(
+	agent: ExternalIntegration['agent'],
+	action: ExternalIntegrationAction
+): Promise<ExternalIntegration> {
+	return requestJson(`/api/code/integrations/${agent}/${action}`, { method: 'POST' });
 }
 
 export type TransferPreview = components['schemas']['TransferPreview'];

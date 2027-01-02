@@ -57,7 +57,7 @@
 							class="mr-4 inline-block min-w-5 text-right text-muted-foreground select-none"
 							aria-hidden="true">{start + i}</span
 						>{/if}{#each line as token, j (j)}<span
-							style:color={token.color}
+							style:color={token.htmlStyle?.color}
 							style:--shiki-dark={token.htmlStyle?.['--shiki-dark']}>{token.content}</span
 						>{/each}</span
 				>{/each}</code

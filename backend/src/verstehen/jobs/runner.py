@@ -21,13 +21,15 @@ from verstehen.jobs.workers.admission import AdmittedModel, WorkerAdmission
 from verstehen.jobs.workers.common import RequestUsage, add_usage, run_cpu
 from verstehen.jobs.workers.demo import run_demo_builder
 from verstehen.jobs.workers.headless import NO_BROWSER, DemoRunnerProvider
-from verstehen.jobs.workers.pdf import probe_pdf, run_pdf_reader
+from verstehen.jobs.workers.pdf import run_pdf_reader
 from verstehen.jobs.workers.pdf_figure import PdfFigureSource
+from verstehen.jobs.workers.pdf_ops import probe_pdf
 from verstehen.jobs.workers.research import run_researcher
 from verstehen.jobs.workers.search import choose_search
 from verstehen.jobs.workers.source_search import find_job_sources
 from verstehen.jobs.workers.visual import run_visual_maker
 from verstehen.memory import reclaim_pdf_memory
+from verstehen.pdf.client import pdf_worker
 from verstehen.providers.credentials import CredentialsStore
 from verstehen.providers.policy import ProviderPolicy
 from verstehen.providers.resolve import (
@@ -49,6 +51,7 @@ from verstehen.store.jobs import (
     JobSource,
     JobsStore,
     JobUsage,
+    side_job_question,
 )
 from verstehen.store.session_files import SessionFilesStore
 from verstehen.store.settings import SettingsStore
@@ -75,6 +78,12 @@ KIND_ROLE: dict[JobKind, ModelRole] = {
     "demo": "demoBuilder",
     "visual": "visualMaker",
     "pdf": "pdfReader",
+}
+SIDE_ASSESSMENT_ACTIVITY: dict[JobKind, str] = {
+    "research": "searching sources",
+    "demo": "building demo",
+    "visual": "building figure",
+    "pdf": "reading PDF",
 }
 PROGRESS_INTERVAL = 5.0
 AbortOutcome = Literal["aborted", "not_found", "not_running", "session_required"]
@@ -156,8 +165,13 @@ class JobRunner:
         notify_changed: Callable[[str], None],
         provider_events: bool = False,
         session_files_store: SessionFilesStore | None = None,
+        side_tutoring: Callable[[str], Awaitable[tuple[str, bool]]] | None = None,
+        side_output_violation: Callable[[str, str], Awaitable[str | None]]
+        | None = None,
     ):
         self.session_files_store = session_files_store
+        self.side_tutoring = side_tutoring
+        self.side_output_violation = side_output_violation
         self.jobs_store = jobs_store
         self.settings_store = settings_store
         self.resolver_service = resolver_service
@@ -178,6 +192,10 @@ class JobRunner:
         self.figures: dict[str, PreparedImage] = {}
         self.images_lock = asyncio.Lock()
         self.closing = False
+
+    @property
+    def busy(self) -> bool:
+        return bool(self.live)
 
     def is_live(self, job_id: str) -> bool:
         return job_id in self.live
@@ -218,7 +236,8 @@ class JobRunner:
             return "not_running"
         await self.reconcile(check_sources=True)
         self.notify_changed(job.session_id)
-        await self.wake_session(job.session_id)
+        if not side_job_question(job.tool_call_id):
+            await self.wake_session(job.session_id)
         return "aborted"
 
     async def reconcile(self, check_sources: bool = False) -> None:
@@ -298,7 +317,13 @@ class JobRunner:
         await self.save_progress(job, JobPatch(usage=usage))
         await self.changed(job.id)
 
+        side_job = side_job_question(job.tool_call_id) is not None
+
         async def on_activity(activity: str) -> None:
+            if side_job and self.side_tutoring:
+                _, assessment_open = await self.side_tutoring(job.session_id)
+                if assessment_open:
+                    activity = SIDE_ASSESSMENT_ACTIVITY[job.kind]
             if await self.save_progress(job, JobPatch(activity=activity)):
                 await self.changed(job.id)
 
@@ -311,6 +336,9 @@ class JobRunner:
             "on_usage": on_usage,
             "model_settings": resolved.settings,
         }
+        if side_job and self.side_tutoring:
+            instructions, _ = await self.side_tutoring(job.session_id)
+            callbacks["tutoring_instructions"] = instructions
         async with model:
             match job.kind:
                 case "research":
@@ -320,7 +348,7 @@ class JobRunner:
                         for engine, key in self.credentials_store.search_keys().items()
                         if key
                     }
-                    return await run_researcher(
+                    result = await run_researcher(
                         ResearchInput.model_validate(job.input),
                         model,
                         search=choose_search(
@@ -331,22 +359,36 @@ class JobRunner:
                     )
                 case "demo":
                     settings = await self.settings_store.read()
-                    return await run_demo_builder(
+                    result = await run_demo_builder(
                         DemoInput.model_validate(job.input),
                         model,
                         runner=self.demo_runner_provider(settings.demo_browser),
                         **callbacks,
                     )
                 case "visual":
-                    return await self.run_visual(job, model, resolved, callbacks)
+                    result = await self.run_visual(job, model, resolved, callbacks)
                 case "pdf":
                     access = await self.source_access(job)
-                    return await run_pdf_reader(
+                    result = await run_pdf_reader(
                         PdfInput.model_validate(job.input),
                         model,
                         access=access,
                         **callbacks,
                     )
+
+        if side_job and self.side_output_violation:
+            match result:
+                case ResearchResult(brief=brief, sources=sources):
+                    output = "\n".join([brief, *(source.title for source in sources)])
+                case PdfResult(brief=brief):
+                    output = brief
+                case VisualResult(notes=notes, svg=svg):
+                    output = "\n".join(filter(None, (notes, svg)))
+                case DemoResult(notes=notes, html=html, title=title):
+                    output = "\n".join(filter(None, (notes, html, title)))
+            if violation := await self.side_output_violation(job.session_id, output):
+                return await self.refuse(job, violation)
+        return result
 
     async def resolve_worker(self, job: JobRecord) -> ResolvedModel:
         try:
@@ -380,11 +422,11 @@ class JobRunner:
         try:
             access = await self.source_access(job, source)
             if job.kind == "pdf":
-                await run_cpu(probe_pdf, access.resolve(path))
+                await pdf_worker.run(probe_pdf, access.resolve(path))
             else:
                 visual = VisualInput.model_validate(job.input)
                 if visual.pdf:
-                    await run_cpu(check_pdf_page, path, visual.pdf.page, access)
+                    await pdf_worker.run(check_pdf_page, path, visual.pdf.page, access)
                 else:
                     await run_cpu(check_learner_image, path, access)
         except (OSError, ValueError, RuntimeError) as error:
@@ -556,7 +598,9 @@ class JobRunner:
             result=result.model_dump(mode="json"),
             status="error" if failed else "done",
             activity="failed" if failed else "finished",
-            delivery=JobDelivery(kind="result", status="pending"),
+            delivery=None
+            if side_job_question(job.tool_call_id)
+            else JobDelivery(kind="result", status="pending"),
         )
         if failed:
             patch.error = error or failure_reason(result)
@@ -570,7 +614,7 @@ class JobRunner:
             return
         await self.clean_sources()
         self.workers.pop(job.id, None)
-        await self.changed(job.id, wake=True)
+        await self.changed(job.id, wake=side_job_question(job.tool_call_id) is None)
 
     async def publish(
         self, job: JobRecord, patch: JobPatch, figure: PreparedImage | None

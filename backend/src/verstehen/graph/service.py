@@ -1,8 +1,11 @@
+import asyncio
 from collections.abc import Awaitable, Callable
 from contextlib import nullcontext
 
 from pydantic import BaseModel
 
+from verstehen.graph.code_transcripts import load_code_session_history
+from verstehen.graph.conversation_sources import ConversationSource, conversation_source
 from verstehen.graph.costs import GraphCostSummary, graph_cost_summary
 from verstehen.graph.deletion import (
     DeleteMode,
@@ -12,6 +15,7 @@ from verstehen.graph.deletion import (
 )
 from verstehen.graph.errors import GraphRefused
 from verstehen.graph.extraction_service import ExtractionService
+from verstehen.graph.model import derive_view, get_graph
 from verstehen.graph.organization import (
     FolderDeletionScope,
     FolderHoldsSources,
@@ -87,6 +91,38 @@ class GraphService:
 
     async def titles(self) -> GraphTitles:
         return graph_titles(await self.sessions_store.list())
+
+    async def conversation_source(
+        self, node_id: str, session_id: str
+    ) -> ConversationSource:
+        session = await self.sessions_store.get(session_id)
+        if session is None or session.kind != "code":
+            raise GraphRefused("No such Code source", 404, "not_found")
+        view = derive_view(get_graph(await self.graph_store.read()))
+        node = next((node for node in view.nodes if node.id == node_id), None)
+        points = [
+            point
+            for point in (node.provenance if node else [])
+            if point.session_id == session_id
+        ]
+        if not points:
+            raise GraphRefused("No such Code source", 404, "not_found")
+        message_ids = {point.message_id for point in points if point.message_id}
+        if not message_ids:
+            return ConversationSource(excerpts=[], missing_count=0)
+        history = await load_code_session_history(
+            session_id,
+            self.extraction_service.conversations_store,
+            self.extraction_service.external_conversations_store,
+            embedded_fallback=True,
+        )
+        return await asyncio.to_thread(
+            conversation_source,
+            message_ids,
+            history.conversations,
+            history.retained,
+            history.paused,
+        )
 
     async def session_folder_id(self, session_id: str) -> str | None:
         ledger = await self.graph_store.read()

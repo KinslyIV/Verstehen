@@ -1,0 +1,10 @@
+[
+	{
+		"role": "teacher",
+		"text": "A derivative describes how quickly a quantity changes. What do you already know about slope?"
+	},
+	{
+		"role": "teacher",
+		"text": "The tangent line is a local approximation."
+	}
+]

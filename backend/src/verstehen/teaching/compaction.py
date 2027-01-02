@@ -106,13 +106,14 @@ def estimate_context_tokens(
     ), index
 
 
+def context_budget(context_limit: int) -> int:
+    """The window left for input: the reserve never takes more than half a small one."""
+    return max(1, context_limit - min(COMPACTION_RESERVE_TOKENS, context_limit // 2))
+
+
 def effective_limit(setting: int | None, context_limit: int | None) -> int:
     limit = DEFAULT_COMPACTION_LIMIT if setting is None else setting
-    return (
-        limit
-        if context_limit is None
-        else min(limit, max(1, context_limit - COMPACTION_RESERVE_TOKENS))
-    )
+    return limit if context_limit is None else min(limit, context_budget(context_limit))
 
 
 def has_model_content(entry: Entry) -> bool:
@@ -195,7 +196,11 @@ def compaction_cut_index(
     entries: Sequence[Entry],
     model: ModelIdentity | None = None,
     keep_recent_tokens: int = KEEP_RECENT_TOKENS,
+    *,
+    context_limit: int | None = None,
 ) -> int:
+    if context_limit is not None:
+        keep_recent_tokens = min(keep_recent_tokens, context_budget(context_limit) // 2)
     start = max(0, kept_index(entries, active_compaction(entries)))
     visible = [
         (index, entry)

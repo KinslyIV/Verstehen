@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import { parseJson } from '#lib/questions/question-core.js';
 	import { plugins } from '#lib/plugins/plugins.svelte.js';
 	import { mountSurface } from '#lib/plugins/surface.js';
@@ -10,8 +11,20 @@
 		name,
 		args,
 		result,
-		stopped
-	}: { name: string; args: unknown; result?: ToolResult; stopped: boolean } = $props();
+		stopped,
+		sessionId = '',
+		toolCallId = ''
+	}: {
+		name: string;
+		args: unknown;
+		result?: ToolResult;
+		stopped: boolean;
+		sessionId?: string;
+		toolCallId?: string;
+	} = $props();
+	/** A card born without its result sees it arrive; one born with it comes from the saved lesson. */
+	const startedPending = untrack(() => !result);
+	const arrived = $derived(startedPending && Boolean(result));
 	const input = $derived(typeof args === 'string' ? args : JSON.stringify(args, null, 2));
 	const status = $derived(
 		!result ? (stopped ? 'Stopped' : 'Running…') : result.is_error ? 'Failed' : 'Done'
@@ -38,7 +51,14 @@
 		const tool = JSON.parse(toolState);
 		return mountSurface(
 			container,
-			(child, signal) => current.mount(child, { ...tool, signal }),
+			(child, signal) =>
+				current.mount(child, {
+					...tool,
+					signal,
+					sessionId: untrack(() => sessionId),
+					toolCallId: untrack(() => toolCallId),
+					arrived: untrack(() => arrived)
+				}),
 			(message) => {
 				console.error('Tool renderer failed', message);
 				failed = current;

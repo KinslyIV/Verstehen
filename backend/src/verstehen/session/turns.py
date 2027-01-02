@@ -45,7 +45,6 @@ from verstehen.session.projection import (
 )
 from verstehen.session.results import Refused
 from verstehen.session.runtime import (
-    AttachedFilesState,
     RuntimeRegistry,
     SessionRuntime,
     TurnRun,
@@ -62,8 +61,10 @@ from verstehen.session.syllabi import (
 from verstehen.session.titles import TitleService
 from verstehen.session.tool_results import saved_tool_result
 from verstehen.sidechat.delivery import (
+    LIVE_CHAR_BUDGET,
+    MIN_LIVE_CHAR_BUDGET,
     SIDE_CONTEXT_BUDGET_ERROR,
-    side_context_fits,
+    side_context_capacity,
     side_conversation_entries,
 )
 from verstehen.store.entries import (
@@ -83,10 +84,10 @@ from verstehen.store.entries import (
     UserImage,
 )
 from verstehen.store.graph import GraphStore
-from verstehen.store.jobs import JobRecord
+from verstehen.store.jobs import JobRecord, side_job_question
 from verstehen.store.model_identity import ModelIdentity
 from verstehen.store.rewinds import RemovedContent, RewindsStore, unused_id
-from verstehen.store.session_files import AttachedPath, SessionFilesStore
+from verstehen.store.session_files import SessionFilesStore
 from verstehen.store.sessions import Session, SessionKind, SessionsStore
 from verstehen.store.settings import Settings, SettingsStore, ToolSettings
 from verstehen.store.side_chats import SideThread
@@ -97,7 +98,6 @@ from verstehen.teaching.chat import (
     PROPOSE_SETTINGS_TOOL,
     build_chat,
 )
-from verstehen.teaching.compaction import active_compaction
 from verstehen.teaching.delivery import needs_send_to_user
 from verstehen.teaching.files.read import image_blobs_exist
 from verstehen.teaching.files.tools import file_tools
@@ -656,22 +656,28 @@ class TurnService:
         entries: list[Entry],
         state: TurnState,
         threads: list[SideThread] | None = None,
+        *,
+        live_char_budget: int = LIVE_CHAR_BUDGET,
     ) -> list[MarkerEntry]:
         if has_unresolved_question(entries):
             return []
         if threads is None:
             threads = await self.side_threads(state.session_id)
         removed = await self.rewinds_store.removed(state.session_id)
-        return side_conversation_entries(entries, threads, removed)
+        return side_conversation_entries(
+            entries, threads, removed, live_char_budget=live_char_budget
+        )
 
-    async def fits_side_context(self, state: TurnState, entries: list[Entry]) -> bool:
+    async def remaining_side_tokens(
+        self, state: TurnState, entries: list[Entry]
+    ) -> int:
         assert state.resolved is not None
         instructions = await self.turn_instructions(
             state.session_id, state.role, entries=entries
         )
         compaction_limit = await self.settings_store.read_compaction_limit()
         request = [entry for entry in entries if entry.entry_id not in state.dropped]
-        return side_context_fits(
+        return side_context_capacity(
             request,
             instructions,
             state.resolved.context_limit,
@@ -679,15 +685,56 @@ class TurnService:
             state.resolved.identity,
         )
 
+    async def fitting_side_updates(
+        self,
+        state: TurnState,
+        history: list[Entry],
+        appends: Sequence[Entry],
+        threads: list[SideThread] | None = None,
+        *,
+        turn_start: bool = False,
+    ) -> list[MarkerEntry] | None:
+        def request(updates: list[MarkerEntry]) -> list[Entry]:
+            ordered = (
+                with_updates(state.input, appends, updates)
+                if turn_start
+                else [*appends, *updates]
+            )
+            return [*history, *ordered]
+
+        base = [*history, *appends]
+        updates = await self.side_updates(base, state, threads)
+        if (
+            not updates
+            or await self.remaining_side_tokens(state, request(updates)) >= 0
+        ):
+            return updates
+        typed = await self.side_updates(base, state, threads, live_char_budget=0)
+        if updates == typed:
+            return None
+        remaining = await self.remaining_side_tokens(state, request(typed))
+        if remaining < 0:
+            return None if typed else []
+        # Token estimation rounds each marker up, which the final fit check accounts for.
+        budget = min(LIVE_CHAR_BUDGET, remaining * 4)
+        while budget >= MIN_LIVE_CHAR_BUDGET:
+            compact = await self.side_updates(
+                base, state, threads, live_char_budget=budget
+            )
+            remaining = await self.remaining_side_tokens(state, request(compact))
+            if remaining >= 0:
+                return compact
+            budget += remaining * 4
+        return typed
+
     async def side_appends(
         self, state: TurnState, appends: list[Entry], threads: list[SideThread]
     ) -> Refused | list[Entry]:
-        updates = await self.side_updates([*state.entries, *appends], state, threads)
-        if not updates:
-            return appends
-        ordered = with_updates(state.input, appends, updates)
-        if await self.fits_side_context(state, [*state.entries, *ordered]):
-            return ordered
+        updates = await self.fitting_side_updates(
+            state, state.entries, appends, threads, turn_start=True
+        )
+        if updates is not None:
+            return with_updates(state.input, appends, updates)
         if state.input.type == "steers":
             return Refused(400, {"error": SIDE_CONTEXT_BUDGET_ERROR})
         return appends
@@ -740,7 +787,6 @@ class TurnService:
         prepared_entries = before_compaction
         while True:
             resolved_role = state.role
-            threads = await self.side_threads(state.session_id)
             async with state.runtime.lock:
                 if state.runtime.deleted:
                     return Refused(404, {"error": "Not found"})
@@ -772,6 +818,7 @@ class TurnService:
                         await self.save_without_turn(state, appends)
                         return None
                 if state.role == resolved_role:
+                    threads = await self.side_threads(state.session_id)
                     with_side = await self.side_appends(state, appends, threads)
                     if isinstance(with_side, Refused):
                         return with_side
@@ -788,7 +835,6 @@ class TurnService:
     async def build_agent(self, state: TurnState) -> None:
         assert state.resolved is not None
         role = state.role
-        await self.sync_attached_files(state)
         instructions = await self.turn_instructions(
             state.session_id, role, entries=state.entries
         )
@@ -800,8 +846,11 @@ class TurnService:
         waiting = [
             job
             for job in jobs
-            if job.status == "running"
-            or (job.delivery and job.delivery.status == "pending")
+            if side_job_question(job.tool_call_id) is None
+            and (
+                job.status == "running"
+                or (job.delivery and job.delivery.status == "pending")
+            )
         ]
         if waiting:
             instructions += (
@@ -853,68 +902,6 @@ class TurnService:
                 state.resolved.model,
             )
 
-    async def sync_attached_files(self, state: TurnState) -> None:
-        """Keep the turn's initial attached files in instructions; append mid-session changes."""
-        roots = (
-            await self.session_files_store.roots(
-                state.session_id, include_portable=True
-            )
-            if self.session_files_store
-            else []
-        )
-        compaction = active_compaction(state.entries)
-        key = (state.role, compaction.entry_id if compaction is not None else None)
-        current = state.runtime.attached_files
-        if current is None or current.prefix_key != key:
-            state.runtime.attached_files = AttachedFilesState(
-                prefix_key=key,
-                initial_roots=list(roots),
-                announced_roots=list(roots),
-            )
-            return
-        prev_keys = {(item.kind, item.path) for item in current.announced_roots}
-        next_keys = {(item.kind, item.path) for item in roots}
-        added = [item for item in roots if (item.kind, item.path) not in prev_keys]
-        removed = [
-            item
-            for item in current.announced_roots
-            if (item.kind, item.path) not in next_keys
-        ]
-        if not added and not removed:
-            current.announced_roots = list(roots)
-            return
-        sections = ["[Attached session files updated]"]
-        if added:
-            sections.append(
-                "Added (inspect read-only with ls, read, find, grep, pdf and visual):\n"
-                + "\n".join(
-                    f"- {item.kind.capitalize()}: {item.path}" for item in added
-                )
-            )
-        if removed:
-            sections.append(
-                "Removed (no longer attached to this session):\n"
-                + "\n".join(
-                    f"- {item.kind.capitalize()}: {item.path}" for item in removed
-                )
-            )
-        if state.first_appended_id is not None:
-            anchor_id: str | None = state.first_appended_id
-            before = True
-        else:
-            anchor_id = next(
-                (
-                    entry.entry_id
-                    for entry in reversed(state.entries)
-                    if entry.entry_id not in state.dropped
-                ),
-                None,
-            )
-            before = False
-        if anchor_id is not None:
-            current.updates.append((anchor_id, before, "\n".join(sections)))
-        current.announced_roots = list(roots)
-
     async def turn_instructions(
         self,
         session_id: str,
@@ -922,7 +909,7 @@ class TurnService:
         *,
         entries: Sequence[Entry] | None = None,
     ) -> str:
-        """The role's prompt, then attached files, folder instructions, and any linked syllabus block."""
+        """The role's prompt, then folder instructions and any linked syllabus block."""
         brief = None
         if self.syllabus_service is not None and role in (
             "prober",
@@ -956,13 +943,6 @@ class TurnService:
         )
         if role == "practice":
             instructions += PRACTICE_V2_ADDENDUM
-        pinned = self.runtimes.get(session_id).attached_files
-        roots = (
-            pinned.initial_roots
-            if pinned is not None and pinned.prefix_key[0] == role
-            else None
-        )
-        instructions += await self.attached_files_block(session_id, roots=roots)
         instructions += folder_instructions_block(
             await self.graph_store.folder_instructions(session_id)
         )
@@ -991,25 +971,6 @@ class TurnService:
         )
         return handoff_text(brief.teaching_style) if brief else HANDOFF_TEXT
 
-    async def attached_files_block(
-        self, session_id: str, *, roots: Sequence[AttachedPath] | None = None
-    ) -> str:
-        """The session's attached paths for the agent; empty when none, so prompts stay cached."""
-        if roots is None:
-            roots = (
-                await self.session_files_store.roots(session_id, include_portable=True)
-                if self.session_files_store
-                else []
-            )
-        if not roots:
-            return ""
-        lines = [f"- {item.kind.capitalize()}: {item.path}" for item in roots]
-        return (
-            "\n\n---\n\n## Attached session files\n"
-            "These local paths are attached to this session. Inspect them read-only "
-            "with ls, read, find, grep, pdf and visual.\n" + "\n".join(lines)
-        )
-
     async def build_role_agent(
         self,
         state: TurnState,
@@ -1024,6 +985,8 @@ class TurnService:
             accepts_images=config.model.profile.get("supports_image_input", True),
             session_files_store=self.session_files_store,
             session_id=state.session_id,
+            allow_other_sessions=role == "chat",
+            read_session_by_id=self.sessions_store.get,
         )
         dispatcher = JobDispatcher(
             state.session_id,
@@ -1205,10 +1168,8 @@ class TurnService:
             jobs_allowed=jobs_allowed,
             question_pending=has_unresolved_question(history),
         )
-        side_question = await self.side_updates([*history, *taken], state)
-        if side_question and not await self.fits_side_context(
-            state, [*history, *taken, *side_question]
-        ):
+        side_question = await self.fitting_side_updates(state, history, taken)
+        if side_question is None:
             delivery.release(state.run)
             raise ValueError(SIDE_CONTEXT_BUDGET_ERROR)
         taken.extend(side_question)
@@ -1265,18 +1226,12 @@ class TurnService:
         reply = progress.reply
         assert state.resolved is not None
         model = state.resolved.identity
-        file_updates = (
-            tuple(state.runtime.attached_files.updates)
-            if state.runtime.attached_files is not None
-            else ()
-        )
         history = to_llm_messages(
             state.entries,
             model=model,
             drops=state.dropped,
             data_dir=self.data_dir,
             accepts_images=state.resolved.accepts_images,
-            file_updates=file_updates,
         )
         async with state.agent.iter(
             message_history=history,

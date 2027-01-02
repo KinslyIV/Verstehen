@@ -6,12 +6,15 @@
 	import { ArrowLeft, Check, ChevronRight, Monitor, Moon, Sun } from '@lucide/svelte';
 	import { setMode, userPrefersMode } from 'mode-watcher';
 	import SettingsSwitch from './settings-switch.svelte';
+	import SettingsBackground from './settings-background.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { clientMode } from '#lib/api/connection.js';
 	import { Slider } from '#lib/components/ui/slider/index.js';
 	import { adaptiveQuestionLayout } from '#lib/layout/adaptive-question-layout.svelte.js';
 	import { returnPath } from '#lib/layout/return-path.svelte.js';
 	import { layout } from '#lib/layout/tiers.svelte.js';
+	import { compactMode } from '#lib/layout/compact-mode.svelte.js';
+	import { lessonDemoPlacement } from '#lib/layout/lesson-demo-placement.svelte.js';
 	import {
 		MAX_REM,
 		MIN_REM,
@@ -32,6 +35,7 @@
 	import SettingsNotes from './settings-notes.svelte';
 	import SettingsLearnHarness from './settings-learnharness.svelte';
 	import SettingsTerminal from './settings-terminal.svelte';
+	import SettingsExternalAgents from './settings-external-agents.svelte';
 	import SettingsPlugins from './settings-plugins.svelte';
 
 	let {
@@ -48,7 +52,12 @@
 	const groups = [
 		{
 			label: 'Workspace',
-			items: ['Appearance', 'Lesson', 'Graph', ...(remote ? [] : (['Notes', 'Terminal'] as const))]
+			items: [
+				'Appearance',
+				'Lesson',
+				'Graph',
+				...(remote ? [] : (['Notes', 'Terminal', 'External Agents'] as const))
+			]
 		},
 		{ label: 'Tutor', items: ['Models', 'Accounts', 'Prompts', 'Tools'] },
 		{ label: 'System', items: remote ? ['Connection'] : ['Plugins', 'Sync', 'LearnHarness'] }
@@ -82,7 +91,7 @@
 			return;
 		}
 		pageSection = item;
-		const target = `${resolve('/settings')}?section=${item.toLowerCase()}`;
+		const target = `${resolve('/settings')}?section=${encodeURIComponent(item.toLowerCase())}`;
 		// eslint-disable-next-line svelte/no-navigation-without-resolve
 		await goto(target, { replace: !phone, reset: false });
 	}
@@ -90,6 +99,10 @@
 		pageSection = null;
 		await goto(resolve('/settings'), { replaceState: true });
 	}
+	const placements = [
+		{ value: 'conversation', label: 'Conversation' },
+		{ value: 'panel', label: 'Side panel' }
+	] as const;
 	const themes = [
 		{ value: 'dark', label: 'Dark', icon: Moon },
 		{ value: 'light', label: 'Light', icon: Sun },
@@ -165,6 +178,48 @@
 					class="shrink-0"
 				/>
 			</div>
+			{#if compactMode.slim}
+				<div
+					class="mt-8 flex max-w-md items-center justify-between gap-4"
+					data-testid="compact-mode-row"
+				>
+					<div>
+						<h3 id="compact-mode" class="text-sm font-medium">Compact mode</h3>
+						<p class="text-sm text-muted-foreground">
+							The sidebar and the top bar hide, and slide over the page when your pointer reaches
+							the left or top edge.
+						</p>
+					</div>
+					<SettingsSwitch
+						aria-labelledby="compact-mode"
+						checked={compactMode.on}
+						onCheckedChange={(on) => compactMode.set(on)}
+						class="shrink-0"
+					/>
+				</div>
+			{/if}
+			<div class="mt-8 max-w-md" role="group" aria-labelledby="lesson-demos-in">
+				<h3 id="lesson-demos-in" class="text-sm font-medium">Show lesson demos in</h3>
+				<p class="text-sm text-muted-foreground">
+					Where demos and notebooks of a lesson run: in the conversation, or beside it in the side
+					panel.
+				</p>
+				<div class="mt-3 flex w-fit gap-1 rounded-xl bg-muted p-1" data-testid="lesson-demos-in">
+					{#each placements as choice (choice.value)}
+						<Button
+							variant="ghost"
+							class="text-muted-foreground aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:shadow-sm"
+							aria-pressed={lessonDemoPlacement.choice === choice.value}
+							onclick={() => lessonDemoPlacement.set(choice.value)}
+						>
+							{choice.label}
+						</Button>
+					{/each}
+				</div>
+			</div>
+		{/if}
+		{#if !remote}
+			<SettingsBackground />
 		{/if}
 	{:else if active === 'Models'}
 		<SettingsModels />
@@ -180,6 +235,8 @@
 		<SettingsNotes />
 	{:else if active === 'Terminal'}
 		<SettingsTerminal />
+	{:else if active === 'External Agents'}
+		<SettingsExternalAgents />
 	{:else if active === 'Plugins'}
 		{#if mode === 'dialog'}
 			<SettingsPlugins
@@ -237,7 +294,7 @@
 		</div>
 	</div>
 {:else}
-	<div class="min-h-svh">
+	<div class="min-h-svh" data-app-frame>
 		<header
 			class="flex h-16 items-center border-b px-6 max-md:h-[calc(3rem+var(--safe-top))] max-md:px-2 max-md:pt-(--safe-top)"
 		>

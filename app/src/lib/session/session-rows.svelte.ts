@@ -1,3 +1,4 @@
+import { ABORTED } from '#lib/abort.js';
 import { SvelteSet } from 'svelte/reactivity';
 import { getSessionItem, listSessions, type SessionItem } from '#lib/api/client.js';
 
@@ -38,7 +39,7 @@ export class SessionRows {
 	}
 
 	dispose(): void {
-		this.lifetime.abort();
+		this.lifetime.abort(ABORTED);
 	}
 
 	private async drain(): Promise<void> {

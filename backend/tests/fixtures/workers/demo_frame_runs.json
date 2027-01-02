@@ -1,0 +1,200 @@
+[
+  {
+    "name": "a clean demo",
+    "html": "<!doctype html><title>t</title><p id=o>hello</p><script>document.getElementById('o').textContent='ok'</script>",
+    "ok": true,
+    "needles": []
+  },
+  {
+    "name": "new Function",
+    "html": "<script>new Function('return 1')()</script>",
+    "ok": false,
+    "needles": [
+      "unsafe-eval"
+    ]
+  },
+  {
+    "name": "an http script",
+    "html": "<script src=\"http://example.invalid/lib.js\"></script>",
+    "ok": false,
+    "needles": [
+      "http://example.invalid/lib.js"
+    ]
+  },
+  {
+    "name": "an http image",
+    "html": "<img src=\"http://example.invalid/x.png\">",
+    "ok": false,
+    "needles": [
+      "http://example.invalid/x.png"
+    ]
+  },
+  {
+    "name": "an http fetch",
+    "html": "<script>fetch('http://example.invalid/data.json').catch(() => {})</script>",
+    "ok": false,
+    "needles": [
+      "http://example.invalid/data.json"
+    ]
+  },
+  {
+    "name": "localStorage",
+    "html": "<script>localStorage.getItem('k')</script>",
+    "ok": false,
+    "needles": [
+      "localStorage"
+    ]
+  },
+  {
+    "name": "a console error in the frame",
+    "html": "<script>console.error('framed boom')</script>",
+    "ok": false,
+    "needles": [
+      "framed boom"
+    ]
+  },
+  {
+    "name": "an uncaught error in the frame",
+    "html": "<script>throw new Error('framed uncaught')</script>",
+    "ok": false,
+    "needles": [
+      "framed uncaught"
+    ]
+  },
+  {
+    "name": "a web page in a nested frame",
+    "html": "<iframe src=\"https://example.invalid/page\"></iframe>",
+    "ok": false,
+    "needles": [
+      "Content Security Policy"
+    ]
+  },
+  {
+    "name": "a probe of one expression",
+    "html": "<p>slope</p>",
+    "probe": "document.querySelector('p').textContent;",
+    "probe_result": "slope",
+    "ok": true,
+    "needles": []
+  },
+  {
+    "name": "a probe reading a demo global named value",
+    "html": "<script>let value = 42;</script>",
+    "probe": "() => value",
+    "probe_result": 42,
+    "ok": true,
+    "needles": []
+  },
+  {
+    "name": "a probe returning an object literal",
+    "html": "<p>x</p>",
+    "probe": "{count: 3, label: 'ok'};",
+    "probe_result": {
+      "count": 3,
+      "label": "ok"
+    },
+    "ok": true,
+    "needles": []
+  },
+  {
+    "name": "a probe that moves a slider",
+    "html": "<body style=\"margin:0;background:#fff\"><canvas id=c width=600 height=100 style=\"display:block\"></canvas><input id=s type=range min=0 max=100 value=10><output id=v>10</output><script>const ctx=c.getContext('2d');function draw(){ctx.clearRect(0,0,600,100);ctx.fillStyle='rgb(0,128,0)';ctx.fillRect(0,0,s.value*6,100);v.textContent=s.value}s.oninput=()=>requestAnimationFrame(draw);draw()</script>",
+    "probe": "async () => { s.value = 80; s.dispatchEvent(new Event('input')); await new Promise((resolve) => setTimeout(resolve, 200)); return v.textContent }",
+    "probe_result": "80",
+    "screenshot": {
+      "height": 720,
+      "cut": false,
+      "pixel": [
+        300,
+        50,
+        [
+          0,
+          128,
+          0
+        ]
+      ]
+    },
+    "ok": true,
+    "needles": []
+  },
+  {
+    "name": "a throwing probe",
+    "html": "<p>x</p>",
+    "probe": "() => { throw new Error('probe boom') }",
+    "screenshot": {
+      "height": 720,
+      "cut": false
+    },
+    "ok": false,
+    "needles": [
+      "probe failed:",
+      "probe boom"
+    ]
+  },
+  {
+    "name": "a probe with a syntax error",
+    "html": "<p>x</p>",
+    "probe": "1 +",
+    "screenshot": {
+      "height": 720,
+      "cut": false
+    },
+    "ok": false,
+    "needles": [
+      "probe failed:",
+      "SyntaxError"
+    ]
+  },
+  {
+    "name": "a probe returning an object that contains itself",
+    "html": "<p>x</p>",
+    "probe": "() => { const node = {}; node.parent = node; return node }",
+    "screenshot": {
+      "height": 720,
+      "cut": false
+    },
+    "ok": false,
+    "needles": [
+      "probe failed:",
+      "circular structure"
+    ]
+  },
+  {
+    "name": "a tall demo",
+    "html": "<body style=\"margin:0;background:#fff\"><div style=\"height:1000px\"></div><div style=\"height:100px;background:rgb(0,0,255)\"></div>",
+    "screenshot": {
+      "height": 1100,
+      "cut": false,
+      "pixel": [
+        10,
+        1050,
+        [
+          0,
+          0,
+          255
+        ]
+      ]
+    },
+    "ok": true,
+    "needles": []
+  },
+  {
+    "name": "a demo taller than the screenshot",
+    "html": "<body style=\"margin:0;background:#fff\"><div style=\"height:1900px\"></div><div style=\"height:100px;background:rgb(0,0,255)\"></div>",
+    "screenshot": {
+      "height": 1600,
+      "cut": true,
+      "pixel": [
+        10,
+        1590,
+        [
+          255,
+          255,
+          255
+        ]
+      ]
+    },
+    "ok": true,
+    "needles": []
+  }
+]

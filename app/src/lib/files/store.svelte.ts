@@ -1,3 +1,4 @@
+import { ABORTED } from '#lib/abort.js';
 import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 import {
 	attachFolderFiles,
@@ -18,6 +19,7 @@ import {
 	type SessionViewerState,
 	type TreeEntry
 } from '#lib/api/client.js';
+import type { PdfPlace } from './pdf-state.js';
 import { fileName, isInsideRoots } from './preview.js';
 
 export const MAX_OPEN_TABS = 12;
@@ -58,6 +60,8 @@ export class SessionFilesController {
 	private busyCount = 0;
 	error = $state<string | null>(null);
 	notice = $state<string | null>(null);
+	/** Where each PDF tab is within its page, kept so that a reopened viewer lands there. */
+	private places: Record<string, PdfPlace> = {};
 	/** Bumped whenever a page jump is requested for `jump.path`. */
 	jump = $state.raw<{ path: string; page: number; token: number } | null>(null);
 	readonly directories = new SvelteMap<string, DirectoryState>();
@@ -407,9 +411,19 @@ export class SessionFilesController {
 		await this.expandDir(root, directory);
 	}
 
+	placeOf(path: string): PdfPlace | null {
+		return this.places[path] ?? null;
+	}
+
+	keepPlace(path: string, place: PdfPlace): void {
+		this.places[path] = place;
+	}
+
 	/** Opens or activates a file's tab, closing the oldest inactive tab at the cap. */
 	openTab(path: string, options: { page?: number } = {}): void {
 		this.narrowTreeOpen = false;
+		// An asked-for page starts at its top.
+		if (options.page !== undefined) delete this.places[path];
 		const existing = this.tabs.find((tab) => tab.path === path);
 		if (existing) {
 			if (options.page !== undefined) existing.page = options.page;
@@ -429,6 +443,7 @@ export class SessionFilesController {
 		const index = this.tabs.findIndex((tab) => tab.path === path);
 		if (index < 0) return;
 		this.tabs = this.tabs.filter((tab) => tab.path !== path);
+		delete this.places[path];
 		if (this.activePath === path)
 			this.activePath = (this.tabs[index] ?? this.tabs.at(-1))?.path ?? null;
 		this.saveSoon(0);
@@ -508,6 +523,6 @@ export class SessionFilesController {
 
 	dispose(): void {
 		void this.flush();
-		this.lifetime.abort();
+		this.lifetime.abort(ABORTED);
 	}
 }

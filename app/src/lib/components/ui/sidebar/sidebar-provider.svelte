@@ -7,13 +7,15 @@
 		SIDEBAR_WIDTH,
 		SIDEBAR_WIDTH_ICON
 	} from './constants.js';
-	import { setSidebar } from './context.svelte.js';
+	import { setSidebar, type SidebarStateProps } from './context.svelte.js';
 	import type { HTMLAttributes } from 'svelte/elements';
 
 	let {
 		ref = $bindable(null),
 		open = $bindable(true),
 		onOpenChange = () => {},
+		floating,
+		ignoresShortcut,
 		class: className,
 		style,
 		children,
@@ -21,6 +23,8 @@
 	}: WithElementRef<HTMLAttributes<HTMLDivElement>> & {
 		open?: boolean;
 		onOpenChange?: (open: boolean) => void;
+		floating?: SidebarStateProps['floating'];
+		ignoresShortcut?: SidebarStateProps['ignoresShortcut'];
 	} = $props();
 
 	const sidebar = setSidebar({
@@ -31,6 +35,12 @@
 
 			// This sets the cookie to keep the sidebar state.
 			document.cookie = `${SIDEBAR_COOKIE_NAME}=${open}; path=/; max-age=${SIDEBAR_COOKIE_MAX_AGE}`;
+		},
+		get floating() {
+			return floating;
+		},
+		get ignoresShortcut() {
+			return ignoresShortcut;
 		}
 	});
 </script>

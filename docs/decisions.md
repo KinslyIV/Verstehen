@@ -14,6 +14,410 @@ constraint. A new decision replaces the one it contradicts. History lives in git
 Orchestrator decisions made during implementation wait here, each with what was decided, the
 alternative, and the consequence, until the user reviews them at the end of the milestone.
 
+**Live integration ([plan](plans/live-integration.md)).**
+
+- Distinct handoffs wait for the in-flight consultation or typed answer and keep their originating
+  step. Running them concurrently would contend for the same Side Chat thread.
+- An on-demand screenshot uses the selected Side Chat model's catalog capability to choose
+  direct image input or the Vision slot. A runtime profile check would allow the provider to
+  pick the route but can disagree with the capability Verstehen shows for the selected model.
+- Side Chat workers and Vision receive the redacted open assessments and apply a deterministic
+  check for explicit disclosures before presenting output. Side Chat job inputs go through the
+  same check before a job becomes visible, and progress during an open assessment uses generic
+  worker activity. Prompt instructions alone would allow an artifact, progress update, or Vision
+  response to bypass the tutoring boundary.
+- Keep one active Live call per desktop backend. Concurrent voice calls would contend for the
+  microphone and Codex voice session.
+
+**Demo testing ([plan](plans/demo-testing.md)).** Choices made where the plan was silent:
+
+- After a restart, `test_demo` with no document, or with `before` and `after`, starts from the saved
+  demo's newest copy, which may be older than the lost draft. Only `show_demo` with the title alone is
+  refused. Alternative: refuse `test_demo` too; as it is, an agent may test an older copy than it thinks.
+- A sandboxed probe gets 30 s in Playwright too (it had no limit); lesson probes keep none there.
+- A sandboxed probe is wrapped as one expression after dropping trailing semicolons, so several
+  statements are a syntax error in both Qt and Playwright.
+- The demo's height is measured once, at 1280x720, and the screenshot is taken 0.5 s after resizing.
+  A layout sized in `vh` is photographed at the new height.
+- The builder's final verification asks for no screenshot: its model never sees that run.
+
+**Keep running in the background** ([how it works](architecture/frontend-shell.md#keep-running-the-tray-and-quitting);
+LearnHarness has no desktop app). Choices made where the brief was silent:
+
+- The switch sits in **Settings → Appearance** and is never synced. Alternative: its own System
+  section. Consequence: no new section for one row.
+- **Quit now** overrides unfinished work but never an unsaved note: a window that cannot save stays
+  and the quit is given up. Alternative: force everything. Consequence: a second step after a
+  conflict. If a window never answers within 60 s, a forced quit stops the backend anyway (leaving that unresponsive window process to be closed by the user).
+- A waiting quit can be called off (**Don't quit**), and opening a window calls it off.
+  Alternative: final once chosen. Consequence: reopening the app never gets closed under the learner.
+- The desktop action passes `--notify`, so a refusal shows as a notification. Alternative: silent.
+- A Quit click on a menu drawn before work began only redraws the menu. Alternative: refuse with a
+  notification. Consequence: the learner picks from the busy choices.
+- The menu is rebuilt when the bar asks and when a quit changes, not on each change of work.
+  Alternative: poll. Consequence: a bar that caches the menu may show stale lines until reopened.
+- Memory is released 60 s after the last window: idle Codex and Antigravity processes, SQLite and
+  the heap. HTTP clients (closing three returned nothing), lazy MCP apps and lesson runtimes are
+  kept. Alternative: at once, or release everything. Consequence: a reopen within a minute stays
+  warm; a later first Codex or Antigravity message starts the process again.
+- The opened window gets the last window's environment. Alternative: the backend's own.
+  Consequence: an agent-started backend with no window yet uses the agent's environment.
+
+**Demos tab in lessons ([plan](plans/code-demos.md#demos-tab-in-lessons-as-built)).** Approved difference
+from LearnHarness (it has no side panel tab for demos; the cards stay as in LearnHarness). Implementer's
+choices, waiting for review:
+
+- The tab sits after Notes and appears when the first demo exists, shifting nothing before it.
+  Alternative: always listed, empty. Consequence: no empty tab, but the tab row changes once.
+- A demo that arrives dots the tab, and, with the panel closed, the header's Demos button and the panel
+  toggle (the same dots plugin tabs get); the sidebar row gets none (a `onRow` flag on the unseen state).
+  Alternative: tab dot only. Consequence: a closed panel on a narrow window still shows something.
+- Each demo marker is its own entry, so a demo the teacher built again with the same title lists twice,
+  as the transcript shows two cards. Alternative: collapse by title. Consequence: duplicate titles in the
+  chooser.
+- The invert switch is the card's saved setting, shared by both copies. Alternative: independent. The
+  frames, playback state and scroll stay independent.
+- The demo on show stays while the tab is in front and when the learner chose it. A demo that arrives while
+  the learner is elsewhere is only added to the list and dots the tab; one docked in the tab stays docked,
+  and with nothing docked the newest is on show on return.
+- A Demos choice left from another session is reset when a lesson's first demo arrives, so the panel
+  never switches to it unasked. This touches only lessons.
+- The tab's controls row has zoom like the card; zoom opens the tab's own dialog in place.
+- Remote clients get the tab and its dot, because lesson demos work there.
+
+**One live copy of lesson demos and notebooks ([plan](plans/code-demos.md#one-live-copy-of-a-lesson-demo-or-notebook-as-built)).**
+Approved difference from LearnHarness (see its entry below). Implementer's choices, waiting for review:
+
+- Opening the Marimo tab, in a lesson or a Code session, starts nothing: the notebook shows **Load notebook**
+  unless it was running or the learner chose it (asked for by the user). A notebook whose own scripts failed to
+  load reloads once by itself. A server busy for up to 20 s is kept instead of restarted.
+- The tab docks the demo it shows when it opens (Conversation setting): opening the Demos or Marimo tab
+  moves the newest, or the chosen, item from its card into the tab, because a second copy is not allowed.
+  Alternative: open empty until the learner presses Move to panel. Consequence: today's tab behavior stays.
+- `scrolling` is left at the browser default on a live demo frame, never changed on a moved frame, and
+  the frame is sized by CSS; `demo-resize` heights are ignored while a demo is docked.
+  Alternative: switch `scrolling` with the place. Consequence: a reload on every move.
+- A hidden docked HTML demo is parked 45 s, one at a time; a notebook scrolled far away is parked 60 s,
+  one at a time; a docked notebook in a hidden tab keeps `sessionTtlSeconds`. These numbers are mine.
+- A browser without `moveBefore` reloads a moved frame (single copy kept). Test browser: Chromium 159;
+  the app's PySide6-WebEngine 6.12 is Chromium 140 per `docs/spikes/pdfjs-viewer.md` (`moveBefore` needs
+  133), but `moveBefore` was not run in the installed app.
+- The Marimo tab sizes itself from the panel's scroll area in script (`fillHeight`), so it fills the
+  panel whether or not the panel container has a fixed height.
+- When a notebook's revision changes while it is docked, the new card starts in the conversation.
+- A move that cannot keep the frame (a notebook that never finished) rebuilds it in the new place.
+- Move to panel and the Side panel setting apply only where the session's kind has the tab and not on the
+  phone (`lessonItems.canMove(panelId, sessionId)`): a Practice session's notebooks stay in the conversation
+  and wait for Load notebook. Move back from a tab shown in the main pane first brings the conversation back.
+- Every frame a card lets go of for good ends its kernel (a reset, a reload, a revision change, a rewind),
+  also one waiting in the parking lot: the lot holds one entry per frame and the item that owns it drops it.
+- The Marimo tab lists every notebook the lesson saved, also those above **Load previous messages**, read
+  from the saved results of the plugin's own tools (`lessonItems.watchSaved`); opening one runs it in the
+  tab without a card, and Move back or closing the tab just ends it. A card that mounts later takes over.
+- Move back from a tab starts a notebook that was running or opening at its card, also without `moveBefore`.
+- The lesson server's `end-session` endpoint waits up to 3 s for the page's connection to be gone before
+  closing; a page still connected keeps its session (the normal reconnect wait ends it later).
+
+**Marimo notebooks in Code sessions ([plan](plans/code-demos.md#marimo-notebooks-as-built)).**
+
+- A generic `ctx.window_open()` was added to the plugin API so the tool adds the browser link only
+  when no window is open. Alternative: always include the link. Consequence: core still knows nothing
+  about notebooks; a plugin can ask whether a window exists.
+- The project server runs `uv run --no-project --python <project>/.venv/bin/python --with
+  marimo==<pinned>`, not uv's project mode, so the project, its lock file and `pyproject.toml` are never
+  read or written. A `.venv` is looked for only in the project folder itself, not a workspace root.
+  Alternative: `uv run --project`. Consequence: a project whose venv lives elsewhere uses the plugin's
+  own venv, and the tab says so.
+- Each notebook has its own 256-bit token in the link, new for every server run; there are no stable
+  links. A page open in an outside browser keeps its revision until refreshed. Alternative: stable
+  links with auto-reload. Consequence: after a server restart the agent calls the tool again.
+- The project server is the lesson server's code with a `project` entry (`project_app.py`) and
+  `private_api.py` split out of `app.py`; it has no bridge, theme or widget patches.
+- At most 50 notebooks per session, and only the newest copy of each file is kept.
+- A server may take up to 120 s to start, so the tool can take about 180 s. `includeCode` and
+  `sessionTtlSeconds` are read when a server starts only.
+- The server's working directory is the project folder; whether a notebook's own relative paths work
+  is marimo's behavior and was not verified. uv's own configuration is not disabled (mirrors work).
+- `keep_alive` is held only while a page is open or a check or open is in flight, so an unused
+  server ends with an idle backend (1 minute), not 15 minutes later. Alternative: hold it for the
+  server's 15 idle minutes. Consequence: a notebook link returned with no window open must be opened
+  within about a minute unless Verstehen is kept running. Force-stopping a server marks the runtime's descendants uncertain: its data stays locked
+  until the next start.
+- The tab reuses the lesson consent card and **Open Settings** for **Trust local Python execution**.
+- With no usable venv or no uv, the plugin's own venv is bootstrapped (`Runtime.ensure_environment`)
+  without starting the lesson server.
+- `app/vite.config.ts` lets Vite serve `backend/src` (`server.fs.allow`) so Vitest can import plugin
+  assets.
+- **Accepted limit: notebooks of one project share the files they generate.** Two notebooks of the
+  same project (and the user's own shell) can read and overwrite each other's files, because they run as
+  the same user in the same folder. Alternative: a private working directory per notebook, which would
+  break notebooks that read the project's own files. Consequence: none beyond what any script in the
+  project can already do; the links are loopback-only and unguessable.
+- **A notebook's server may be stopped under an open tab.** Adopting staged packages in the plugin's
+  own environment stops the servers that run in it (they would lose the environment they run from),
+  and the tab then offers **Start again**; it never restarts a server by itself. Alternative: keep the
+  old environment until the servers stop. Consequence: an open notebook of such a project closes once.
+- **A newer revision closes the old page's connection (code 1012) and its sessions** instead of keeping
+  it half working; the page reconnects to the new revision. Whether the page then reloads cleanly is
+  marimo's behavior and was not checked in a browser. The same revision published again changes nothing.
+- **"Open in browser" asks for the link each time** (and starts the server if needed) instead of
+  keeping the link from the frame, and the tab says when the desktop shell refused. A plain browser that blocks the pop-up cannot be detected.
+- **Accepted limit: a full disk.** If the plugin's disk fills between serving a reloaded notebook and
+  saving its index, the page shows the new version while the tab still lists the old one.
+- **Desktop link policy:** one more exact shape is opened in the system browser,
+  `http://127.0.0.2:<port>/n/<64 hex>/`; core does not know what serves it
+  ([plugin authoring](plugin-authoring.md#embedding-a-local-web-app)).
+
+**Compact mode ([plan](plans/compact-mode.md)).** <a id="compact-mode-plan"></a>
+
+- The top-left corner belongs to the top edge: the top row of the window reveals the bars, and the
+  left edge starts below it, so a pointer flung into the corner never opens both. Alternative: the
+  corner opens the sidebar, or both. Consequence: reaching the sidebar needs the pointer a few
+  pixels lower on the left edge.
+- The top edge ignores a pointer over the floating sidebar, so the sidebar's own top never opens the
+  bars under it. Alternative: let it. Consequence: the bars are reachable at the top edge only
+  where the sidebar is not (right of 16 rem).
+- One shared `HidingEdge` class serves both edges and one `EdgeWatch` component serves each edge
+  region (edge coordinates, the frame strip), and the old `TopBar` singleton and `autoHide` are
+  gone. The `localStorage` key keeps its old name `verstehen-top-bar-auto-hide` so a device that
+  hid the top bar starts in compact mode. Alternative: a new key with the old one read as a
+  fallback. Consequence: the key's name no longer says what it holds.
+- The sidebar hides and shows with a slide of 150 ms like the bars (not instant, unlike the pinned
+  sidebar); a revealed floating sidebar has a shadow and sits at `z-40`, under dialogs and menus.
+  Alternative: instant. Consequence: none for terminals, the slide moves no layout.
+- Any open dialog, menu or popover holds the revealed sidebar, not only ones the sidebar opened, so
+  Settings (opened from the sidebar's footer) holds it while it is open; it hides about 250 ms after
+  the dialog closes. Alternative: track which control launched each overlay. Consequence: a dialog
+  opened by something else while the sidebar is revealed keeps it revealed until it closes.
+- A drag in the sidebar holds it from `dragstart` until `dragend`; as a native drag sends no
+  pointer events, the next pointer move also ends the hold if the end event was lost (a dropped row
+  re-rendered away).
+- A click outside the sidebar ends a `Ctrl+B` opening unless a dialog or menu is open, and
+  `Escape` hides the sidebar while nothing else is open, before the page acts on it (it does not also
+  ask to abort a turn). A terminal and an open menu keep their `Escape`, and a sidebar field's `Escape` only leaves the
+  field. Closing it moves focus out of it so focus does not keep it open.
+  In compact mode the sidebar's trigger no longer moves keyboard focus to the first trigger.
+  Both triggers (bar and sidebar) show in compact mode, whatever the saved sidebar state.
+- While a question is open, `Tab` from the page goes to its answers first, as in LearnHarness and
+  outside compact mode, so a hidden sidebar is then reached with `Ctrl+B`.
+- `Ctrl+B` is ignored while a rich-text editor (`contenteditable`) has focus, in compact mode or
+  not. In a terminal it already never reached the window (the pane stops its keydown events), so
+  the new guard there only makes that explicit. Inputs and text areas still toggle the sidebar.
+- The pin button's label is now "Pin sidebar and top bar" (test id `top-bar-pin` kept).
+
+**Custom endpoints ([plan](plans/custom-endpoints.md)).**
+
+- **The edit form can remove a saved key at the same address.** Alternative: require
+  removing and re-adding the account to go keyless. Consequence: switching to keyless
+  keeps existing picks and corrections if discovery or its typed-ID fallback succeeds.
+- **Model ordering ignores advertised image support.** Alternative: order reported image
+  support first, as LearnHarness does. Consequence: every model uses the same ordering
+  and remains selectable for Vision.
+- **Custom Chat Completions sends no OpenAI organization or project headers and shares no HTTP cookies.**
+  Alternative: inherit the SDK's OpenAI environment defaults and browser-style cookie behavior.
+  Consequence: endpoint requests use that endpoint's address and configured bearer only.
+
+- **Use a persisted reasoning identity that changes with the address.** Alternative: use the
+  stable account id for reasoning as well as model picks. Consequence: saved picks survive an
+  address change, and saved thinking stays with the previous destination.
+- **Cap the retained compaction tail at half the usable context budget.** Alternative: keep
+  LearnHarness’s fixed 20,000-token tail. Consequence: small models can cut history early,
+  while unknown contexts and budgets of 40,000 or more keep the previous tail.
+- **Disable HTTP environment settings for custom endpoints.** Alternative: inherit the
+  system proxy and certificate environment. Consequence: custom endpoints use direct HTTP
+  connections and cannot be reached through a system HTTP proxy.
+
+- **A model list without any context size is completed from the Codex-format list**
+  (`/models?client_version=1`), which CLIProxyAPI answers with sizes. Alternative: LearnHarness's
+  single request, leaving every proxy model at 8,192. Consequence: servers that report no sizes get
+  one extra request on save, and its failure is ignored.
+- **A thinking switch that matches reported support clears the thinking correction.**
+  Alternative: always pin the switch's value. Consequence: after a later discovery, a model
+  follows its new reported support unless the learner has corrected it to the opposite value.
+
+**Terminal images.**
+
+- Keep `allowTransparency` off on Code terminals (standard `z >= 0` SIXEL, IIP, and Kitty images
+  render in both DOM and GPU modes; alpha Kitty `z < 0` behind-text placements require DOM mode).
+  Alternative: enable `allowTransparency: true`. Consequence: enabling it disables WebGL's opaque
+  canvas fast path and subpixel glyph rasterization for all text.
+- Leave upstream `@xterm/addon-image`'s Kitty source payload cache unpatched (it keeps source
+  `Blob`s up to 32 MiB each separately from the 128 MB rendered bitmap cap for both undisplayed and
+  placed images: its 256-entry threshold evicts only undisplayed entries down to 128, while placed
+  payloads stay until their rendered bitmap is evicted, deleted, reset on reconnect via `\x18\x1bc`
+  + `ImageAddon.reset()`, or disposed on close/eviction). Alternative: monkey-patch private addon
+  internals or shrink `kittySizeLimit` below 4K uncompressed frames. Consequence: heavy Kitty
+  uploads within one live connection are not strictly bounded by the 128 MB rendered cap when
+  entries have placements.
+- Leave upstream `@xterm/addon-image`'s async SIXEL WASM initialization (`DecoderAsync` inside
+  private `SixelHandler`) unpatched because the addon exposes no public readiness API. Alternative:
+  monkey-patch private `_handlers`/`_dec` fields. Consequence: a cold-start SIXEL replay before
+  WASM finishes initializing on a cached-settings pane can drop the first SIXEL image.
+
+**Agent session context and tools ([plan](plans/agent-session-tools.md)).**
+
+- **Redact `local_only` Code tool results in `_log_upsert` and `EntriesStore`.** When Chat calls
+  `read_session` on a Code session or `grep_sessions` returns any Code hit, the result carries
+  `metadata={"local_only": True}` and leaves the laptop as a placeholder in incremental sync,
+  initial snapshots, and synced conflict forks while local `entries` keep the full text.
+  Alternative: redact inside `_snapshot_rows`, which would overwrite local conflict forks with the
+  placeholder. Consequence: Chat's own prose replies or compaction summaries that quote Code text
+  still sync.
+- **Keep embedded Code prose in `code_agent_messages` (`0037_code_agent_messages.sql`).** Separate
+  from `external_code_messages` so embedded turns stay independent of external activation state
+  while sharing the same pause check inside the insert transaction and cascading on delete.
+  Alternative: merge into `external_code_messages`. Consequence: existing embedded conversations
+  backfill on their next finished turn; deleting a transcript before then still loses its text.
+- **Forward `X-Verstehen-Cwd` as raw bytes on `mcp` requests only.** Supports non-ASCII paths and
+  lets `get_current_session()` and `list_attached_files()` work without arguments in external CLI
+  agents. Alternative: require an explicit `cwd` parameter on every call.
+- **Broad `grep_sessions` blanks paused conversations and counts unreadable Code conversations in
+  `coverage.skipped`.** Healthy conversations in the same session still return hits, and `item_index`
+  stays aligned with `read_session` offsets. Alternative: pass `embedded_fallback=False`, which
+  would omit unpaused embedded conversations or misalign offsets.
+- **Update `shared/30-learner-files.md` and `practice/00-base.md` to mention `list_attached_files`.**
+  Keeps Teaching, Practice, and Chat aware of attached session/folder files after prompt injection
+  was removed (updates `approved-prompt-hashes.json` and `teacher-composition.sha256`).
+
+**Terminal look.**
+
+- Stored lines stop at 50,000: the page needs about 12 bytes per character cell, so 50,000 full
+  lines at 200 columns take about 120 MB per terminal. Alternative: a higher cap or none.
+  Consequence: longer output needs a file or a pager.
+- The background is a color the learner picks, not "match the app": in the light app theme a dark
+  scheme's text would be unreadable on white. Alternative: follow the app theme. Consequence: it
+  does not change with the app theme.
+- Chat cannot propose the stored lines, like GPU rendering. Alternative: add it to the proposal.
+  Consequence: the learner changes it in Settings.
+
+**Top bar and PDF Copy ([plan](plans/top-bar-and-pdf-copy.md)).** Its hide setting became
+[compact mode](#compact-mode-plan), which also hides the sidebar.
+
+- The slim bar and compact mode apply only to the desktop tier with a fine pointer, so touch laptops
+  keep the 48 px bar (its buttons are touch-sized) and cannot enable hiding (it needs hover).
+  Alternative: slim and hide on every desktop-tier window. Consequence: a touch-first desktop
+  window never gets the setting.
+- The pin button shows only in compact mode, and turns it off; Settings turns it on. It is also hidden when the main bar is narrower than 24 rem (a wide right panel over a
+  Code session), where it overlapped the Code controls. The Settings switch always works.
+  Alternative: always show it. Consequence: a very narrow main area cannot be unpinned from the bar.
+- A revealed main bar floats below the notices (Reconnecting, plugin failure), never over them
+  (its slide is clipped to its own height, below the notices), and nothing in the layout moves on
+  reveal or hide. The right panel has no notices, so its bar
+  shows at the very top. Alternative: cover the notice, or push it down, which resizes the content.
+- The top edge (and, in compact mode, the left edge) is found from pointer coordinates (within 3 px of the window's top, over a bar's
+  width) instead of an element, so no click or drag meant for a terminal, a PDF or the panel
+  separator is swallowed. It never reveals while a button is held. A frame under the pointer
+  (an inline demo, a plugin view) gets the moves instead of the page, so the frame last entered is
+  remembered wherever it starts, and while its top is at the window's top a 3 px host-owned strip
+  over it reveals the bar (it covers the frame's top 3 px meanwhile). The strip is recomputed when a
+  pane scrolls or the frame or its parent resizes, so a frame scrolled up under a still pointer
+  gets it too. No script is injected into frames. An inline demo needs this: its `<dialog>` is
+  static in the transcript and only modal when zoomed.
+- The content area and each right-panel tab are their own stacking contexts below the bar, so a
+  full-width overlay such as the graph's Chains view (`z-40`) cannot cover it. Dialogs and menus
+  that portal to the page stay above; the plugin context menu is mounted under `document.body`, and
+  the text-selection toolbar now is too (bits-ui `Portal`), so neither is trapped under the bar.
+  Alternative: no stacking context and a bar above `z-40` but below `z-50`.
+- The text-selection toolbar hides when its selection's pane becomes hidden or inert (Side chat
+  taking a phone screen with Ctrl+J, a tool moved into the main pane), and a selection made in
+  such a pane offers nothing.
+- A failed session rename in the bar floats its reason under the field in a portaled popover, so
+  neither the 36 px clip box nor a narrow bar can cut it off; the sidebar still shows it inline.
+  Ending the edit clears it. Bar buttons are 28 px (`size-7`, plugin
+  actions and the session tools too) so their 3 px focus rings fit the 36 px bar.
+- Keyboard focus holds the bar open only for focus a keyboard or a text field gave; the focus a
+  mouse click leaves on a button does not. An open menu, a field being edited and an alert in the
+  bar also hold it. Alternative: any focus holds. Consequence: after clicking a bar button the bar
+  hides once the pointer leaves instead of staying until focus moves.
+- Turning compact mode on hides the bars and the sidebar at once.
+  Focus that a mouse click or a script gives a control in a bar neither reveals nor holds it.
+- Copy hands the clipboard a promise of the PNG inside the click (`ClipboardItem` with a promise),
+  so no early write is needed. If the area changes while it renders, the write is refused and
+  nothing is copied. Alternative: render first, then write. Consequence: browsers that need the
+  gesture to be fresh would refuse a slow crop.
+- Copy shows **Copied** for 2 s on the button; the rectangle stays. A crop that cannot render shows
+  the Ask message, a write the browser refuses (`NotAllowedError`) says the browser or system did
+  not allow copying, and any other failure shows "The picture could not be copied. Try again."
+
+**Local agents ([plan](plans/external-agents.md)).** Native integrations use a narrower MCP
+tool list so an inactive native chat cannot submit itself through the generic import tool.
+For generic clients a reused conversation id with a different project or conflicting message
+fails the import instead of silently merging histories. A new native conversation can activate
+before its transcript exists. Capture starts once the file is available, so a client that never
+persists a transcript cannot supply historical prose. Codex uses its native `$verstehen` skill
+syntax and requires the learner to trust the hooks. Other clients use `/verstehen`.
+
+- The idle timeout is 1 minute (`VERSTEHEN_IDLE_MINUTES`, read at backend start); staying longer
+  is the visible **Keep running in the background** switch. Alternative: 15 minutes, silently.
+  Consequence: demo and notebook links nobody has open die after about a minute with it off.
+  Closing the last window ends embedded terminals, including pending launches. Other work continues. Window-only actions such as
+  demo checks need the desktop open.
+- Reconnect to a shared backend and prefer the existing local port to preserve browser storage.
+  A new build keeps the old backend while another window or unfinished work still needs it.
+  The first attaching window supplies its environment for later provider and terminal launches.
+- Open the matched source message with one neighboring message on each side. This keeps
+  unrelated conversation text out of the graph dialog. Generic clients must use unique
+  conversation ids. Their prose and identifiers remain local, with opaque references in the graph.
+
+**Demos from Code agents ([plan](plans/code-demos.md), step 1).** Choices made where the plan was
+silent, each with the alternative:
+
+- The link page is complete and finishes loading. Its own script polls `GET /demos/{token}/status`
+  every 10 seconds, which keeps an idle backend alive without a held connection; the demo's own
+  frame has `connect-src https:` only and cannot reach it. A held request needed shutdown handling and
+  a connection per open page, and one never-ending response kept the tab's spinner running.
+- The served copy has a `revision` column (in migration 0039) that the page compares on
+  every poll. Comparing `updated_at` or the state missed a copy that passed and was followed by a failing
+  draft between two polls, and reloaded when the same content passed its check.
+- The desktop page's CSP carries a `media-src` equal to the demo policy's (plus `'self'`), because a
+  demo's frame inherits the page's policy; a test fails if the page policy is stricter than the demo
+  policy.
+- The link route is `GET /demos/{token}`, outside `/api`. Everything it refuses (unknown token,
+  non-loopback `Host`, server mode, no Code token) is the same plain 404.
+- Limits: 2 MiB per demo, 120 characters per title and 50 demos per session. The 51st is refused
+  until a title is reused.
+- Any error from the check engine, including no runner at all, saves the demo as unchecked. The
+  backend retries the waiting demos when it starts, when a window attaches, when settings are saved
+  and when the Chromium download finishes (not when the learner opens the session).
+- The check runs the demo in the same sandboxed frame and policy as the tab and link. Lesson demos
+  keep their top-level check (roadmap gap).
+- **External agents may name any project.** An external agent's `cwd` can create or reach any
+  project's Code session: one local-backend token serves them, and they can already read every
+  session. The consequence is that a misbehaving external agent can put a demo (or a Code session) in a
+  project it was not started in. No per-project authorization is added.
+- A rejected draft is stored beside the last working copy, so `before` and `after` edit the newest text.
+- The link is only returned for an unchecked demo.
+- On a phone the Demos tab only gets the dot and never opens by itself.
+
+**New demo notice ([plan](plans/code-demos.md)).** Choices made where the request was silent, each
+with the alternative:
+
+- **The notification names the demo.** `code-demos-changed` carries an optional `demo` (`id`, `title`),
+  set only when the demo passed its check, so a failed demo cannot reach a message by construction.
+  Alternative: refetch the list on every notification and guess which demo is new. Consequence: a
+  window that was closed or disconnected at the time never hears of it, which is the wanted "no replay".
+- **On screen means a live Demos controller.** A session counts as on screen while its
+  `CodeDemosController` exists. In the moment between opening a session and its record loading, an
+  arrival still shows a message, which the controller removes when it starts.
+- **One message per session.** The latest wins whatever its tab and replaces its predecessor (and
+  restarts its 8 seconds), as the plan says; the dots stay per tab. Alternative: one per session and
+  tab. At most three show, newest first.
+- **One flag for row and tab.** The row dot is `DemoNotices.unseen`, the tab's own flag. That flag is
+  also set when a demo fails while the panel is hidden, so a session the learner left in that state
+  keeps a dot on its row, though a failure that happened off screen shows nothing. Alternative: a
+  second flag for arrivals only, which would let row and tab disagree.
+- **Placement.** The message is fixed at the top right, 3.5 rem below the top of the window (below the
+  36 px and 48 px bars, also when they float in), under dialogs and level with the floating sidebar.
+  Alternative: bottom corners, which sit over the composer and the question dock, or an in-layout notice,
+  which resizes terminals. A modal dialog makes it inert while open, and its 8 seconds keep counting.
+- **The row dot is a small primary-coloured dot** (no ring) named "New demo", before the spinner or the
+  amber waiting mark, so both can show together.
+- **An unanswered Open is dropped** when navigation ends on another session than the one it named.
+- **Phone tier.** A desktop client narrowed to the phone tier shows the message too, and Open uses the
+  phone's full-screen Demos tab. Only remote clients get nothing.
+- No browser flow was run for this change (the user asked for none); `code-demos-new-demo-notice` is
+  written but unverified.
+
 **Cross-device jobs.** SSH setup authorizes mapping management on the existing laptop pairing
 instead of replacing its token. A laptop connected with a pairing code can still sync and list
 mappings. The phone lists mappings under its existing Connection section. Temporary uploads use
@@ -33,8 +437,8 @@ device wins over a mapping. The same path on both devices then means each device
   keeps the rectangle and shows why. Alternative: add the citation anyway.
 - **Side chat always goes to the current step's thread,** like text selection, even while an older
   thread is open.
-- **Code sessions and syllabus pages show Select area only while Drawing Pad is available,** with
-  only that action.
+- **Code sessions and syllabus pages show Select area wherever the browser can copy a picture,**
+  with only **Copy** (plus **Send to Drawing Pad** while it runs).
 - **A rectangle with a side under 8 px on screen counts as a click** and clears.
 - **Esc in the PDF search box still closes search;** elsewhere in the viewer it clears the
   rectangle, then leaves the mode, then closes search.
@@ -524,6 +928,68 @@ stale grade.
 - **The Instructions… menu item is on every client, remote included**, because the text syncs
   (unlike **Files…**, which is laptop-only).
 
+**Plugin side-panel tabs and Code tools ([plan](plans/code-demos.md), step 2).** <a id="plugin-panels"></a>
+
+- A plugin tab's value is `plugin:<plugin id>:<panel id>`. Alternative: a number or the bare panel
+  id. Consequence: no clash with a core tab or another plugin, but the value is long.
+- A tool gets its session from `await ctx.code_call()` (only inside a Code tool, so the tool must be
+  `async`), not from an argument. Alternative: a `session` argument on every tool, or `turn.session_id`.
+  Consequence: a pane tool reads the same as an external one and the session is resolved only when
+  asked; `turn.session_id` is `None` for the `code` agent.
+- The host adds an optional `cwd` argument to every Code plugin tool (a tool declaring `cwd` is
+  refused), the same argument `show_demo` has. Alternative: plugins declare it themselves.
+  Consequence: every plugin tool schema shows it, also where it is ignored (embedded panes).
+- A name clash refuses the whole plugin for Code agents, against `CODE_TOOL_NAMES` plus the server's own
+  names; the warning is kept apart from the lesson agents' warnings. Alternative: refuse only the tool.
+  Consequence: same rule as the other agents; one clash removes all of that plugin's Code tools.
+- `register_toolset(["code"], …)` is refused with a message. Alternative: support toolsets.
+  Consequence: a plugin that wraps an MCP server cannot reach Code agents yet.
+- `session-deleted` is a new notification published when a session is released (deleted, or a Code
+  session deleted by sync). Sessions that sync deletes otherwise are not announced; a plugin asks
+  `ctx.existing_sessions(ids)` when it activates. Alternative: announce every sync deletion.
+  Consequence: a plugin must reconcile at activation, which also covers deletions while disabled.
+- `ctx.keep_alive()` is `Activity.touch` through `app.state.touch_activity`; the plugin calls it for
+  each request its own outside-browser server gets. Alternative: reuse the HTML demo link mechanism.
+  Consequence: the plugin owns its server and must call it, but core knows nothing about its pages.
+- The on-screen set is a counted registry that the layout and the demos controller both join, so an
+  arrival in a session whose layout is mounted but whose demos controller is not yet created counts
+  as on screen. Alternative: only the controller. Consequence: a rare race now shows no message.
+- A plugin tab's dot reads "New in <panel name>". Alternative: a generic "New". Consequence: none.
+- A running pane keeps the instructions it was launched with, and an MCP client may cache the tool
+  list; the stateless Code MCP server cannot send a list-changed message. Calls to a removed tool
+  fail with a clear message. Alternative: restart panes on enable and disable. Consequence: a new
+  plugin's tools may need a new agent run to be seen.
+- A Code plugin tool with `requires_approval`, an `args_validator` or a `prepare` function is refused
+  (whole plugin, with a warning), because Code agents run none of them. Alternative: run them.
+  Consequence: such a tool must be written without them for Code.
+- An arrival in the session on screen waits for its tab until the layout knows the tabs (then it opens
+  or is dropped), and at most 10 seconds when they never become known. Alternative: wait without limit.
+  Consequence: an item whose tab never appears is lost after 10 s.
+- `code_call()` ends with the tool call (`CodeToolCall.running`), so a background task a tool started
+  gets the outside-a-tool error. Consequence: such a task must keep the session id itself.
+- In-flight cancellation on disable is tested at the service level, not through an HTTP client
+  that disconnects.
+
+**Desktop start-up and starting outline** (LearnHarness has no desktop window). Choices made where
+the brief was silent ([as built](architecture/frontend-shell.md#desktop-processes)):
+
+- The window is a plain widget with the web view as a child, and `QT_WIDGETS_RHI=1`, so it can be
+  painted before the web engine starts without being recreated. Alternative: create the web view
+  first, as before. Consequence: the outline shows about 0.2 s sooner; the window structure differs.
+- The shimmer runs 15 times a second. Alternative: no shimmer. Consequence: where Qt renders in
+  software (no GPU) it can cost up to about 0.4 s of start; not measured on a GPU.
+- The outline always shows the expanded sidebar from 1280 px and the New session page. Alternative:
+  save the sidebar's state with the theme. Consequence: with compact mode or a closed sidebar, the
+  sidebar's shapes vanish when the app appears.
+- The theme is saved when the app appears and when the window closes. Consequence: after a theme
+  change followed by a killed window, one start shows the old theme.
+- The outline waits for an element marked `data-app-frame`, at most 3 s after the load. Alternative:
+  remove it when the load finishes, as before. Consequence: a page without the mark waits 3 s.
+- The backend starts before Qt. Consequence: if the window cannot open at all (no display), a
+  backend is left to idle out.
+- The collector is off only while `verstehen.app` loads, without `gc.freeze()`, which would pin the
+  import garbage for good in a process that never forks.
+
 ## Constraints
 
 - **The Claude Code login is for personal use only.** Verstehen is never distributed with it.
@@ -586,12 +1052,12 @@ stale grade.
   graph, and is saved only as `noteEdit` usage.
 - **The desktop server refuses to start** without a valid token (LH starts and refuses every
   request), and the backend rotates its log (5 MiB, three backups).
-- **Mid-session file attachment changes are append-only:** attached folders and files present at
-  the first turn of a role (or after a compaction) live in the system prompt's
-  `## Attached session files` block; adding or removing files mid-session keeps the system prompt
-  unchanged and appends `[Attached session files updated]` before the next turn's message so the
-  prompt cache prefix stays warm, refreshing the system prompt on role switch or compaction. LH
-  has no attached session-files list in turn instructions.
+- **Attached files are discovered via `list_attached_files`, never injected into system prompts:**
+  Teaching, Practice, Chat, embedded Code panes, and external agents call `list_attached_files` to
+  read direct and inherited sidebar-folder paths live (Chat and Code/external MCP also accept an
+  optional `session_id`). Removing `## Attached session files` and `[Attached session files updated]`
+  deltas keeps system prompts static and prompt caches warm when files change. LH has no attached
+  session-files tree or MCP tool.
 - **Session stats show per-turn cache hit rate** alongside steps and plan cost in the Turns
   popover whenever the session has positive cache reads or a turn wrote cache; LH reports only a
   session-wide rate.
@@ -644,8 +1110,11 @@ stale grade.
 
 ### Saved session evidence
 
-- **`query_sessions` and `grep_sessions` read only Teaching and Practice sessions.** Chat and Code
-  sessions are left out without counting as skipped. LH has no other session kinds.
+- **`query_sessions` and Teaching/Practice `grep_sessions` read only Teaching and Practice
+  sessions.** Chat and Code sessions are left out without counting as skipped, matching LH. Chat and
+  Code/external MCP additionally expose a broad `grep_sessions` (no `query_sessions`) across `teach`,
+  `practice`, `chat`, and stored `code` prose while skipping paused external conversations and
+  counting unreadable Code transcripts in `coverage.skipped`.
 - **`grep_sessions` patterns use Python `regex` syntax**, not JavaScript's; the pattern field's
   description says so. Each search has the 5-second deadline as its regex timeout.
 - **Queries and searches run in a worker thread**, stopped by a progress handler at the 5-second
@@ -668,6 +1137,19 @@ stale grade.
   attempt. A replacement applies to all links still waiting. Preview reuses the result card and
   leaves delivery to the lesson. LearnHarness has no peer restart or independent result preview.
 
+- **Demos tab in lessons.** A teaching session lists its built HTML demos in the right panel's Demos
+  tab, shown once there is one; the cards stay in the conversation as in LearnHarness. LearnHarness has
+  no side panel tab for demos.
+
+- **One live copy of a lesson demo or notebook, a Marimo tab, and Load notebook.** A lesson's HTML demo
+  or Marimo notebook has one live frame, in its card or in the side panel (**Move to panel**, **Move
+  back**, and the device setting **Show lesson demos in** Conversation or Side panel). Teaching sessions
+  have a **Marimo** tab for the lesson's notebooks. A notebook card starts only on **Load notebook**
+  (except one that arrived while the learner watched), a far-away loaded notebook is stopped after 60 s
+  and its kernel ended at once, and an HTML demo card mounts its frame only after staying within one
+  viewport height for 150 ms (it was two heights, at once). LearnHarness's demos and notebooks run in
+  the card, start on scroll and keep their frame until the card goes.
+
 - **Worker errors appear at dispatch.** Unlike a failure card shown at delivery, the expandable
   error belongs to the attempt that failed. This avoids attributing an old error to a retry.
   LearnHarness's tutor delivery timing stays intact, including the wait for an open question.
@@ -682,6 +1164,8 @@ stale grade.
   return `DemoRunResult` through one `DemoRunner` protocol, and the desktop has no Playwright,
   Chromium lookup or download, or Demo browser setting. LH tests demos in a separate headless
   browser (`headless.ts`) for everyone.
+- **The demo builder sees a screenshot** from `run_demo` when its model accepts images, and is told
+  to look at it before finishing. LH's worker gets text only.
 - **The no-browser demo failure text** points to Settings → Tools instead of Chrome and
   `CHROME_PATH`. A wrong configured browser path falls back to PATH, then the downloaded browser.
 - **Web pages are read with a Python parser** plus LH's Jina fallback, and PDF text comes from
@@ -690,10 +1174,23 @@ stale grade.
   file reopened per operation. Crop fractions are rounded to 4 decimals after subtraction (LH keeps
   float noise), and LH's "loading image" and "rendering page N" job activity lines are not added.
   A file that is not a PDF, or is password protected, fails with "File is not a PDF" / "PDF is
-  password protected" (one shared opener, `teaching/pdf_open.py`), not pdf.js's "Invalid PDF structure."
+  password protected" (one shared opener, `pdf/open.py`), not pdf.js's "Invalid PDF structure."
 - **"Pages read" counts the pages actually returned.**
 
 ### Side chat
+
+- **Live voice on desktop.** LearnHarness at the pinned revision has typed side chat.
+  Verstehen has one Codex V3 voice call across teaching steps, with caption-based idle hangup
+  and per-step transcripts. Completed speech is stored as text. The teacher receives shared
+  messages on its next eligible turn. Consecutive Live exchanges share markers and an aggregate
+  context budget. Long deliveries keep the start and end and point to the full transcript in Side
+  Chat. Undelivered Live exchanges remain pending when the request lacks enough space.
+
+- **Side Chat tools.** Both typed requests and Live consultations can use lesson-scoped history,
+  desktop view inspection and existing workers. Recall can include private threads. Sharing
+  controls what reaches Main. Results belong to the side question, with tested interactive
+  demos also available in Demos. Main receives concise activity descriptions alongside shared
+  conversation. The helper can neither control the view nor submit or grade learner answers.
 
 - **Answer depth follows the question.** LearnHarness defaults to one or two sentences. Use a short
   definition for notation and allow comparisons, diagrams and worked examples when necessary.
@@ -792,9 +1289,11 @@ stale grade.
   Uses the **Main (`strong`)** slot by default, exposes its own prompt segments in **Settings →
   Prompts**, skips graph extraction, coverage, and plugin `turn-settled`
   observers, supports opt-in plugin agent hooks (`agents=["chat"]`) and `top-bar` actions
-  (`sessions: ['chat']`), and provides 9 read-only inspection tools (prompts, MCP servers without environment values, non-secret
+  (`sessions: ['chat']`), and provides 11 read-only inspection tools (prompts, MCP servers without environment values, non-secret
   settings/account/search-key status, sessions and folders, canonical graph nodes and chains,
-  paginated base64-scrubbed transcripts, and bundled `guide.md`), learner-file tools,
+  paginated base64-scrubbed transcripts including Code prose, broad `grep_sessions` across all
+  session kinds, `read_folder_syllabus`, and bundled `guide.md`), learner-file tools (including
+  `list_attached_files`),
   `research`/`pdf` jobs, and a 1-click `prepare_session` Launch Card that creates and starts a
   clean Teaching or Practice session only when clicked. It never writes a setting:
   `propose_settings_change` shows an allowlisted set of changes that only the learner's **Apply**
@@ -802,10 +1301,33 @@ stale grade.
 
 ### Code sessions
 
+- **[Local external agents](plans/external-agents.md), approved.** Claude Code, Codex, pi and
+  Oh My Pi share the on-demand desktop backend. Keep embedded terminals. Shut down after
+  1 idle minute (configurable) once work finishes and the desktop closes, unless kept running. Manage installation
+  and repair through Settings and CLI, automatically updating enabled integrations while
+  preserving personal configuration and reporting conflicts.
+- Enabled clients always have read-only knowledge tools. Activate by command or natural language,
+  acknowledge the full import, persist activation on resume and add current Code instructions
+  alongside existing ones, refreshing changes on the next turn. Off pauses capture. Reactivating
+  backfills even the paused interval. Generic clients may explicitly submit prose for extraction,
+  identified as agent-submitted. No direct graph edits.
+- Group by common Git repository across worktrees or by working folder outside Git. Reuse or
+  create a local Code session. Keep learner and agent prose locally independent of original
+  transcripts, omitting reasoning and tool activity. Show coverage and link concepts to source
+  conversations without a separate browser.
+- The graph's concept card opens Code conversation excerpts in the trusted desktop window.
+  Look up the stored session and message IDs in the same prose history used for extraction.
+  Show a neighboring message on each side when available. Missing or ambiguous IDs stay unavailable.
+
 - **Fourth session kind (`kind = "code"`, **Code**):** Verstehen-only (no LearnHarness
   counterpart). A project folder with embedded terminals running a shell or a coding agent; Claude
-  Code, Codex, and pi panes are Code agents (the appended `code/` prompt, a read-only knowledge-base MCP
-  server, end-of-turn hooks, resumed conversations; [terminal](architecture/terminal.md)).
+  Code, Codex, and pi panes are Code agents (the appended `code/` prompt, 8 read-only MCP tools
+  shared with external native integrations, end-of-turn hooks that retain prose locally in
+  `code_agent_messages`, resumed conversations; [terminal](architecture/terminal.md)).
+- **Demos from Code agents ([plan](plans/code-demos.md)):** Verstehen-only. Code agents show HTML
+  demos with `show_demo` in a **Demos** tab, after testing them with `test_demo`. They stay on the
+  device and are never synced, extracted or put in transcripts
+  ([terminal](architecture/terminal.md#demos-from-code-agents)).
 - **Code extraction has no mastery levels:** only ideas explained to or by the learner, with the
   Code extractor prompt; Code is treated like Teaching in the
   graph, and the Code session row syncs as a stub (id, title, kind) while everything else stays on
@@ -829,10 +1351,11 @@ stale grade.
   rendered as read-only citation cards (they do not open the file); Code sessions keep `Files`
   viewer-only (explicit attachments plus inherited sidebar-folder roots, no Side chat, Ask/quote
   buttons, or Code agent prompt/MCP wiring, and hidden on remote clients and `code_session_not_local`
-  stubs). A PDF area can still go to the Drawing Pad there.
+  stubs). A PDF area can be copied or sent to the Drawing Pad there.
 - **PDF area selection.** **Select area** in the PDF toolbar draws a rectangle whose picture, cut
-  from the PDF itself, goes to **Ask** (with a page citation), **Side chat**, or **Send to Drawing
-  Pad**. LearnHarness has no in-app PDF viewer. Its snipping of tutor messages (Cite) is not built.
+  from the PDF itself, goes to **Ask** (with a page citation), **Side chat**, **Copy** (the
+  clipboard, as a PNG), or **Send to Drawing Pad**. LearnHarness has no in-app PDF viewer. Its
+  snipping of tutor messages (Cite) is not built.
 - **Manual Refresh files:** re-read roots, refresh the expanded tree, and reload the active viewer
   with saved reading positions; image/PDF URLs bypass browser caches. Automatic root refreshes stay
   lightweight. Disk changes appear on demand, without a filesystem watcher.
@@ -849,6 +1372,16 @@ stale grade.
   Consequence: a few unused rows can stay; deleting a folder locally removes its row at once.
 
 ### Providers and models
+
+- **Desktop custom endpoints** ([plan](plans/custom-endpoints.md)). LearnHarness has one
+  endpoint with a separate credential binding. Verstehen supports several accounts and keeps
+  address and key in one atomic private record. The desktop checklist controls which models
+  appear in menus while saved picks can still use any listed model. New lists over ten
+  models initially enable only typed IDs. Every enabled model is vision-selectable,
+  requests omit an output cap, and corrections cover runtime context and thinking support.
+  Context falls back to 8,192 when unreported. Compaction, side chat, and note edits reserve
+  at most half of a small context. The server has no custom endpoint accounts or keys.
+
 
 - **Accounts are first class:** any number of ChatGPT accounts at once; every pick names an account
   and a model. LH has one active ChatGPT account.
@@ -905,6 +1438,11 @@ stale grade.
 - **Desktop plugin frames use `127.0.0.2`**, a separate loopback address from the desktop
   cookie host. LearnHarness Marimo uses `127.0.0.1` and needs its bind address, host checks
   and generated URLs adapted for Verstehen. Cookies are shared across ports on one host.
+- **Desktop renderer isolation.** `--site-per-process` keeps Marimo work off the app renderer.
+  Chromium can exceed the soft `--renderer-process-limit=1` for a separate site while reusing
+  one renderer across the ports on `127.0.0.2`. `--disable-features=IsolateSandboxedIframes`
+  keeps HTML `srcdoc` demos in the app renderer to avoid additional processes. Their iframe
+  sandbox still enforces an opaque origin, but they share the app's process and crash risk.
 - **`@ctx.expose` and `ctx.backend.<name>(input)`** replace LH's `ctx.handle` and `ctx.call`: a
   backend function is exposed by decorator, and the frontend calls it through a Proxy over one
   host route, so plugin authors write no endpoints.
@@ -940,6 +1478,10 @@ stale grade.
 
 ### Frontend
 
+- **The desktop top bar is 36 px and can hide.** LearnHarness has a 48 px bar that always shows.
+  Auto-hide is off by default and device-local (`localStorage`, turned on by the
+  Appearance switch, off by it or the pin button); while on, both bars (main area and right panel) slide over the content when
+  the pointer reaches the top edge and never resize it.
 - **Archive** removes a session from the regular sidebar list and hides its local pin.
   LearnHarness has no equivalent sidebar archive. Stored on the `sessions` row (`archived`,
   migration `0032_session_archived.sql`) so archive and restore sync across devices via the
@@ -1008,13 +1550,21 @@ stale grade.
 - **Demos zoom in place:** LH opens images and figures fullscreen but not demos; Verstehen zooms a
   demo in a dialog without remounting its iframe, so its state survives.
 - **Off-screen transcript rows are `content-visibility` placeholders** so a long lesson opens
-  fast, and once every row has content they are drawn two at a time in idle time so the scrollbar
-  knows their real height; LH renders every row.
-- **Opening a lesson renders its newest 12 rows' content first** and older rows' content 6 per
-  painted frame, so the lesson's end shows in well under half the time; those 12 rows skip the
-  placeholder so the lesson opens pinned to the bottom without a jump. LH renders every row at once.
+  fast. Once every row has content, unmeasured off-screen rows are drawn nearest the viewport
+  first in idle batches that hold the reading position and pause during scrolling, including
+  smooth navigation. LH renders every row.
+- **Opening a lesson renders its newest 12 rows' content first** and older rows' content a few
+  milliseconds' worth per painted frame, pausing while the learner scrolls, so the lesson's end
+  shows in well under half the time; those 12 rows skip the placeholder so the lesson opens pinned
+  to the bottom without a jump. LH renders every row at once.
 - **Streamed text is revealed in whole words about 30 times a second**, faster as the backlog grows,
   and snaps when the stream ends or reduced motion is set; LH shows text as it arrives.
+- **A long lesson opens on its newest messages** (experiment): about the newest 40 transcript
+  rows, from the learner's message that started that exchange, with **Load previous messages**
+  above adding about 40 more; an undecided proposal, pending question or linked problem older than
+  that is included. Added rows are placeholders until filled: what will be seen at once, the rest
+  over the next frames, and a jump to such a row scrolls instantly. Until loaded and filled, older
+  messages are out of find-in-page, text selection and the accessibility tree. LH renders every row.
 - **Demo iframes load near the viewport and unload far off-screen** (about two viewport heights),
   so a demo scrolled far away resets when it comes back; a zoomed demo is never unloaded. LH keeps
   every demo alive.

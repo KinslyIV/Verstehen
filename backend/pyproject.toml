@@ -1,6 +1,6 @@
 [project]
 name = "verstehen"
-version = "0.4.1"
+version = "0.4.2"
 license = "AGPL-3.0-only"
 requires-python = "==3.14.*"
 dependencies = [
@@ -22,7 +22,11 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-desktop = ["PySide6-Essentials>=6.12", "PySide6-WebEngine>=6.12"]
+desktop = [
+    "dbus-fast>=5.2; sys_platform == 'linux'",
+    "PySide6-Essentials>=6.12",
+    "PySide6-WebEngine>=6.12",
+]
 server = ["playwright>=1.65.2"]
 
 [project.scripts]
@@ -63,6 +67,7 @@ type = "layers"
 broken_contract_guidance = "Move dependencies down the declared layers; pass callbacks from session for upward notifications."
 layers = [
   "verstehen.desktop",
+  "verstehen.local",
   "verstehen.api",
   "verstehen.lh_transfer",
   "verstehen.sync",

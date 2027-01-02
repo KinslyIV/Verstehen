@@ -64,16 +64,25 @@ async def write_settings(
         saved = await provider_service.save_settings(
             body, partial=restricted or request.method == "PATCH"
         )
+        state.terminal_service.set_scrollback_lines(saved.terminal.scrollback_lines)
         await turn_service.delivery_service.pump_all()
+        state.code_demo_service.start_pending_checks()
         return saved
     except ResolutionError as error:
         return JSONResponse(error.envelope(), status_code=error.status)
 
 
 @router.get("/api/models", response_model=ModelCatalog)
-async def get_models(provider_service: ProviderServiceDependency) -> ModelCatalog:
+async def get_models(
+    request: Request, provider_service: ProviderServiceDependency
+) -> ModelCatalog:
     """The saved catalog: no account is contacted."""
-    return await provider_service.catalog()
+    catalog = await provider_service.catalog()
+    if request.app.state.settings.server:
+        catalog.accounts = [
+            entry for entry in catalog.accounts if entry.account.kind != "custom"
+        ]
+    return catalog
 
 
 @router.post("/api/models/refresh", status_code=204)

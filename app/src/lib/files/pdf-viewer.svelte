@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { ABORTED } from '#lib/abort.js';
 	import {
 		ChevronDown,
 		ArrowDown,
@@ -14,7 +15,7 @@
 	} from '@lucide/svelte';
 	import { Popover } from 'bits-ui';
 	import type { PDFDocumentProxy, PDFPageProxy } from 'pdfjs-dist';
-	import { tick, untrack } from 'svelte';
+	import { flushSync, tick, untrack } from 'svelte';
 	import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 	import { folderFileContentUrl, sessionFileContentUrl } from '#lib/api/client.js';
 	import { scheduleCleanup } from '#lib/layout/idle-cleanup.js';
@@ -26,7 +27,7 @@
 	import PdfAreaActions from './pdf-area-actions.svelte';
 	import PdfAreaSurface from './pdf-area-surface.svelte';
 	import PdfOutline from './pdf-outline.svelte';
-	import { renderPageArea, type PageArea } from './pdf-area.js';
+	import { canCopyPicture, copyPicture, renderPageArea, type PageArea } from './pdf-area.js';
 	import { fileName } from './preview.js';
 	import { loadPdfJs, openPdfDocument, type OutlineItem } from './pdf-loader.js';
 	import {
@@ -43,7 +44,8 @@
 		loadInvert,
 		saveInvert,
 		zoomIn,
-		zoomOut
+		zoomOut,
+		type PdfPlace
 	} from './pdf-state.js';
 
 	let {
@@ -54,6 +56,8 @@
 		page = null,
 		zoom = null,
 		jumpToken = 0,
+		place = null,
+		onplacechange,
 		onstatechange,
 		onclose,
 		canAskPage = true,
@@ -70,6 +74,9 @@
 		page?: number | null;
 		zoom?: number | null;
 		jumpToken?: number;
+		/** The place within a page to reopen at, kept by the owner while the app runs. */
+		place?: PdfPlace | null;
+		onplacechange?: (place: PdfPlace) => void;
 		onstatechange: (position: { page?: number; zoom?: number }) => void;
 		onclose?: () => void;
 		canAskPage?: boolean;
@@ -81,10 +88,15 @@
 		onsidechatarea?: (picture: File, page: number) => AttachImagesResult;
 	} = $props();
 
+	const PAGE_MARGIN = 8;
 	const RENDER_BUFFER = 2;
 	const UNLOAD_DISTANCE = 3;
 	const SEARCH_DELAY_MS = 250;
+	const RESIZE_SETTLE_MS = 150;
+	const SCROLL_SETTLE_MS = 150;
 	const AREA_FAILED = 'That area could not be captured. Try again.';
+	const COPY_FAILED = 'The picture could not be copied. Try again.';
+	const COPY_DENIED = 'Your browser or system did not allow copying the picture.';
 
 	type RenderedPage = {
 		scale: number;
@@ -93,6 +105,7 @@
 		ready?: boolean;
 		task?: { cancel: () => void };
 		textLayer?: { cancel: () => void };
+		canvas?: HTMLCanvasElement;
 	};
 
 	let attempt = $state(0);
@@ -123,12 +136,24 @@
 	let observer: IntersectionObserver | undefined;
 	let pendingRevealPage: number | null = null;
 	let programmaticScrollTop: number | null = null;
+	/** The reading place, as a page and a fraction so that it survives a change of scale. */
+	let reading: PdfPlace = { page: 1, into: 0, shown: 1 };
+	let handledJump = untrack(() => jumpToken);
+	let redrawTimer: ReturnType<typeof setTimeout> | undefined;
+	let scrolledAt = -Infinity;
+	/** Wakes the text layers waiting for scrolling to pause. */
+	let press = Promise.withResolvers<void>();
+	/** Where the view stood when the place was last noted or restored. */
+	let placedTop = 0;
 
 	const numPages = $derived(doc?.numPages ?? 0);
 	const activeMatch = $derived(
 		searchOpen && result?.total && matchNumber ? matchLocation(result, matchNumber) : null
 	);
-	const canSelectArea = $derived(!!onaskarea || !!onsidechatarea || drawingPad.available);
+	const copyable = canCopyPicture();
+	const canSelectArea = $derived(
+		!!onaskarea || !!onsidechatarea || drawingPad.available || copyable
+	);
 	const selecting = $derived(selectMode && canSelectArea);
 
 	$effect(() => {
@@ -186,7 +211,9 @@
 				await tick();
 				if (fitting) scale = fitScale();
 				await tick();
-				scrollToPage(startPage);
+				const kept = untrack(() => place);
+				if (kept?.shown === startPage) restorePlace(kept);
+				else scrollToPage(startPage);
 				observePages();
 			} catch (cause) {
 				if (controller.signal.aborted) return;
@@ -195,9 +222,10 @@
 			}
 		})();
 		return () => {
-			controller.abort();
+			controller.abort(ABORTED);
 			observer?.disconnect();
 			observer = undefined;
+			clearTimeout(redrawTimer);
 			for (const number of [...rendered.keys()]) unloadPage(number);
 			visible.clear();
 			textIndex?.cancel();
@@ -214,7 +242,50 @@
 		};
 	});
 
-	const fitScale = () => fitWidthScale(scroller?.clientWidth ?? 0, sizes[0]?.width ?? 1);
+	/** A hidden viewer has no width, so it keeps the scale it has. */
+	const fitScale = () =>
+		scroller?.clientWidth
+			? fitWidthScale(scroller.clientWidth, sizes[0]?.width ?? 1)
+			: untrack(() => scale);
+
+	function keepPlace(next: PdfPlace) {
+		reading = next;
+		onplacechange?.(next);
+	}
+
+	/** Records the place at the top of the view; a hidden viewer has none to record. */
+	function notePlace() {
+		if (!scroller?.clientHeight) return;
+		const top = scroller.scrollTop;
+		let found = 0;
+		while (found < pageEls.length - 1) {
+			const element = pageEls[found];
+			if (element.offsetTop + element.offsetHeight > top) break;
+			found++;
+		}
+		const element = pageEls[found];
+		if (!element) return;
+		const into = (top - element.offsetTop) / Math.max(element.offsetHeight, 1);
+		placedTop = top;
+		keepPlace({ page: found + 1, into, shown: currentPage });
+	}
+
+	function restorePlace(target: PdfPlace) {
+		const element = pageEls[target.page - 1];
+		currentPage = target.shown;
+		keepPlace(target);
+		if (!scroller?.clientHeight || !element) return;
+		scroller.scrollTop = element.offsetTop + target.into * element.offsetHeight;
+		programmaticScrollTop = placedTop = scroller.scrollTop;
+	}
+
+	/** A page's real size moves what is below it, so the place is applied again unless scrolled away. */
+	function resizePage(number: number, size: { width: number; height: number }) {
+		const unmoved = !!scroller && Math.abs(scroller.scrollTop - placedTop) < 2;
+		sizes = sizes.map((old, index) => (index === number - 1 ? size : old));
+		flushSync();
+		if (unmoved) restorePlace(reading);
+	}
 
 	function observePages() {
 		observer?.disconnect();
@@ -257,11 +328,11 @@
 			entry.pdfPage = pdfPage;
 			const { width, height } = pdfPage.getViewport({ scale: 1 });
 			if (sizes[number - 1]?.width !== width || sizes[number - 1]?.height !== height) {
-				sizes = sizes.map((size, index) => (index === number - 1 ? { width, height } : size));
+				resizePage(number, { width, height });
 			}
 			const viewport = pdfPage.getViewport({ scale: entry.scale });
 			const ratio = Math.min(window.devicePixelRatio || 1, 2);
-			const canvas = document.createElement('canvas');
+			const canvas = (entry.canvas = document.createElement('canvas'));
 			canvas.width = Math.floor(viewport.width * ratio);
 			canvas.height = Math.floor(viewport.height * ratio);
 			canvas.style.width = `${Math.floor(viewport.width)}px`;
@@ -272,21 +343,37 @@
 				'--total-scale-factor',
 				String(entry.scale * pdfPage.userUnit)
 			);
-			element.replaceChildren(canvas, textContainer);
+			// A page drawn at an earlier size keeps that picture, stretched, until the new one is ready.
+			const redraw = element.childElementCount > 0;
+			if (!redraw) element.append(canvas);
 			const task = pdfPage.render({
 				canvas,
 				viewport,
 				transform: ratio === 1 ? undefined : [ratio, 0, 0, ratio, 0, 0]
 			});
-			const textLayer = new pdfjs.TextLayer({
-				textContentSource: pdfPage.streamTextContent(),
-				container: textContainer,
-				viewport
-			});
 			entry.task = task;
-			entry.textLayer = textLayer;
-			await Promise.all([task.promise, textLayer.render()]);
+			// Built detached: a measurement in the live page restyles it after every inserted span.
+			const text = scrollSettled(entry).then(async () => {
+				if (entry.cancelled) return;
+				// Opened only now: cancelling a layer that never rendered leaves its stream open.
+				const textLayer = new pdfjs.TextLayer({
+					textContentSource: pdfPage.streamTextContent(),
+					container: textContainer,
+					viewport
+				});
+				entry.textLayer = textLayer;
+				await textLayer.render();
+				if (entry.cancelled || redraw) return;
+				element.append(textContainer);
+				stretch(element);
+			});
+			await Promise.all([task.promise, text]);
 			if (entry.cancelled) return;
+			if (redraw) {
+				releaseCanvases(element);
+				element.replaceChildren(canvas, textContainer);
+			}
+			stretch(element);
 			entry.ready = true;
 			const mark = highlightPage(number);
 			if (pendingRevealPage === number) {
@@ -296,6 +383,23 @@
 		} catch {
 			if (!entry.cancelled) unloadPage(number);
 		}
+	}
+
+	/** Text layers wait for scrolling to pause, unless text is being selected or a page is pressed. */
+	async function scrollSettled(entry: RenderedPage) {
+		while (!entry.cancelled) {
+			const wait = scrolledAt + SCROLL_SETTLE_MS - performance.now();
+			const selection = window.getSelection();
+			const selectingText = !selection?.isCollapsed && scroller?.contains(selection!.anchorNode);
+			if (wait <= 0 || selectingText) return;
+			await Promise.race([press.promise, new Promise((done) => setTimeout(done, wait))]);
+		}
+	}
+
+	function onpointerdown() {
+		scrolledAt = -Infinity;
+		press.resolve();
+		press = Promise.withResolvers();
 	}
 
 	function highlightPage(number: number): HTMLElement | null {
@@ -319,6 +423,7 @@
 			currentPage = pageNumber;
 			onstatechange({ page: pageNumber });
 		}
+		notePlace();
 		if (rect.left < visibleLeft || rect.right > visibleRight) {
 			scroller.scrollLeft += rect.left - visibleLeft - (scroller.clientWidth - rect.width) / 2;
 		}
@@ -327,7 +432,8 @@
 	$effect(() => {
 		void [searchOpen, result, resultQuery, activeMatch];
 		untrack(() => {
-			for (const [number, entry] of rendered) if (entry.ready) highlightPage(number);
+			// An attached layer is complete, also the old one a page shows while it is redrawn.
+			for (const number of rendered.keys()) highlightPage(number);
 		});
 	});
 
@@ -341,28 +447,68 @@
 		jumpTo(match.page);
 	}
 
-	function unloadPage(number: number) {
-		const entry = rendered.get(number);
-		if (!entry) return;
+	function stopRender(entry: RenderedPage) {
 		entry.cancelled = true;
 		entry.task?.cancel();
 		entry.textLayer?.cancel();
+		// A redraw's canvas that never reached its page would keep its pixels until collected.
+		if (entry.canvas && !entry.canvas.isConnected) releaseCanvas(entry.canvas);
+	}
+
+	function releaseCanvas(canvas: HTMLCanvasElement) {
+		canvas.width = 0;
+		canvas.height = 0;
+	}
+
+	function releaseCanvases(element: HTMLElement) {
+		element.querySelectorAll('canvas').forEach(releaseCanvas);
+	}
+
+	function unloadPage(number: number) {
+		const entry = rendered.get(number);
+		if (!entry) return;
+		stopRender(entry);
 		const element = pageEls[number - 1];
-		for (const canvas of element?.querySelectorAll('canvas') ?? []) {
-			canvas.width = 0;
-			canvas.height = 0;
-		}
+		if (element) releaseCanvases(element);
 		element?.replaceChildren();
 		entry.pdfPage?.cleanup();
 		rendered.delete(number);
 	}
 
+	/** Fits what is drawn to the page's size now. `scale` adds to a rotated layer's `transform`. */
+	function stretch(element: HTMLElement) {
+		const canvas = element.querySelector('canvas');
+		if (!canvas) return;
+		const factor = parseFloat(element.style.width) / parseFloat(canvas.style.width);
+		for (const child of element.children as HTMLCollectionOf<HTMLElement>) {
+			child.style.transformOrigin = '0 0';
+			child.style.scale = factor === 1 ? '' : String(factor);
+		}
+	}
+
+	/** Draws the pages again at the current scale; pages out of view are only dropped. */
+	function redrawPages() {
+		for (const [number, entry] of [...rendered]) {
+			if (entry.scale === scale) continue;
+			if (!visible.has(number)) {
+				unloadPage(number);
+				continue;
+			}
+			stopRender(entry);
+			rendered.delete(number);
+			void renderPage(number);
+		}
+		syncRendering();
+	}
+
 	function scrollToPage(number: number) {
 		const element = pageEls[number - 1];
 		if (!scroller || !element) return;
-		scroller.scrollTop = element.offsetTop - 8;
-		programmaticScrollTop = scroller.scrollTop;
 		currentPage = number;
+		if (!scroller.clientHeight) return keepPlace({ page: number, into: 0, shown: number });
+		scroller.scrollTop = element.offsetTop - PAGE_MARGIN;
+		programmaticScrollTop = scroller.scrollTop;
+		notePlace();
 	}
 
 	function jumpTo(number: number) {
@@ -376,11 +522,12 @@
 		if (scrollFrame) return;
 		scrollFrame = requestAnimationFrame(() => {
 			scrollFrame = 0;
-			if (!scroller) return;
+			if (!scroller?.clientHeight) return;
 			if (programmaticScrollTop !== null) {
 				if (Math.abs(scroller.scrollTop - programmaticScrollTop) < 2) return;
 				programmaticScrollTop = null;
 			}
+			scrolledAt = performance.now();
 			const probe = scroller.scrollTop + scroller.clientHeight / 3;
 			let found = 1;
 			for (let index = 0; index < pageEls.length; index++) {
@@ -391,35 +538,42 @@
 				currentPage = found;
 				onstatechange({ page: found });
 			}
+			notePlace();
 		});
 	}
 
-	async function setScale(next: number, fit: boolean) {
+	async function setScale(next: number, fit: boolean, settleMs = 0) {
 		if (!scroller) return;
 		const clamped = clampZoom(next);
 		if (fitting === fit && Math.abs(scale - clamped) < 0.001) return;
-		const ratio = scroller.scrollTop / Math.max(scroller.scrollHeight, 1);
+		const kept = reading;
 		fitting = fit;
 		scale = clamped;
 		onstatechange({ zoom: fit ? undefined : scale });
-		for (const number of [...rendered.keys()]) unloadPage(number);
+		clearTimeout(redrawTimer);
 		await tick();
-		scroller.scrollTop = ratio * scroller.scrollHeight;
-		if (programmaticScrollTop !== null) programmaticScrollTop = scroller.scrollTop;
-		syncRendering();
+		for (const number of rendered.keys()) stretch(pageEls[number - 1]);
+		restorePlace(kept);
+		if (settleMs) redrawTimer = setTimeout(redrawPages, settleMs);
+		else redrawPages();
 	}
 
 	$effect(() => {
 		if (!scroller || status !== 'ready') return;
 		const resize = new ResizeObserver(() => {
-			if (untrack(() => fitting)) void setScale(fitScale(), true);
+			// Hidden (another tab, or a closed panel): the layout and the place stay as they are.
+			if (!scroller?.clientWidth) return;
+			if (untrack(() => fitting)) void setScale(fitScale(), true, RESIZE_SETTLE_MS);
+			restorePlace(reading);
 		});
 		resize.observe(scroller);
 		return () => resize.disconnect();
 	});
 
 	$effect(() => {
-		if (jumpToken && status === 'ready') untrack(() => jumpTo(page ?? 1));
+		if (jumpToken === handledJump || status !== 'ready') return;
+		handledJump = jumpToken;
+		untrack(() => jumpTo(page ?? 1));
 	});
 
 	function toggleInvert() {
@@ -501,6 +655,34 @@
 		setSelecting(false);
 	}
 
+	/** The clipboard write starts inside the click; it takes the picture when the crop is rendered. */
+	async function copyArea() {
+		const target = area;
+		if (!target) return;
+		let cropFailed = false;
+		const picture = cropArea(target).then(
+			({ blob }) => {
+				if (area !== target) throw new Error('That area is no longer selected.');
+				return blob;
+			},
+			(cause) => {
+				cropFailed = true;
+				throw cause;
+			}
+		);
+		// A refused write may never read the picture, so its failure is handled here too.
+		picture.catch(() => {});
+		try {
+			await copyPicture(picture);
+		} catch (error) {
+			if (area !== target) return;
+			if (cropFailed) return AREA_FAILED;
+			return error instanceof DOMException && error.name === 'NotAllowedError'
+				? COPY_DENIED
+				: COPY_FAILED;
+		}
+	}
+
 	async function areaPadItem(): Promise<DrawingPadItem> {
 		const target = area!;
 		const crop = await cropArea(target).catch((cause) => {
@@ -519,7 +701,7 @@
 	}
 
 	function onkeydown(event: KeyboardEvent) {
-		if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'f') {
+		if ((event.ctrlKey || event.metaKey) && !event.shiftKey && event.key.toLowerCase() === 'f') {
 			event.preventDefault();
 			void openSearch();
 		} else if (event.key === 'Escape' && selecting && event.target !== searchInput) {
@@ -567,9 +749,10 @@
 		data-testid="pdf-viewer"
 		data-page={currentPage}
 		{onkeydown}
+		{onpointerdown}
 	>
 		<div
-			class="flex shrink-0 flex-wrap items-center gap-1 border-b px-1.5 py-1 text-xs text-muted-foreground"
+			class="flex shrink-0 flex-wrap items-center gap-1 border-b px-1.5 py-0.5 text-xs text-muted-foreground coarse:py-1"
 			data-testid="pdf-toolbar"
 		>
 			<div class="flex items-center gap-1">
@@ -577,6 +760,7 @@
 					<Button
 						variant={outlineOpen ? 'secondary' : 'ghost'}
 						size="icon-sm"
+						class="size-7"
 						aria-label="Outline"
 						title="Document outline"
 						aria-pressed={outlineOpen}
@@ -675,6 +859,7 @@
 			<Button
 				variant={searchOpen ? 'secondary' : 'ghost'}
 				size="icon-sm"
+				class="size-7"
 				aria-label="Search"
 				title="Find in PDF (Ctrl+F)"
 				aria-pressed={searchOpen}
@@ -687,6 +872,7 @@
 				<Button
 					variant={selecting ? 'secondary' : 'ghost'}
 					size="icon-sm"
+					class="size-7"
 					aria-label="Select area"
 					title="Select an area of the page"
 					aria-pressed={selecting}
@@ -713,11 +899,11 @@
 			{/if}
 		</div>
 		{#if searchOpen}
-			<div class="flex shrink-0 items-center gap-1 border-b px-2 py-1 text-xs">
+			<div class="flex shrink-0 items-center gap-1 border-b px-2 py-0.5 text-xs coarse:py-1">
 				<input
 					bind:this={searchInput}
 					bind:value={query}
-					class="h-8 min-w-0 flex-1 rounded-md border border-input bg-background px-2 text-[13px] coarse:h-11"
+					class="h-7 min-w-0 flex-1 rounded-md border border-input bg-background px-2 text-[13px] coarse:h-11"
 					aria-label="Search in PDF"
 					placeholder="Search in PDF"
 					data-testid="pdf-search-input"
@@ -817,6 +1003,7 @@
 							reason: sideChatAreaReason,
 							run: () => useArea(onsidechatarea)
 						}}
+						copy={copyable ? { run: copyArea } : undefined}
 						padItem={areaPadItem}
 					/>
 				{/key}

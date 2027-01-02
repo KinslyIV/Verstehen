@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { Select } from '#lib/components/ui/select/index.js';
 	import { Popover } from 'bits-ui';
 	import { Settings } from '@lucide/svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -237,26 +238,27 @@
 						/>
 					</label>
 					{@render sliders(regionRows)}
-					<label
+					<div
 						class="flex items-center justify-between gap-2 text-[11px] text-muted-foreground"
 						class:opacity-40={!regions.enabled}
 					>
 						<span>Bitmap resolution</span>
-						<select
-							class="rounded-md border bg-background px-1.5 py-0.5 text-xs text-foreground tabular-nums"
+						<Select
+							aria-label="Bitmap resolution"
+							variant="ghost"
 							disabled={!regions.enabled}
-							value={regions.bitmap}
-							onchange={(event) =>
+							value={String(regions.bitmap)}
+							options={REGION_BITMAP_OPTIONS.map((option) => ({
+								value: String(option),
+								label: String(option)
+							}))}
+							onValueChange={(value) =>
 								onchange((s) => ({
 									...s,
-									regions: { ...s.regions, bitmap: Number(event.currentTarget.value) }
+									regions: { ...s.regions, bitmap: Number(value) }
 								}))}
-						>
-							{#each REGION_BITMAP_OPTIONS as option (option)}
-								<option value={option}>{option}</option>
-							{/each}
-						</select>
-					</label>
+						/>
+					</div>
 					<label
 						class="flex cursor-pointer items-center justify-between text-[11px] text-muted-foreground"
 					>
@@ -276,25 +278,24 @@
 						Physics
 					</span>
 					{@render sliders(physicsRows)}
-					<label class="flex items-center justify-between gap-2 text-xs">
+					<div class="flex items-center justify-between gap-2 text-xs">
 						Depth anchor
-						<select
-							class="rounded border bg-background px-1 py-0.5 text-xs"
+						<Select
+							aria-label="Depth anchor"
+							variant="ghost"
 							value={physics.depth_mode}
-							onchange={(event) =>
+							options={[
+								{ value: 'off', label: 'Off' },
+								{ value: 'vertical', label: 'Vertical (up)' },
+								{ value: 'radial', label: 'Radial (outward)' }
+							]}
+							onValueChange={(value) =>
 								onchange((s) => ({
 									...s,
-									physics: {
-										...s.physics,
-										depth_mode: event.currentTarget.value as DepthAnchorMode
-									}
+									physics: { ...s.physics, depth_mode: value as DepthAnchorMode }
 								}))}
-						>
-							<option value="off">Off</option>
-							<option value="vertical">Vertical (up)</option>
-							<option value="radial">Radial (outward)</option>
-						</select>
-					</label>
+						/>
+					</div>
 					{@render sliders(depthRows)}
 				</div>
 			</div>

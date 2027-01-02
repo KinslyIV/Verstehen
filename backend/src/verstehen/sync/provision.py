@@ -762,6 +762,10 @@ class ServerInstallService:
         self._step: InstallStepId = "ssh_connect"
 
     @property
+    def busy(self) -> bool:
+        return self._task is not None and not self._task.done()
+
+    @property
     def status(self) -> ServerInstallStatus:
         return self._status.model_copy(deep=True)
 
@@ -1074,7 +1078,7 @@ class ServerInstallService:
                 f'{uv} venv --managed-python --no-python-downloads --python {SERVER_PYTHON} "{SERVER_DIR}/venv.new" && '
                 f'{uv} pip install --python {python} -r "{SERVER_DIR}/bundle/requirements.txt" && '
                 f'{uv} pip install --python {python} --no-deps "{SERVER_DIR}/bundle/"{shlex.quote(wheel_name)} && '
-                f'{python} -c "import verstehen.cli, verstehen.app"',
+                f'{python} -c "import verstehen.cli, verstehen.serving, verstehen.app"',
                 f"Failed to install Python {SERVER_PYTHON} environment on server.",
                 timeout=300.0,
             )

@@ -16,10 +16,14 @@
 <MessageScrollerPrimitive.Item
 	bind:ref
 	data-slot="message-scroller-item"
+	data-entry-id={row?.().entryId}
+	data-waiting={row?.().deferred ? '' : undefined}
+	aria-live={row?.().quiet ? 'off' : undefined}
 	{scrollAnchor}
 	class={cn(
-		'min-w-0 shrink-0',
-		!row?.().eager && '[contain-intrinsic-size:auto_10rem] [content-visibility:auto]',
+		'min-w-0 shrink-0 [contain-intrinsic-size:auto_10rem]',
+		!row?.().eager && '[content-visibility:auto]',
+		row?.().deferred && 'min-h-40',
 		className
 	)}
 	{...restProps}

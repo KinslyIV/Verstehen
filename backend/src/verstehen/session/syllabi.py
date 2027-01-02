@@ -1210,6 +1210,10 @@ class SyllabusService:
                     format_extraction_error(error),
                 )
 
+    @property
+    def busy(self) -> bool:
+        return bool(self.refreshes)
+
     async def close(self) -> None:
         self.closing = True
         tasks = [*self.refreshes]

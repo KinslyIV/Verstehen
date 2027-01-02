@@ -15,7 +15,7 @@ from starlette.websockets import WebSocket, WebSocketDisconnect
 from websockets.typing import Origin
 
 from verstehen.api.code import MAX_LAYOUT_BODY_BYTES, MAX_LAYOUT_TABS
-from verstehen.app import create_app
+from verstehen.app import DESKTOP_CSP, create_app
 from verstehen.cli import mint_device_token
 from verstehen.config import TOKEN_COOKIE, Settings, load_settings
 from verstehen.terminal import fonts as terminal_fonts
@@ -373,7 +373,10 @@ def test_code_session_routes_and_deletion_terminates_terminals(
             with pytest.raises(ProcessLookupError):
                 os.kill(pid, 0)
         assert client.get(f"/api/code/sessions/{data_a['id']}").status_code == 404
-        assert asyncio.run(app.state.code_sessions_store.get(data_a["id"])) is None
+        assert client.portal is not None
+        assert (
+            client.portal.call(app.state.code_sessions_store.get, data_a["id"]) is None
+        )
         assert project_a.is_dir()
         assert kept_file.read_text(encoding="utf-8") == "keep me"
 
@@ -703,6 +706,29 @@ def test_font_file_style_resolves_real_variants_and_skips_missing_ones(
             assert resp.status_code == 404
 
 
+def test_a_variable_font_serves_its_one_file_for_every_weight_it_has(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    variable = tmp_path / "Alpha-VF.ttf"
+    variable.write_bytes(b"VARIABLE")
+    semibold = 4 << 16
+    matches = {
+        "Alpha Mono": f"Alpha Mono|0|{variable}",
+        "Alpha Mono:weight=semibold": f"Alpha Mono|{semibold}|{variable}",
+        "Alpha Mono:slant=italic": f"Alpha Mono|0|{variable}",
+    }
+    fake_run = _fontconfig_fake(variable, matches, {variable: "80|0"}, [variable])
+
+    def run(argv: list[str], **kwargs: object):
+        if argv[:3] == ["fc-query", "-i", str(semibold)]:
+            return subprocess.CompletedProcess(argv, 0, stdout="180|0\n", stderr="")
+        return fake_run(argv, **kwargs)
+
+    monkeypatch.setattr(terminal_fonts.subprocess, "run", run)
+    assert resolve_font_file("Alpha Mono", "semibold") == FontLookup(variable.resolve())
+    assert resolve_font_file("Alpha Mono", "italic") == FontLookup(None)
+
+
 def test_a_missing_style_request_lists_fonts_once_and_matches_regular_once(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
@@ -745,6 +771,13 @@ def test_a_missing_style_request_lists_fonts_once_and_matches_regular_once(
         ("bold-italic", "200|100", True),
         ("bold-italic", "200|0", False),
         ("bold-italic", "80|100", False),
+        ("semibold", "180|0", True),
+        ("semibold", "200|0", False),
+        ("semibold-italic", "180|100", True),
+        ("semibold-italic", "180|0", False),
+        ("medium", "100|0", True),
+        ("medium", "180|0", False),
+        ("medium-italic", "100|100", True),
     ],
 )
 def test_a_styled_file_must_be_exactly_that_style_in_both_weight_and_slant(
@@ -764,6 +797,10 @@ def test_a_styled_file_must_be_exactly_that_style_in_both_weight_and_slant(
             "bold": ":weight=bold",
             "italic": ":slant=italic",
             "bold-italic": ":weight=bold:slant=italic",
+            "semibold": ":weight=semibold",
+            "semibold-italic": ":weight=semibold:slant=italic",
+            "medium": ":weight=medium",
+            "medium-italic": ":weight=medium:slant=italic",
         }[style]
     )
     matches = {
@@ -1540,3 +1577,31 @@ def test_a_wide_prompt_queued_before_a_narrow_reattach_is_announced_and_settled_
             cols, _, output = receive_sized_output(ws, start, "replay-settled")[-1]
             assert cols == 127
             assert b"__WIDE_QUEUED__" in output
+
+
+@pytest.mark.slow
+def test_desktop_csp_allows_wasm_compilation_without_unsafe_eval():
+    from playwright.sync_api import Route, sync_playwright
+
+    app = "http://127.0.0.1:8420/"
+
+    def serve(route: Route) -> None:
+        route.fulfill(
+            content_type="text/html",
+            headers={"Content-Security-Policy": DESKTOP_CSP},
+            body="<script>"
+            "try { new WebAssembly.Module(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0]));"
+            " window.wasmOk = true; } catch (e) { window.wasmOk = String(e); }"
+            "try { eval('1'); window.evalBlocked = false; }"
+            " catch (e) { window.evalBlocked = true; }"
+            "</script>",
+        )
+
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(channel="chromium")
+        page = browser.new_page()
+        page.route("**/*", serve)
+        page.goto(app)
+        assert page.evaluate("window.wasmOk") is True
+        assert page.evaluate("window.evalBlocked") is True
+        browser.close()

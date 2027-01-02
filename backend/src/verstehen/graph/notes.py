@@ -1,9 +1,9 @@
-import asyncio
 import re
 
 from pydantic import BaseModel
 
 from verstehen.graph.pdf_markdown import convert_pdf, join_pages
+from verstehen.pdf.client import pdf_worker
 
 MAX_IMPORT_BYTES = 25 * 1024 * 1024
 MAX_IMPORT_BODY_BYTES = 26 * 1024 * 1024
@@ -35,7 +35,7 @@ async def read_notes_file(filename: str, data: bytes) -> NotesFile:
             raise ValueError("This file isn't plain text.")
         return NotesFile(text=data.decode("utf-8-sig", errors="replace"))
     try:
-        pages = await asyncio.to_thread(convert_pdf, data)
+        pages = await pdf_worker.run(convert_pdf, data)
     except ValueError:
         raise
     except Exception as error:

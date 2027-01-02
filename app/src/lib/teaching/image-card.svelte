@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { ABORTED } from '#lib/abort.js';
 	import { getImage, type ToolResult } from '#lib/api/client.js';
 	import ZoomDialog from '#lib/components/zoom-dialog.svelte';
 	import ImagePlaceholder from '#lib/components/image-placeholder.svelte';
@@ -33,7 +34,7 @@
 				if (!controller.signal.aborted) failed = true;
 			});
 		return () => {
-			controller.abort();
+			controller.abort(ABORTED);
 			if (objectUrl) URL.revokeObjectURL(objectUrl);
 		};
 	});

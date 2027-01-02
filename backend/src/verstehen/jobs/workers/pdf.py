@@ -1,5 +1,4 @@
 import re
-from pathlib import Path
 from typing import Annotated
 
 from pydantic import Field
@@ -17,18 +16,18 @@ from verstehen.jobs.workers.common import (
     UsageCallback,
     WorkerModel,
     ignore_activity,
-    run_cpu,
     worker_tool,
 )
 from verstehen.jobs.workers.pdf_ops import (
-    open_pdf,
     pdf_extract,
     pdf_info,
     pdf_render,
     pdf_search,
+    probe_pdf,
 )
+from verstehen.pdf.client import pdf_worker
 from verstehen.store.file_mappings import MAPPED_PREFIX
-from verstehen.teaching.files.access import SourceAccess, regular_file
+from verstehen.teaching.files.access import SourceAccess
 
 INSTRUCTIONS = """You are a PDF reading specialist. You work for a teacher agent inside a learning
 application: given a PDF path and a question, read the document on the teacher's behalf and
@@ -77,6 +76,7 @@ async def run_pdf_reader(
     on_activity: ActivityCallback | None = None,
     on_usage: UsageCallback | None = None,
     model_settings: ModelSettings | None = None,
+    tutoring_instructions: str | None = None,
     max_iterations: int | None = None,
 ) -> PdfResult:
     path = input.path
@@ -96,7 +96,7 @@ async def run_pdf_reader(
         resolved = access.resolve(path.strip())
         if access.source_override is None and not path.startswith(MAPPED_PREFIX):
             path = str(resolved)
-        await run_cpu(probe_pdf, resolved)
+        await pdf_worker.run(probe_pdf, resolved)
     except Exception as error:
         return finish(f"PDF failed: {error}")
     prompt = "\n".join(
@@ -112,7 +112,7 @@ async def run_pdf_reader(
     async def info() -> str:
         await note("pdf_info: triaging")
         try:
-            triage = await run_cpu(pdf_info, resolved)
+            triage = await pdf_worker.run(pdf_info, resolved)
             return "\n".join(
                 [
                     f"File: {path}",
@@ -133,7 +133,7 @@ async def run_pdf_reader(
     ) -> str:
         await note(f"pdf_extract: {pages}")
         try:
-            value, _ = await run_cpu(pdf_extract, resolved, pages)
+            value, _ = await pdf_worker.run(pdf_extract, resolved, pages)
             if len(value) > 24000:
                 value = (
                     value[:24000]
@@ -167,7 +167,9 @@ async def run_pdf_reader(
     ) -> str:
         await note(f'pdf_search: "{query}"')
         try:
-            hits = await run_cpu(pdf_search, resolved, query, context_lines, literal)
+            hits = await pdf_worker.run(
+                pdf_search, resolved, query, context_lines, literal
+            )
             consulted.update(hit["page"] for hit in hits)
             value = (
                 "\n".join(
@@ -196,7 +198,7 @@ async def run_pdf_reader(
     ) -> ToolReturn[str] | str:
         await note(f"pdf_render: {pages} @{dpi}dpi")
         try:
-            rendered = await run_cpu(pdf_render, resolved, pages, dpi)
+            rendered = await pdf_worker.run(pdf_render, resolved, pages, dpi)
         except Exception as error:
             return f"ERROR: {error}"
         if not rendered:
@@ -216,6 +218,7 @@ async def run_pdf_reader(
     agent = Agent(
         WorkerModel(model, "pdfReader", on_usage),
         system_prompt=INSTRUCTIONS,
+        instructions=tutoring_instructions,
         deps_type=type(None),
         output_type=str | None,
         tools=[
@@ -251,11 +254,3 @@ async def run_pdf_reader(
         final_text
         or f"PDF failed: iteration limit ({max_iterations}) reached without a brief."
     )
-
-
-def probe_pdf(path: Path) -> None:
-    with regular_file(path) as stream:
-        if not stream.read(1):
-            raise ValueError("file is empty")
-    with open_pdf(path):
-        pass

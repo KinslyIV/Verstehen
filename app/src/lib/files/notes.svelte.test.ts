@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { cdp } from 'vitest/browser';
 import * as api from '#lib/api/client.js';
 import {
 	NOTES_COLLECTION_CHANGED,
@@ -313,4 +314,25 @@ test('opening_a_note_with_old_blank_line_markup_saves_it_repaired', async () => 
 test('opening_a_note_that_needs_no_repair_does_not_write_it', async () => {
 	await opened('/n/a.md');
 	expect(api.writeNote).not.toHaveBeenCalled();
+});
+
+/** Disposes `controller` from a method of a new object, as a closing lesson page does. */
+function disposedBy(controller: { dispose(): void }): WeakRef<object> {
+	const page = {
+		close() {
+			controller.dispose();
+			return this;
+		}
+	};
+	return new WeakRef(page.close());
+}
+
+test('a_disposed_notes_controller_does_not_keep_the_page_that_closed_it', async () => {
+	const controller = new SessionNotesController('s1');
+	const page = disposedBy(controller);
+	// A forced full GC can take seconds on a busy machine, so a poll's time limit must not bound it.
+	for (let collections = 0; collections < 5 && page.deref() !== undefined; collections++)
+		await cdp().send('HeapProfiler.collectGarbage');
+	expect(page.deref()).toBeUndefined();
+	expect(controller.sessionId).toBe('s1');
 });

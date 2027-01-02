@@ -18,7 +18,7 @@ Backend, `backend/src/verstehen/session/`:
 | `antigravity.py` | `AntigravityService`: the live `agy` conversations (process, ACP session, what it has seen), reuse or reseed, 15-minute idle close, MCP token lookup |
 | `antigravity_turn.py` | `AgyTurn`: one session turn run by `agy`: cuts replies, matches ACP calls to MCP requests, executes our tools, steers, Stop, usage |
 | `antigravity_mcp.py`, `tool_results.py` | the MCP server `agy` calls (our session and plugin tools), and `saved_tool_result` (a tool return to a `ToolResultEntry`, shared with the Pydantic AI loop) |
-| `runtime.py` | `SessionRuntime` (lock, claim, compaction task, failure, deletion, delivery queue), `TurnRun` (task, abort, replayable event log, ~100 ms coalescing), `RuntimeRegistry` |
+| `runtime.py` | `SessionRuntime` (lock, claim, compaction task, failure, deletion, delivery queue), `TurnRun` (task, abort, replayable event log, 25 ms coalescing), `RuntimeRegistry` |
 | `rewind.py` | `RewindService`: what reverting a learner action deletes, and the confirmed, permanent rewind ([below](#rewind)) |
 | `projection.py` | `to_llm_messages`: the one place deciding what the model sees; `retry_drops` and `side_budget_retry_drops` |
 | `context_updates.py` | `SessionDelivery` (queued job markers and composer steers) and the `ContextUpdates` capability run before every model request |
@@ -118,11 +118,9 @@ Frontend, `app/src/`:
   sent. A refusal from `validate`, `model_gate`, or the claim saves nothing; an exception in a
   later stage (for example `build_agent`) returns 500 after the input is already saved.
   Interrupting preparation after the claim closes attached streams and releases the session.
-- **Append-only mid-session file attachments.** `SessionRuntime.attached_files` pins the roots
-  present at the first turn of a role (or after a compaction) in `turn_instructions`. Adding or
-  removing session or folder files mid-session keeps the system prompt unchanged and injects an
-  anchored `[Attached session files updated]` message via `to_llm_messages` before the new turn's
-  user message, resetting cleanly on role switch or compaction.
+- **Static prompts with on-demand attached files.** `TurnService.turn_instructions` never lists
+  attached session or folder files in the system prompt, and there are no mid-session attachment
+  delta messages. Agents call `list_attached_files` to inspect live direct and inherited paths.
 - **No request cap**, as in LH: a turn passes `UsageLimits(request_limit=None)` (Pydantic AI
   would otherwise stop it at 50 model requests) and `conversation_id=session_id` (so stateful
   providers such as `CodexModel` own threads per lesson); Stop is the learner's way out.
@@ -271,7 +269,8 @@ are the shared ones.
 
 `lib/session/turn-minimap.ts` derives one tick per typed learner message, answered question (not a
 skipped one), and practice problem, each anchored by `messageId` so a click scrolls that item to
-the top of the thread. `turn-minimap.svelte` draws the ticks evenly spaced at the left edge with a
+the top of the thread (loading it first when it is older than
+[what is shown](frontend-shell.md)). `turn-minimap.svelte` draws the ticks evenly spaced at the left edge with a
 fisheye on hover and a preview card, and highlights the last item in view. It renders only on a
 fine pointer at 768 px and wider, once there is at least one tick.
 
@@ -316,8 +315,11 @@ The summarizer checks the complete lesson for assessment corrections even when t
 before the cut and its withdrawal falls after it. The summary input omits the withdrawn key and
 grade. Replay includes corrections when restoring the summary or skipping an aborted tool batch.
 
-LH's compaction, ported with its constants (`teaching/compaction.py`): keep about 20,000 recent
-tokens, reserve 16,384 tokens below the model's limit, default limit 150,000, floor 32,000.
+Compaction (`teaching/compaction.py`) keeps about 20,000 recent tokens. The default limit is
+150,000 and the setting has a 32,000 floor. For a known model context, `context_budget`
+reserves up to 16,384 tokens, capped at half the context, and leaves at least one token.
+The retained tail is at most half that budget and at most 20,000 tokens. With an unknown context,
+the tail remains 20,000 tokens. Note edits use the input budget when the model reports a context limit.
 
 - **The estimate** anchors on the newest assistant entry with non-zero usage that is neither
   aborted nor failed (the scan stops at a compaction marker), and adds a characters ÷ 4 estimate
@@ -471,15 +473,17 @@ messages, submitted or dismissed questions, `practice-thinking`, `practice-next`
   thinking (`details.references` of the `practice-thinking` marker, quotes above the notes in its
   content). `SessionController` keeps composer quotes in `pendingReferences` and dock quotes per
   question key or problem call id, so neither leaks into the other; a refused submit keeps them. The
-  streaming message's `data-source-entry-id` is the id the reply is saved under. Each turn's instructions list the attached paths (`attached_files_block`, nothing when none,
-  never the live page, so prompt caching holds). Detaching never touches disk. A sidebar folder can
+  streaming message's `data-source-entry-id` is the id the reply is saved under. Agents discover
+  attached paths live through `list_attached_files` (`SessionFilesStore.attached_items`, keeping
+  prompts static and caches warm). Detaching never touches disk. A sidebar folder can
   have attachments too (`folder_files`): every session placed in that folder or below
   reads them live, after its own, nearest folder first (`SessionFilesStore.roots`, used by the
-  tools, jobs, instructions, and the Files panel). A mapped attachment also has a portable reference.
-  Teaching tools and instructions can use synced references, including those from ancestor folders.
+  tools, jobs, and the Files panel). A mapped attachment also has a portable reference.
+  Teaching tools and `list_attached_files` can use synced references, including those from ancestor folders.
   The Files panel uses local attachments and keeps local reading positions. An inherited root cannot be detached from the
   session; moving the session changes it at once. Code sessions expose `Files` viewer-only (no
-  Side chat, Ask/quote actions, or Code agent prompt/MCP wiring); all sessions and folder-files
+  Side chat, Ask/quote actions, or prompt injection); Code and external agents can inspect paths via
+  `list_attached_files` and `get_current_session`. All sessions and folder-files
   dialogs have a **Copy path** action on every attached or browsed file and folder.
 - **Folder instructions**: a sidebar folder's optional Markdown `instructions` (on its synced
   `graph_source_folders` payload). `TurnService.turn_instructions` appends

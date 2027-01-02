@@ -4,6 +4,15 @@ Owns the four background workers (`research`, `pdf`, `visual`, `demo`), the job 
 dispatch to delivery, and how a finished result reaches the teacher: injected into a running
 turn, carried by the answer turn, or by a wake turn of an idle session.
 
+Side Chat can use the same research, PDF, visual and demo workers. A Side Chat job carries its
+originating question in the tool call ID, and its result is shown with that question and in
+Demos when applicable. It has no Main delivery marker or wake. Stopping the helper cancels its
+active workers. Main can receive a brief activity description through shared Side Chat delivery.
+Side Chat workers receive the redacted questions and active practice problem with their tutoring
+instructions. A deterministic output check looks for explicit answers, verdicts and option
+selection or elimination in briefs, notes and generated artifacts. A match fails the job with a
+neutral tutoring message and discards the generated result.
+
 LearnHarness spec: [subagents and background work](../learnharness/subagents-and-background-work.md).
 
 ## Code map
@@ -17,9 +26,9 @@ Backend, `backend/src/verstehen/`:
 | `jobs/contracts.py`, `jobs/markers.py` | inputs and results per kind, LH's delivery texts, and the job markers (`steer_<job id>`) |
 | `jobs/workers/admission.py` | `WorkerAdmission`: the app-wide FIFO gate on worker model requests (default 8), also used by graph extraction |
 | `jobs/workers/research.py`, `search.py`, `web.py` | the researcher; native search, Tavily, or Brave; bounded public-only fetches |
-| `jobs/workers/pdf.py`, `pdf_ops.py`, `teaching/pdf_open.py` | the PDF reader on PyMuPDF (pinned `<2`: 2.x pulls in onnxruntime and numpy); `open_pdf_bytes` is the one opener, shared with PDF figures: it refuses a non-PDF and a password-protected PDF |
+| `jobs/workers/pdf.py`, `pdf_ops.py`, `pdf/open.py` | the PDF reader and figure tools send snapshots to the PDF child. `open_pdf_bytes` refuses a non-PDF and a password-protected PDF. PyMuPDF is pinned `<2` because 2.x pulls in onnxruntime and numpy. |
 | `jobs/workers/visual.py` | SVG figures, photo annotation, and PDF page figures (`crop_page`), rendered with resvg and looked at by the model |
-| `jobs/workers/pdf_figure.py`, `teaching/pdf_figure.py` | `PdfFigureSource`: one snapshot of the PDF's bytes, the page image, and every crop made from it; the sync read, check, and render code (in `teaching/` because `teaching` may not import `jobs`) |
+| `jobs/workers/pdf_figure.py`, `teaching/pdf_figure.py` | `PdfFigureSource`: one snapshot of the PDF's bytes, the page image, and every crop made from it; parent-side snapshot and page validation APIs in `teaching/` |
 | `jobs/workers/demo.py`, `headless.py`, `browser.py` | the demo builder, its mandatory check (`DemoRunner`, `DemoRunResult`, `PlaywrightDemoRunner`, `scheme_allowed`), and, for server mode, demo-browser discovery and download |
 | `desktop/demo_runner.py` | `DesktopDemoRunner`, the desktop's `DemoRunner`: a QtWebEngine page per check (see Demo checks below) |
 | `jobs/workers/common.py` | `WorkerModel`, typed `worker_tool` schema wrapper, CPU work in threads, usage |
@@ -28,7 +37,16 @@ Backend, `backend/src/verstehen/`:
 
 Frontend, `app/src/lib/jobs/`: `feed.svelte.ts` (the session's job feed), `jobs-panel.svelte` (the
 right panel's Jobs tab with End), and the cards (`dispatch-card`, `marker-card`, `brief-card`,
-`visual-card`, `demo-card` in a sandboxed iframe, `invert-switch`).
+`visual-card`, `demo-card`, `invert-switch`). `demo-frame.svelte` is the sandboxed iframe with its
+message bridge and error chip, shared by `demo-card`, the Code session's Demos tab and the lesson's
+Demos tab; `demo-controls.svelte` (invert, zoom, download) is shared by `demo-card` and the lesson tab,
+and `demo-chooser.svelte` by both Demos tabs.
+
+The app resolves access and reads each PDF snapshot before passing its bytes to the child.
+A single child performs one operation at a time and exits after five idle seconds, releasing
+MuPDF's caches and allocations. Cancellation or an interrupted child fails the active call.
+Quitting the app stops a running operation. The worker starts again for the next call. The app preserves file validation messages and maps
+native MuPDF errors to their built-in Python base type without importing the library.
 
 ## How it works
 
@@ -61,7 +79,10 @@ right panel's Jobs tab with End), and the cards (`dispatch-card`, `marker-card`,
   re-enables End. Finished, failed
   and cancelled attempts follow, newest start first. Expand a row for details or the failure
   message. Pending results show their delivery gate, and the teacher sees current job status on
-  its next turn. Graph extractions remain live only.
+  its next turn. Side Chat rows use worker labels, a PDF filename, or a finished demo's checked
+  title. Side Chat tools check titles, questions and briefs before creating a job during an open
+  assessment. The panel shows neutral progress labels while that assessment is open. Graph
+  extractions remain live only.
 - **Failure display.** A failed worker row expands to its error and the recorded model when
   available. The transcript skips a failed result card only for a matching job ID, kind and
   acknowledged call with a readable error. Missing job history keeps the delivery card. Successful
@@ -87,7 +108,8 @@ right panel's Jobs tab with End), and the cards (`dispatch-card`, `marker-card`,
   A new marker ID includes its session and job, with a suffix after a rewind. Forks keep
   the job ID and get independent markers. A failed reply after a saved result uses teacher Retry.
 - **Cancellation and rewind.** End cancels the lesson's link, and deletion or rewinding past the
-  dispatch unlinks it. Other links keep the shared attempt. When removing a link leaves a job with
+  dispatch unlinks it. Rewinding a Side Chat question or its lesson segment also unlinks all jobs it
+  owns. Other links keep the shared attempt. When removing a link leaves a job with
   no links, its `jobs` row is deleted and its `sync_log` payloads are redacted while recorded usage
   stays. An execution stops when its owner receives the last cancellation or unlink. Rewinding just
   the delivery allows it after the next learner input. Saved replies stay on their own timeline.
@@ -116,7 +138,8 @@ right panel's Jobs tab with End), and the cards (`dispatch-card`, `marker-card`,
   run inline scripts, the size bridge too; a `srcdoc` frame inherits that CSP. The sandbox and the
   API token (an HttpOnly cookie the sandboxed frame cannot reach) still protect the app. Demos are
   never delivered untested.
-- **Demo checks.** `run_demo_builder` takes a `DemoRunner` (`async (html, probe) -> DemoRunResult`)
+- **Demo checks.** `run_demo_builder` takes a `DemoRunner`
+  (`async (html, probe, sandboxed, screenshot) -> DemoRunResult`)
   from `DemoRunnerProvider`, which `create_app` wires by mode; no runner means the no-browser
   failure. Server mode and the browser-only backend use `PlaywrightDemoRunner`: Chromium found by
   `find_demo_browser`, configured in Settings → Tools → Demo browser. The desktop injects
@@ -125,9 +148,30 @@ right panel's Jobs tab with End), and the cards (`dispatch-card`, `marker-card`,
   `backend/tests/fixtures/workers/demo_runs.json` (a clean demo, console and uncaught errors,
   blocked schemes, failed requests including fetch and XHR in any frame, HTTP error statuses, probe
   values, a demo over 2 MB, and more); `test_demo_runners.py` runs every fixture against both.
-- **The Qt demo runner** (`desktop/demo_runner.py`) runs on the Qt main thread while jobs run on
-  the server thread: a queued signal starts the check, and an asyncio future carries the result
-  back through `call_soon_threadsafe`. Cancelling the waiter aborts the check and deletes its page;
+- **Screenshots.** With `screenshot=True` the result carries a base64 PNG, taken after the probe whenever
+  the page loaded, errors or not: 1280 px wide and as tall as the demo, from 720 up to 1600 px
+  (`screenshot_cut` when the demo is taller). It has 10 s and never fails the check, so a busy-looping page
+  simply has none. `run_demo` asks for it when the model's profile accepts images
+  (`supports_image_input`), returns it with the run's text, and the builder's instructions then say to look
+  at it before finishing; otherwise the worker is text only.
+- **Code demos reuse the runner, in a frame.** `CodeDemoService` ([terminal](terminal.md#demos-from-code-agents))
+  tests and checks an agent's demo with the same `DemoRunnerProvider` and `sandboxed=True` (`DemoRunner`,
+  `DemoRun.sandboxed` and `.screenshot` on the window channel). Only `test_demo` asks for a screenshot. The runner loads `demo_frame_document(html)` (meta CSP from
+  `DEMO_FRAME_POLICY`) inside `<iframe sandbox="allow-scripts">`, the same frame and policy the Demos tab and the
+  browser link use, so `new Function`, `http:` resources and `localStorage` fail the check; errors and failed
+  requests inside the frame are reported by both runners (`demo_frame_runs.json`, run against both). Playwright
+  launches with `SANDBOXED_FRAME_ARGS` (full Chromium aborts on sandboxed frames when site isolation is off).
+  A probe runs inside the sandboxed frame, under its CSP, and must be one expression, a function or an
+  async function: Playwright evaluates it in the child frame; Qt puts its source into the script it runs
+  with `QWebEngineFrame.runJavaScript`, because the frame refuses `eval`, after compiling that script
+  without running it in the unrestricted host page, so a syntax error is reported at once. Both give up on a
+  probe after 30 s. A runner that cannot run, such as the desktop with no window open,
+  leaves the demo unchecked until the service retries it. **Lesson demos are still checked as top-level pages**
+  (see the roadmap gap).
+- **The Qt demo runner** (`desktop/demo_runner.py`) runs on the window process's Qt thread while
+  jobs run in the [backend process](frontend-shell.md#desktop-processes), which asks over their
+  private socket (with no window open, the check fails and says so). In the window a queued signal starts the check, and an asyncio future carries the
+  result back through `call_soon_threadsafe`. Cancelling the waiter aborts the check and deletes its page;
   closing the app aborts every check. Each check gets its own off-the-record profile with HTTP caching disabled and its own page,
   hosted in a `QWebEngineView` that is shown but never on screen (1280x720, Playwright's
   viewport), so animation frames, timers and `document.visibilityState` behave as in a visible page.
@@ -137,18 +181,36 @@ right panel's Jobs tab with End), and the cards (`dispatch-card`, `marker-card`,
   frame reports failed resource loads, failed `fetch` and XHR requests, and HTTP error statuses
   without touching the page's globals; console errors and uncaught errors come from
   `javaScriptConsoleMessage`. The check waits 2 s after load, runs the probe (a function, an
-  async function, or an expression, with BigInt results converted), and gives up after 30 s.
+  async function, or an expression, with BigInt results converted), and gives up after 30 s. A screenshot
+  resizes the view to the demo's height and grabs it, scaled to 1280 px on a scaled display.
 - **Loading.** An `IntersectionObserver` on the card (root: the transcript viewport, margin
   `demoLoadMargin`, twice the viewport's height, recomputed on resize) mounts the `<iframe srcdoc>` only when the card is near
   and replaces it with a placeholder of the last measured height when it is far (`demoFrameMounted`).
   A zoomed demo is never unloaded; the error banner shows only while the frame is loaded, and a
-  remounted frame starts without the previous frame's error (`resetDemoFrameError`).
+  remounted frame starts without the previous frame's error (the frame owns its bridge state).
 - **Zoom.** `demo-card.svelte` zooms in place: its own `<dialog>` is opened with `showModal()` and
   a spacer (`demo-spacer`) holds the card's height in the transcript, so the iframe is never
   remounted and its live state survives. The sandboxed demo cannot hand Escape to the page, so the
   demo shell script posts `{type: 'demo-escape'}` (`isDemoEscape` in `jobs.ts`) and the card closes.
   `visual-card.svelte` (figures) and `teaching/image-card.svelte` open their picture in the shared
   `components/zoom-dialog.svelte`, which renders its content only while open.
+- **Lesson Demos tab.** `LessonDemos` (`lesson-demos.svelte.ts`, owned by `SessionController` for
+  teaching sessions) lists the demos in the entries, newest first, and `lesson-demos-panel.svelte`
+  shows the selected one large with the card's controls; zoom opens the tab's own `<dialog>` in place.
+  **One live copy:** `DemoFrames` (`demo-frames.svelte.ts`) owns each demo's one iframe imperatively, keyed
+  by demo, and attaches it to empty `demo-slot.svelte` elements in the card or the tab (`moveBefore` keeps
+  its state, a browser without it reloads it; never two). Svelte removes a slot's DOM before any teardown,
+  so a slot's `out:retire|global` transition moves the frame to a parking lot first. Placement is
+  `LessonDemos`: the device setting `lessonDemoPlacement` (Conversation or Side panel,
+  `verstehen-lesson-demos-in`) decides whether one demo is docked in the open tab (Conversation) or every
+  demo is, unless moved back for this visit. A docked demo leaves its card a compact row (Show, Move back).
+  Another tab keeps it docked; one hidden demo is parked 45 s, then dropped; leaving the session or a
+  rewind releases frames. The card mounts its frame only after staying near (one viewport height) for
+  150 ms and `holdReading` keeps the reading position when a card changes height. A streamed update that brings no
+  demo keeps the same list, a rewind past an unseen demo clears its dot, and a demo announced once in
+  this window is not announced again when a running lesson is reopened. Arrivals after the lesson opened (`takeArrival`) dot the tab through
+  `sidePanelNotices` without a sidebar dot ([frontend shell](frontend-shell.md#new-things-in-other-sessions));
+  a stale Demos choice left by another session never jumps to a lesson's first demo.
 - **Artifact views.** The invert switch of figures and demos is saved in `artifact_views`, never
   sent to the model.
 

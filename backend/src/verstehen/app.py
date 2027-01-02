@@ -17,6 +17,7 @@ from verstehen.api.access import (
     CODE_UNAVAILABLE,
     authenticate_server_request,
     code_request_refusal,
+    external_client_allowed,
     files_request_refusal,
     is_agent_path,
     is_code_path,
@@ -25,19 +26,31 @@ from verstehen.api.access import (
 )
 from verstehen.api.auth import PairingCodeManager
 from verstehen.api.auth import router as auth_router
+from verstehen.api.background import router as background_router
 from verstehen.api.chatgpt import router as chatgpt_router
 from verstehen.api.claude_code import router as claude_code_router
 from verstehen.api.code import router as code_router
 from verstehen.api.code_agent import router as code_agent_router
+from verstehen.api.code_demos import router as code_demos_router
 from verstehen.api.codex import router as codex_router
+from verstehen.api.custom_endpoints import router as custom_endpoints_router
 from verstehen.api.demo_browser import router as demo_browser_router
+from verstehen.api.external_agents import ExternalAgents
+from verstehen.api.external_agents import router as external_agents_router
+from verstehen.api.external_mcp import (
+    EXTERNAL_MCP_PATH,
+    ExternalMcpEndpoint,
+    external_mcp_app,
+)
 from verstehen.api.file_mappings import router as file_mappings_router
 from verstehen.api.graph import router as graph_router
 from verstehen.api.health import router
 from verstehen.api.images import router as images_router
+from verstehen.api.integrations import router as integrations_router
 from verstehen.api.jobs import router as jobs_router
 from verstehen.api.lh_transfer import router as lh_transfer_router
-from verstehen.api.mcp import StatelessMcpEndpoint
+from verstehen.api.live import router as live_router
+from verstehen.api.mcp import LazyMcpApp, StatelessMcpEndpoint
 from verstehen.api.plugins import router as plugins_router
 from verstehen.api.prompts import router as prompts_router
 from verstehen.api.proposals import router as proposals_router
@@ -55,6 +68,10 @@ from verstehen.api.sync import status_router as sync_status_router
 from verstehen.api.terminal_ws import router as terminal_ws_router
 from verstehen.api.tools import router as tools_router
 from verstehen.config import Settings, code_token
+from verstehen.graph.code_transcripts import (
+    read_code_session_messages,
+    read_searchable_code_messages,
+)
 from verstehen.graph.context import MAX_GRAPH_CONTEXT_PICKS
 from verstehen.graph.deletion import DeleteMode
 from verstehen.graph.errors import GraphRefused
@@ -67,9 +84,11 @@ from verstehen.jobs.workers.browser import (
     BrowserDownloadService,
     playwright_runner_provider,
 )
-from verstehen.jobs.workers.headless import DemoRunner
+from verstehen.jobs.workers.headless import DemoRunner, DemoRunResult
 from verstehen.lh_transfer.service import TransferService
-from verstehen.memory import trim_memory
+from verstehen.memory import release_memory, trim_memory
+from verstehen.pdf.client import pdf_worker
+from verstehen.plugins.context import CodeCall
 from verstehen.plugins.core import CORE_PLUGINS
 from verstehen.plugins.mcp_servers import read_mcp_access
 from verstehen.plugins.service import PluginService
@@ -83,6 +102,7 @@ from verstehen.providers.claude_code.adapter import ClaudeCodeAccountAdapter
 from verstehen.providers.codex.adapter import CodexAccountAdapter
 from verstehen.providers.codex.sign_in import CodexSignInService
 from verstehen.providers.credentials import CredentialsStore
+from verstehen.providers.custom.adapter import CustomEndpointAdapter
 from verstehen.providers.fake import FakeAccountAdapter
 from verstehen.providers.policy import ProviderPolicy
 from verstehen.providers.resolve import ResolverService
@@ -90,7 +110,10 @@ from verstehen.providers.search_keys import SearchKeysService
 from verstehen.providers.service import ProviderService
 from verstehen.session.antigravity import AntigravityService
 from verstehen.session.antigravity_mcp import ANTIGRAVITY_MCP_PATH, antigravity_mcp_app
+from verstehen.session.code_calls import CodeCallResolver
+from verstehen.session.code_demos import CodeDemoService
 from verstehen.session.events import Notification, Notifications
+from verstehen.session.external_conversations import ExternalConversationService
 from verstehen.session.files import SessionFilesService
 from verstehen.session.folder_files import FolderFilesService
 from verstehen.session.graph_proposals import GraphProposalService
@@ -102,6 +125,7 @@ from verstehen.session.rewind import RewindService
 from verstehen.session.runtime import RuntimeRegistry
 from verstehen.session.sessions import SessionService, prune_stale_unreferenced_images
 from verstehen.session.settings_proposals import SettingsProposalService
+from verstehen.session.side_jobs import side_job_tools
 from verstehen.session.stations import StationService
 from verstehen.session.stats import StatsService
 from verstehen.session.syllabi import SyllabusService
@@ -109,8 +133,15 @@ from verstehen.session.syllabus_proposals import SyllabusProposalService
 from verstehen.session.titles import TitleService
 from verstehen.session.turns import TurnService
 from verstehen.session.upload_pins import UploadPins
+from verstehen.sidechat.lesson import (
+    ASSESSMENT_BOUNDARY,
+    open_assessment_violation,
+    open_assessments_markdown,
+)
 from verstehen.sidechat.service import SideChatService
 from verstehen.store.artifact_views import ArtifactViewsStore
+from verstehen.store.code_demos import CodeDemosStore
+from verstehen.store.code_projects import find_project_session
 from verstehen.store.code_sessions import (
     CodeAgentConversationsStore,
     CodeSessionsStore,
@@ -118,6 +149,7 @@ from verstehen.store.code_sessions import (
 from verstehen.store.database import DATABASE_FILE, open_database
 from verstehen.store.devices import DevicesStore
 from verstehen.store.entries import EntriesStore
+from verstehen.store.external_conversations import ExternalConversationsStore
 from verstehen.store.folder_files import FolderFilesStore
 from verstehen.store.graph import GraphStore
 from verstehen.store.jobs import JobsStore
@@ -147,7 +179,12 @@ from verstehen.teaching.chat import (
     ChatSearchKeysStatus,
     chat_tools,
 )
-from verstehen.teaching.chat.knowledge_tools import knowledge_mcp_app
+from verstehen.teaching.chat.demo_tool import demo_tools
+from verstehen.teaching.chat.knowledge_tools import (
+    current_mcp_context,
+    knowledge_mcp_server,
+)
+from verstehen.teaching.chat.session_search import SessionSearch
 from verstehen.teaching.prompts import compose_instructions
 from verstehen.teaching.session_evidence.tools import SessionEvidenceService
 from verstehen.terminal.code_agent import CODE_MCP_PATH, CodeAgentLauncher
@@ -162,10 +199,11 @@ from verstehen.terminal.folder_picker import (
 from verstehen.terminal.service import TerminalService
 
 DESKTOP_CSP = (
-    "default-src 'self'; script-src 'self' 'unsafe-inline' https:; "
+    "default-src 'self'; script-src 'self' 'unsafe-inline' https: 'wasm-unsafe-eval'; "
     "style-src 'self' 'unsafe-inline' https:; "
     "img-src 'self' data: blob: 'unsafe-inline' https:; "
     "font-src 'self' data: 'unsafe-inline' https:; "
+    "media-src 'self' data: blob: https:; "
     "frame-src 'self' http://127.0.0.2:*; "
     "connect-src 'self' http://127.0.0.1:* ws://127.0.0.1:* 'unsafe-inline' https:"
 )
@@ -219,6 +257,7 @@ def create_app(
             state = app.state
             state.database = database
             state.data_dir = settings.data_dir
+            shutdown.callback(pdf_worker.interrupt)
             state.devices_store = DevicesStore(database)
             state.runtimes = runtimes = RuntimeRegistry()
             sessions_store = SessionsStore(database)
@@ -228,7 +267,9 @@ def create_app(
             state.session_files_store = session_files_store = SessionFilesStore(
                 database
             )
-            settings_store = SettingsStore(database, default_restricted=settings.server)
+            state.settings_store = settings_store = SettingsStore(
+                database, default_restricted=settings.server
+            )
             session_notes_store = SessionNotesStore(database)
             state.notes_collection = notes_collection = NotesCollection(
                 settings_store, session_notes_store, settings.data_dir
@@ -264,7 +305,12 @@ def create_app(
                 credentials_store, on_invalidated=catalog_store.forget
             )
             state.browser_download_service = browser_download_service = (
-                None if settings.desktop else BrowserDownloadService(settings.data_dir)
+                None
+                if settings.desktop
+                else BrowserDownloadService(
+                    settings.data_dir,
+                    lambda: state.code_demo_service.start_pending_checks(),
+                )
             )
             callback_port = CallbackPort()
             chatgpt_sign_in_service = ChatGPTSignInService(
@@ -281,6 +327,12 @@ def create_app(
                 settings.codex_command,
                 on_invalidated=catalog_store.forget,
             )
+            custom_adapter = CustomEndpointAdapter(
+                credentials_store, on_invalidated=catalog_store.forget
+            )
+            state.custom_adapter = custom_adapter
+            custom_adapters = [] if settings.server else [custom_adapter]
+            state.live_call_lock = asyncio.Lock()
             state.codex_sign_in_service = codex_sign_in_service = CodexSignInService(
                 codex_adapter
             )
@@ -289,6 +341,7 @@ def create_app(
                     FakeAccountAdapter(settings.fake_model_script),
                     *([antigravity_adapter] if settings.agy_command else []),
                     *([codex_adapter] if settings.codex_command else []),
+                    *custom_adapters,
                 ]
                 if settings.fake_model_script
                 else [
@@ -296,6 +349,7 @@ def create_app(
                     claude_code_adapter,
                     antigravity_adapter,
                     codex_adapter,
+                    *custom_adapters,
                 ]
             )
             accounts_service = AccountsService(adapters)
@@ -318,6 +372,20 @@ def create_app(
             )
             jobs_store = JobsStore(database)
 
+            async def side_tutoring(session_id: str) -> tuple[str, bool]:
+                assessments = open_assessments_markdown(
+                    await entries_store.list(session_id)
+                )
+                instructions = "\n\n".join(
+                    filter(None, (ASSESSMENT_BOUNDARY, assessments))
+                )
+                return instructions, bool(assessments)
+
+            async def side_output_violation(session_id: str, output: str) -> str | None:
+                return open_assessment_violation(
+                    output, await entries_store.list(session_id)
+                )
+
             job_runner = JobRunner(
                 jobs_store,
                 settings_store,
@@ -338,6 +406,8 @@ def create_app(
                 ),
                 settings.provider_events,
                 session_files_store=session_files_store,
+                side_tutoring=side_tutoring,
+                side_output_violation=side_output_violation,
             )
 
             await job_runner.clean_sources()
@@ -347,10 +417,11 @@ def create_app(
                 if task := runtimes.get(session_id).compaction:
                     await asyncio.shield(task)
 
+            side_chats_store = SideChatsStore(database)
             state.side_chat_service = side_chat_service = SideChatService(
                 sessions_store,
                 entries_store,
-                SideChatsStore(database),
+                side_chats_store,
                 settings_store,
                 resolver_service,
                 provider_policy,
@@ -363,6 +434,13 @@ def create_app(
                 settings.provider_events,
                 prompt_edit_lock,
                 images_lock,
+                partial(
+                    side_job_tools,
+                    job_runner,
+                    side_chats_store,
+                    inspect_lesson=getattr(state, "inspect_lesson", None),
+                ),
+                job_runner.jobs_store,
             )
 
             state.note_edit_service = note_edit_service = NoteEditService(
@@ -410,13 +488,23 @@ def create_app(
                 data_dir=settings.data_dir,
                 prompt_edit_lock=prompt_edit_lock,
             )
+
+            async def code_instructions() -> str:
+                return (
+                    await compose_instructions(
+                        settings_store, settings.data_dir, "code", prompt_edit_lock
+                    )
+                    + plugin_service.code_instructions()
+                )
+
             state.terminal_service = terminal_service = TerminalService(
                 code_agents=CodeAgentLauncher(
-                    lambda: compose_instructions(
-                        settings_store, settings.data_dir, "code", prompt_edit_lock
-                    ),
+                    code_instructions,
                     code_agent_conversations_store,
                 )
+            )
+            terminal_service.set_scrollback_lines(
+                (await settings_store.read()).terminal.scrollback_lines
             )
             state.upload_pins = upload_pins = UploadPins()
             async with images_lock:
@@ -528,6 +616,17 @@ def create_app(
                 check_graph_session,
             )
 
+            external_conversations = ExternalConversationService(database)
+            code_calls = CodeCallResolver(
+                external_conversations.project_session,
+                code_sessions_store.get,
+                notifications,
+            )
+
+            async def resolve_plugin_code_call(cwd: str | None) -> CodeCall:
+                caller = current_mcp_context.get()
+                return await code_calls.resolve(caller.session_id, cwd or caller.cwd)
+
             state.plugin_service = plugin_service = PluginService(
                 PluginsStore(settings.data_dir),
                 settings.data_dir / "plugins",
@@ -543,6 +642,12 @@ def create_app(
                     )
                 ),
                 core_plugins=CORE_PLUGINS,
+                resolve_code_call=resolve_plugin_code_call,
+                existing_sessions=sessions_store.existing_ids,
+                touch_activity=lambda: getattr(
+                    app.state, "touch_activity", lambda: None
+                )(),
+                window_count=lambda: getattr(app.state, "window_count", lambda: 0)(),
             )
 
             async def read_accounts_status() -> list[ChatAccountStatus]:
@@ -573,6 +678,24 @@ def create_app(
                     )
                     for entry in await asyncio.to_thread(catalog_store.read)
                 ]
+
+            external_conversations_store = ExternalConversationsStore(database)
+            read_code_messages = partial(
+                read_code_session_messages,
+                conversations_store=code_agent_conversations_store,
+                external_store=external_conversations_store,
+            )
+            session_evidence_store = SessionEvidenceStore(database)
+            session_search = SessionSearch(
+                session_evidence_store,
+                sessions_store.list,
+                entries_store.list,
+                partial(
+                    read_searchable_code_messages,
+                    conversations_store=code_agent_conversations_store,
+                    external_store=external_conversations_store,
+                ),
+            )
 
             state.turn_service = turn_service = TurnService(
                 sessions_store,
@@ -610,11 +733,11 @@ def create_app(
                     list_syllabus_folder_ids=syllabi_store.list_folder_ids,
                     max_proposition_picks=MAX_GRAPH_CONTEXT_PICKS,
                     terminal_available=code_available,
+                    read_code_messages=read_code_messages,
+                    session_search=session_search,
                 ),
                 session_files_store=session_files_store,
-                session_evidence_service=SessionEvidenceService(
-                    SessionEvidenceStore(database)
-                ),
+                session_evidence_service=SessionEvidenceService(session_evidence_store),
                 images_lock=images_lock,
                 antigravity_service=antigravity_service,
                 syllabus_service=syllabus_service,
@@ -689,6 +812,7 @@ def create_app(
             state.server_proxy = server_proxy
             state.server_install_service = server_install_service
             state.server_oauth_service = server_oauth_service
+            shutdown.push_async_callback(custom_adapter.close)
             shutdown.push_async_callback(chatgpt_adapter.close)
             shutdown.push_async_callback(chatgpt_sign_in_service.close)
             shutdown.push_async_callback(codex_adapter.close)
@@ -722,35 +846,108 @@ def create_app(
 
             async def watch_settled_turns() -> None:
                 async for event in notifications.subscribe():
-                    if (
-                        event
-                        and event.type == "turn-settled"
-                        and event.session_id
-                        and event.kind != "chat"
-                    ):
+                    if not event or not event.session_id:
+                        continue
+                    if event.type == "turn-settled" and event.kind != "chat":
                         await plugin_service.turn_settled(event.session_id)
+                    elif event.type == "session-deleted":
+                        await plugin_service.session_deleted(event.session_id)
 
             delivery_service.start_watching(job_runner.reconcile)
             settled_watcher = asyncio.create_task(watch_settled_turns())
             shutdown.push_async_callback(cancel_task, settled_watcher)
-            state.code_mcp = code_mcp = knowledge_mcp_app(
-                path=CODE_MCP_PATH,
+
+            async def check_demo(
+                document: str, probe: str | None = None, screenshot: bool = False
+            ) -> DemoRunResult | None:
+                settings_now = await settings_store.read()
+                runner = job_runner.demo_runner_provider(settings_now.demo_browser)
+                if runner is None:
+                    return None
+                return await runner(document, probe, True, screenshot)
+
+            state.code_demo_service = code_demo_service = CodeDemoService(
+                CodeDemosStore(database),
+                notifications,
+                check_demo,
+                lambda: terminal_service.api_url,
+                code_calls,
+                external_conversations.find_project,
+            )
+            shutdown.push_async_callback(code_demo_service.close)
+            code_demo_service.start_pending_checks()
+            knowledge_server = partial(
+                knowledge_mcp_server,
                 read_sessions=sessions_store.list,
                 read_session_by_id=sessions_store.get,
                 read_entries=entries_store.list,
                 read_ledger=graph_store.read,
                 derive_graph=nodes_and_chains,
+                find_project_session=partial(
+                    find_project_session, code_sessions_store=code_sessions_store
+                ),
+                read_code_session=code_sessions_store.get,
+                read_attached_files=session_files_store.attached_items,
+                read_syllabus=syllabi_store.get,
+                list_syllabus_folder_ids=syllabi_store.list_folder_ids,
+                read_code_messages=read_code_messages,
+                session_search=session_search,
+                code_tools=demo_tools(
+                    code_demo_service.show_for_agent, code_demo_service.test_for_agent
+                ),
+                offer_tools=plugin_service.code_tools,
             )
-            state.antigravity_mcp = antigravity_mcp = antigravity_mcp_app()
+            state.code_mcp = code_mcp = LazyMcpApp(
+                lambda: knowledge_server().streamable_http_app(
+                    streamable_http_path=CODE_MCP_PATH, stateless_http=True
+                )
+            )
+            if settings.desktop:
+                from verstehen.terminal.integrations import IntegrationManager
+
+                await asyncio.to_thread(
+                    IntegrationManager(settings.data_dir).update_enabled
+                )
+            if code_available:
+                state.external_agents = external_agents = ExternalAgents(
+                    external_conversations,
+                    code_instructions,
+                    notifications,
+                    extraction_service,
+                )
+                state.external_mcp = external_mcp = LazyMcpApp(
+                    lambda: external_mcp_app(
+                        knowledge_server(), code_instructions, external_agents.submit
+                    )
+                )
+                shutdown.push_async_callback(external_mcp.close)
+            state.antigravity_mcp = antigravity_mcp = LazyMcpApp(antigravity_mcp_app)
             memory_trimmer = asyncio.create_task(trim_memory(database))
             shutdown.push_async_callback(cancel_task, memory_trimmer)
+            shutdown.push_async_callback(code_mcp.close)
+            shutdown.push_async_callback(antigravity_mcp.close)
             await plugin_service.discover()
-            await shutdown.enter_async_context(
-                code_mcp.router.lifespan_context(code_mcp)
+            # Work that must finish before an idle backend may stop, as the learner is told it.
+            work = (
+                ("a reply", runtimes),
+                ("a background job", job_runner),
+                ("graph extraction", extraction_service),
+                ("a side chat answer", side_chat_service),
+                ("a note edit", note_edit_service),
+                ("a syllabus update", syllabus_service),
+                ("a session title", title_service),
+                ("a server install", server_install_service),
             )
-            await shutdown.enter_async_context(
-                antigravity_mcp.router.lifespan_context(antigravity_mcp)
-            )
+            state.unfinished = lambda: [label for label, owner in work if owner.busy]
+            state.busy = lambda: bool(state.unfinished())
+
+            async def release_idle_memory() -> None:
+                """Close what reopens by itself; only for when nothing is using the app."""
+                await codex_adapter.release_idle()
+                await antigravity_service.release_idle()
+                await release_memory(database)
+
+            state.release_idle_memory = release_idle_memory
             yield
 
     app = FastAPI(lifespan=lifespan)
@@ -766,6 +963,8 @@ def create_app(
     app.state.folder_picker = folder_picker
     app.state.file_picker = file_picker
     app.state.note_picker = note_picker
+    # The desktop's shared backend sets this; no other mode can outlive its windows.
+    app.state.background = None
 
     @app.exception_handler(ApiRefusal)
     async def api_refusal(_request: Request, error: ApiRefusal) -> JSONResponse:
@@ -802,7 +1001,9 @@ def create_app(
         """Reject API requests that fail the launch mode’s access policy."""
         path = request.url.path
         if path == "/api" or path.startswith("/api/"):
-            if path == ANTIGRAVITY_MCP_PATH:
+            if path == ANTIGRAVITY_MCP_PATH or external_client_allowed(
+                request, settings
+            ):
                 return await call_next(request)
             if is_agent_path(path):
                 if not code_available:
@@ -866,6 +1067,7 @@ def create_app(
         )
 
     app.include_router(auth_router)
+    app.include_router(background_router)
     app.include_router(sync_router)
     app.include_router(file_mappings_router)
     app.include_router(sync_status_router)
@@ -882,7 +1084,13 @@ def create_app(
     app.include_router(session_notes_router)
     app.include_router(lh_transfer_router)
     app.include_router(code_router)
+    app.include_router(code_demos_router)
+    app.include_router(integrations_router)
     app.include_router(code_agent_router)
+    app.include_router(external_agents_router)
+    app.router.routes.append(
+        Route(EXTERNAL_MCP_PATH, endpoint=ExternalMcpEndpoint(), methods=["POST"])
+    )
     app.router.routes.append(
         Route(CODE_MCP_PATH, endpoint=StatelessMcpEndpoint("code_mcp"))
     )
@@ -893,6 +1101,7 @@ def create_app(
     app.include_router(proposals_router)
     app.include_router(images_router)
     app.include_router(jobs_router)
+    app.include_router(live_router)
     app.include_router(side_chats_router)
     app.include_router(prompts_router)
     app.include_router(plugins_router)
@@ -900,6 +1109,7 @@ def create_app(
     app.include_router(claude_code_router)
     app.include_router(chatgpt_router)
     app.include_router(codex_router)
+    app.include_router(custom_endpoints_router)
     if settings.desktop and settings.spa_dir is not None:
 
         @app.middleware("http")

@@ -9,13 +9,13 @@ in [decisions](decisions.md).
 
 ```mermaid
 flowchart LR
-  subgraph Desktop[Desktop app: one PySide6 process, PyInstaller onedir]
-    subgraph Main[Qt main thread]
+  subgraph Desktop[Desktop app: one PyInstaller onedir, a window and a backend process]
+    subgraph Main[Window process: PySide6]
       Shell[DesktopShell<br/>QWebEngineView<br/>desktop/]
       Runner[DesktopDemoRunner<br/>hidden QtWebEngine pages]
       Picker[DesktopFolderPicker<br/>native folder dialog]
     end
-    subgraph Server[Server thread: uvicorn]
+    subgraph Server[Backend process: uvicorn, no Qt]
       API[FastAPI routes + the built SPA<br/>api/]
       Services[services and live runtimes<br/>session/ jobs/ sidechat/ graph/ terminal/]
       Agents[Pydantic AI agents<br/>teaching/ providers/]
@@ -26,20 +26,23 @@ flowchart LR
   API --> Services --> Agents
   Services --> Store
   Agents --> Models[Claude Code CLI<br/>ChatGPT accounts]
-  Services -- demo checks --> Runner
-  Services -- pick folder --> Picker
+  Services -- "demo checks (private socket)" --> Runner
+  Services -- "pick folder (private socket)" --> Picker
   Shell -- "WebSocket, terminals" --> API
+  External[External agents] -- "client token, /api/code/external/" --> API
 ```
 
-- **One process owns the data.** The desktop process is the only reader and writer of the SQLite
+- **One process owns the data.** The backend (or server) process is the only reader and writer of the SQLite
   database (`<data dir>/verstehen.db`) and the data directory (`~/.local/share/verstehen`, or
   `VERSTEHEN_DATA_DIR`). `verstehen --server` is the same backend without Qt, run on a server; it
   checks demos in Playwright's Chromium ([tooling](architecture/tooling.md)).
 - **The shell stays thin.** [`desktop/shell.py`](../backend/src/verstehen/desktop/shell.py) shows the
-  window at once with a starting page, starts uvicorn on a thread, waits for a healthy `/api/health`,
-  sets the per-launch token as an HttpOnly cookie, and loads the app from the server's own origin.
-  The page needs no connection lookup: every request is same-origin. If the server dies, the app
-  quits.
+  window at once with a starting page, attaches to the data directory's backend
+  ([`local/`](../backend/src/verstehen/local/)), starting one if none runs, sets its token as an
+  HttpOnly cookie, and loads the app from the backend's own origin. The page needs no connection
+  lookup: every request is same-origin. The backend outlives the window until it has been idle, and
+  external agents share it. If it dies, the window stays, says so, and **Reload** starts a new one.
+  [Desktop processes](architecture/frontend-shell.md#desktop-processes) says who owns what.
 - **Development and the app run on different machines.** Agents work on Pixal (Ubuntu) and build
   the Arch package in a container; the user installs it on the Arch laptop. See
   [tooling](architecture/tooling.md).
@@ -50,12 +53,13 @@ The backend is `backend/src/verstehen/`, one package per LearnHarness topic. The
 by import-linter (`backend/pyproject.toml`):
 
 ```
-desktop  →  api  →  lh_transfer  →  sync  →  session  →  jobs | sidechat | graph | plugins | terminal  →  teaching | providers  →  store
+desktop  →  local  →  api  →  lh_transfer  →  sync  →  session  →  jobs | sidechat | graph | plugins | terminal  →  teaching | providers  →  store
 ```
 
 `terminal` owns the Code session PTYs and fonts. `lh_transfer` is the desktop LearnHarness import/export service ([store](architecture/store.md#learnharness-import-and-export)),
 called through the Settings API. `desktop` is the Qt shell: the only package that
-imports PySide6 (a ruff rule enforces it), and it starts `api` through `create_app`.
+imports PySide6 (a ruff rule enforces it). `local` is the backend that windows and external agents
+share: it starts `api` through `create_app`, and holds the client they reach it with.
 
 - A package imports only packages to its right. `session` calls `jobs`, `sidechat`, and `graph`
   directly; they reach a session only through plain functions injected at startup (for example

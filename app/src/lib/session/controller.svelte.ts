@@ -1,3 +1,4 @@
+import { ABORTED } from '#lib/abort.js';
 import { lessonFocus } from '#lib/session/focus.js';
 import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 import {
@@ -55,12 +56,16 @@ import {
 	type DockDraft
 } from './composer-drafts.js';
 import { isLeaving } from './leaving-sessions.js';
+import { PRELOAD_FRESH_MS, type PreloadedSession } from './preload.js';
 import { SessionFilesController } from '#lib/files/store.svelte.js';
 import { SessionNotesController } from '#lib/files/notes.svelte.js';
+import { CodeDemosController } from '#lib/code/demos.svelte.js';
 import type { AttachImagesResult } from '#lib/plugins/types.js';
 import { MAX_REFERENCES, sameReference } from '#lib/references/reference.js';
 import { runPolledRead } from '#lib/graph/serial-read.js';
 import { JobsFeed } from '#lib/jobs/feed.svelte.js';
+import { sideJobMarker, sideJobQuestion } from '#lib/jobs/jobs.js';
+import { LessonDemos } from '#lib/jobs/lesson-demos.svelte.js';
 import { SideChatFeed } from '#lib/sidechat/feed.svelte.js';
 import { failedResponseAtEnd } from './compaction.js';
 import { unsentLoss, type Unsent } from './revert-losses.js';
@@ -99,6 +104,15 @@ const dockOwnersOf = (entries: Entry[]): string[] =>
 	[...questionCallsOf(entries).map(({ key }) => key), activeProblemOf(entries)?.toolCallId].filter(
 		(owner) => owner !== undefined
 	);
+
+/** `next`, reusing the known object of each unchanged entry so its row is not derived again. */
+function keepUnchanged(next: Entry[], known: Entry[]): Entry[] {
+	const byId = new Map(known.map((entry) => [entry.entry_id, entry]));
+	return next.map((entry) => {
+		const old = byId.get(entry.entry_id);
+		return old && JSON.stringify(old) === JSON.stringify(entry) ? old : entry;
+	});
+}
 
 /** Own one mounted session thread's reactive state, send/attach recovery, and saved/live entry merge.
  * Disposal cancels this controller's reads and streams; the backend owns the running turn.
@@ -207,6 +221,10 @@ export class SessionController {
 	files = $state.raw<SessionFilesController | null>(null);
 	/** The learner's open Markdown notes; desktop clients only, never read by the tutor. */
 	notes = $state.raw<SessionNotesController | null>(null);
+	/** A Code session's demos from its agents; desktop clients only. */
+	demos = $state.raw<CodeDemosController | null>(null);
+	/** A teaching session's demos, read from its entries for the Demos tab. */
+	lessonDemos = $state.raw<LessonDemos | null>(null);
 	/** The open question's unsubmitted text, mirrored by the dock for side asks. */
 	working = '';
 	/** The open question's live draft, shared with its dock and kept until the question closes. */
@@ -250,8 +268,12 @@ export class SessionController {
 		return lessonFocus.watch(() => (this.record && !this.isCode ? this.id : null));
 	}
 
+	private preloaded: boolean;
+	private preloadedAt: number | null;
+
 	constructor(
 		readonly id: string,
+		initial?: SessionDetail | PreloadedSession,
 		private pollMs = 500,
 		private waitMaxMs = 30_000
 	) {
@@ -278,6 +300,14 @@ export class SessionController {
 		this.lastSavedDraft = composerDraftSignature(
 			savedDraft ?? { text: '', references: [], images: [] }
 		);
+		const initialRecord = initial && 'record' in initial ? initial.record : initial;
+		this.preloaded = initialRecord !== undefined;
+		this.preloadedAt = initial ? ('record' in initial ? initial.loadedAt : Date.now()) : null;
+		if (initialRecord) {
+			this.adoptRecord(initialRecord);
+			this.applyLoadedTurn(initialRecord);
+			this.loading = false;
+		}
 		this.stopDraftSync = $effect.root(() => {
 			$effect(() => {
 				this.persistDraft();
@@ -354,20 +384,24 @@ export class SessionController {
 				: undefined;
 		const typedSince = restoring && this.workSince(restoring.confirmed);
 		const sideTypedSince = restoring && this.sideWorkSince(restoring.confirmedSide);
-		this.record =
-			record.kind === 'code' && this.record
-				? { ...record, coverage: this.record.coverage }
-				: record;
+		const entries = keepUnchanged(record.entries, [...this.saved, ...this.live]);
+		this.record = {
+			...record,
+			entries,
+			...(record.kind === 'code' && this.record && { coverage: this.record.coverage })
+		};
 		lessonFocus.refresh();
 		this.runAcceptsImages = record.turn_in_flight
 			? (record.running_accepts_images ?? this.runAcceptsImages)
 			: null;
 		if (!this.files && clientMode() !== 'remote') this.files = new SessionFilesController(this.id);
 		if (!this.notes && clientMode() !== 'remote') this.notes = new SessionNotesController(this.id);
-		this.saved = record.entries;
+		if (!this.demos && record.kind === 'code' && clientMode() !== 'remote')
+			this.demos = new CodeDemosController(this.id);
+		this.saved = entries;
 		if (firstLoad) this.side.leaveDeleted(ids, this.side.openSegment);
 		if (rewound) {
-			this.turnStream?.abort();
+			this.turnStream?.abort(ABORTED);
 			this.live = [];
 			this.steers = [];
 			this.streamingEntryId = undefined;
@@ -378,6 +412,21 @@ export class SessionController {
 			(entry) => !ids.has(entry.entry_id) && (record.turn_in_flight || entry.kind !== 'tool_result')
 		);
 		this.entries = [...this.saved, ...this.live];
+		if (!this.lessonDemos && record.kind === 'teach')
+			this.lessonDemos = new LessonDemos(this.id, () => {
+				const questions = new SvelteSet(
+					this.side.threads.flatMap((thread) =>
+						(thread.messages ?? []).map((message) => message.id)
+					)
+				);
+				const demos = this.jobs.jobs.flatMap((job) => {
+					const question = sideJobQuestion(job);
+					const marker =
+						question && questions.has(question) && job.kind === 'demo' && sideJobMarker(job);
+					return marker ? [marker] : [];
+				});
+				return [...this.entries, ...demos];
+			});
 		this.updatePlan(watched);
 		const pending = pendingQuestionOf(record.entries);
 		if (pending?.key !== this.questionArrival.key) {
@@ -681,13 +730,27 @@ export class SessionController {
 		}
 	}
 
+	private applyLoadedTurn(record: SessionDetail): void {
+		if (record.kind === 'code') return;
+		this.busy = record.turn_in_flight;
+		if (!this.busy) this.runAcceptsImages = null;
+		this.error = record.turn_error ?? this.savedFailure(record);
+	}
+
 	async load(): Promise<void> {
 		try {
-			const record = await this.refresh();
-			if (record.kind === 'code') return;
-			this.busy = record.turn_in_flight;
-			if (!this.busy) this.runAcceptsImages = null;
-			this.error = record.turn_error ?? this.savedFailure(record);
+			if (this.preloaded) {
+				const stale = this.preloadedAt !== null && Date.now() - this.preloadedAt > PRELOAD_FRESH_MS;
+				this.preloaded = false;
+				if (stale) {
+					if (!this.isCode && this.busy) void this.attach();
+					void this.synchronize();
+					return;
+				}
+			} else {
+				this.applyLoadedTurn(await this.refresh());
+			}
+			if (this.isCode) return;
 			if (this.busy) void this.attach();
 		} catch (error) {
 			this.fail(error);
@@ -768,7 +831,7 @@ export class SessionController {
 				this.entries = [...this.saved];
 				const stream = new AbortController();
 				this.turnStream = stream;
-				const stopStream = () => stream.abort();
+				const stopStream = () => stream.abort(ABORTED);
 				const stopOnResume = live.onResume(stopStream);
 				this.lifetime.signal.addEventListener('abort', stopStream);
 				let done = false;
@@ -954,6 +1017,12 @@ export class SessionController {
 			thinking_level: pick.thinking_level
 		});
 		this.notice = null;
+	}
+
+	/** Sends a demo's error to the teacher, as the card's Send to teacher does. */
+	sendDemoError(text: string): void {
+		this.draft = text;
+		void this.send();
 	}
 
 	setInverted(entryId: string, inverted: boolean): void {
@@ -1290,8 +1359,10 @@ export class SessionController {
 		this.side.dispose();
 		this.files?.dispose();
 		this.notes?.dispose();
+		this.demos?.dispose();
+		this.lessonDemos?.dispose();
 		this.images.clear();
 		for (const images of Object.values(this.dockImages)) images.clear();
-		this.lifetime.abort();
+		this.lifetime.abort(ABORTED);
 	}
 }

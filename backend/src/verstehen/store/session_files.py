@@ -31,6 +31,14 @@ class InheritedPath(AttachedPath):
     folder_name: str
 
 
+class AttachedFileItem(BaseModel):
+    path: str
+    kind: Literal["folder", "file"]
+    source: Literal["session", "folder"]
+    folder_id: str | None = None
+    folder_name: str | None = None
+
+
 class OpenFileTab(BaseModel):
     path: str
     page: int | None = None
@@ -194,15 +202,28 @@ class SessionFilesStore:
                 connection, placement[0], include_portable=include_portable
             )
 
-    async def roots(
+    async def attached_items(
         self, session_id: str, *, include_portable: bool = False
-    ) -> list[AttachedPath]:
-        """Every root the session can read: its own, then its folders' nearest first, by path."""
+    ) -> list[AttachedFileItem]:
+        """Every root the session can read and where it is attached: own first, then nearest folder."""
         record = await self.get(session_id)
         items = [
-            *(record.attachments if record else []),
-            *(await self.portable(session_id) if include_portable else []),
-            *await self.inherited(session_id, include_portable=include_portable),
+            AttachedFileItem(path=item.path, kind=item.kind, source="session")
+            for item in [
+                *(record.attachments if record else []),
+                *(await self.portable(session_id) if include_portable else []),
+            ]
+        ] + [
+            AttachedFileItem(
+                path=item.path,
+                kind=item.kind,
+                source="folder",
+                folder_id=item.folder_id,
+                folder_name=item.folder_name,
+            )
+            for item in await self.inherited(
+                session_id, include_portable=include_portable
+            )
         ]
         async with self.database.read() as connection:
             owner, mappings = await mappings_for(connection)
@@ -212,13 +233,22 @@ class SessionFilesStore:
             if mapping_id_of(item.path) is None
             for reference in portable_paths(Path(item.path), owner, mappings)
         }
-        roots: dict[str, AttachedPath] = {}
+        unique: dict[str, AttachedFileItem] = {}
         for item in items:
             if item.path not in listed_locally:
-                roots.setdefault(
-                    item.path, AttachedPath(path=item.path, kind=item.kind)
-                )
-        return list(roots.values())
+                unique.setdefault(item.path, item)
+        return list(unique.values())
+
+    async def roots(
+        self, session_id: str, *, include_portable: bool = False
+    ) -> list[AttachedPath]:
+        """The paths of `attached_items`, without where each one is attached."""
+        return [
+            AttachedPath(path=item.path, kind=item.kind)
+            for item in await self.attached_items(
+                session_id, include_portable=include_portable
+            )
+        ]
 
     async def save_attachments(
         self, session_id: str, attachments: list[AttachedPath]

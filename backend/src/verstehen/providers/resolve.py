@@ -11,6 +11,7 @@ from verstehen.providers.accounts import (
     AccountUnavailable,
 )
 from verstehen.providers.catalog import CatalogModel, context_limit
+from verstehen.providers.custom.adapter import CustomEndpointAdapter
 from verstehen.store.model_identity import ModelIdentity
 from verstehen.store.sessions import Session, SessionKind
 from verstehen.store.settings import ModelPick, SettingsStore, SlotName
@@ -133,6 +134,7 @@ class ResolverService:
         *,
         session_kind: SessionKind | None = None,
         slot: str | None = None,
+        for_dispatch: bool = False,
     ) -> tuple[Account, AccountAdapter, CatalogModel]:
         found = await self.accounts_service.find(pick.account)
         if found is None:
@@ -147,12 +149,21 @@ class ResolverService:
                 account.reason or "The selected account needs sign-in."
             )
         try:
-            models = await adapter.models(account)
+            if for_dispatch and isinstance(adapter, CustomEndpointAdapter):
+                model = adapter.model_for_dispatch(account, pick.model)
+            else:
+                model = next(
+                    (
+                        model
+                        for model in await adapter.models(account)
+                        if model.id == pick.model
+                    ),
+                    None,
+                )
         except AccountUnavailable as error:
             raise ResolutionError(error.reason) from error
-        for model in models:
-            if model.id == pick.model:
-                return account, adapter, model
+        if model is not None:
+            return account, adapter, model
         raise ResolutionError(
             "The selected model is no longer offered by this account."
         )
@@ -189,6 +200,7 @@ class ResolverService:
             pick,
             slot=slot,
             session_kind=session.kind if session and slot == "strong" else None,
+            for_dispatch=True,
         )
         pick = catalog.normalize_pick(pick)
         try:

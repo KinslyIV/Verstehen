@@ -29,11 +29,20 @@ class TurnEvent(BaseModel):
     error_text: str | None = None
 
 
+class ShownDemo(BaseModel):
+    """A Code demo that has just passed its check, named so a window can tell the learner."""
+
+    id: str
+    title: str
+
+
 class Notification(BaseModel):
     type: Literal[
         "turn-started",
         "turn-settled",
         "chats-changed",
+        "session-deleted",
+        "code-demos-changed",
         "compaction-changed",
         "jobs-changed",
         "side-chats-changed",
@@ -44,6 +53,7 @@ class Notification(BaseModel):
         "sync-status-changed",
         "plugins-changed",
         "plugin-message",
+        "background-changed",
     ]
     session_id: str = ""
     folder_id: str | None = None
@@ -53,6 +63,7 @@ class Notification(BaseModel):
     plugin_id: str | None = None
     topic: str | None = None
     data: JsonValue = None
+    demo: ShownDemo | None = None
     from_sync: bool = Field(default=False, exclude=True)
 
 

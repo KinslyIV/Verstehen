@@ -332,6 +332,227 @@ test('opening_a_long_pdf_fetches_only_nearby_pages_and_unloading_releases_canvas
 	await probe.loadingTask.destroy();
 });
 
+/** The page at the top of the view, and how far down that page the view's top edge is (0..1). */
+function readingPlace(screen: { container: Element }) {
+	const scroller = screen.container.querySelector<HTMLElement>('[data-testid="pdf-scroller"]')!;
+	const top = scroller.getBoundingClientRect().top;
+	const pages = [...screen.container.querySelectorAll<HTMLElement>('[data-page-number]')];
+	const first = pages.find((page) => page.getBoundingClientRect().bottom > top)!;
+	const box = first.getBoundingClientRect();
+	return { page: Number(first.dataset.pageNumber), into: (top - box.top) / box.height };
+}
+
+const frames = (count = 4) =>
+	new Promise<void>((done) => {
+		const step = (left: number) =>
+			left ? requestAnimationFrame(() => step(left - 1)) : setTimeout(done, 50);
+		step(count);
+	});
+
+async function mountReadingPage79() {
+	vi.mocked(api.sessionFileContentUrl).mockReturnValue(
+		pdfUrl(buildPdf(Array.from({ length: 100 }, (_, i) => `Page ${i + 1}`)))
+	);
+	const onstatechange = vi.fn();
+	const screen = await mount({ onstatechange });
+	await expect.element(screen.getByTestId('pdf-page-input')).toBeVisible();
+	await screen.getByTestId('pdf-page-input').fill('79');
+	await userEvent.keyboard('{Enter}');
+	const scroller = screen.container.querySelector<HTMLElement>('[data-testid="pdf-scroller"]')!;
+	const pageHeight = screen.container
+		.querySelector('[data-page-number="79"]')!
+		.getBoundingClientRect().height;
+	scroller.scrollTop += pageHeight * 0.4;
+	await frames();
+	return { screen, scroller, onstatechange, place: readingPlace(screen) };
+}
+
+const savedPages = (onstatechange: ReturnType<typeof vi.fn>) =>
+	onstatechange.mock.calls.flatMap(([change]) => (change.page === undefined ? [] : [change.page]));
+
+test('hiding_and_showing_the_viewer_keeps_the_same_place_on_the_page', async () => {
+	const { screen, onstatechange, place } = await mountReadingPage79();
+	expect(place.page).toBe(79);
+	for (let round = 0; round < 2; round++) {
+		screen.container.setAttribute('hidden', '');
+		await frames();
+		screen.container.removeAttribute('hidden');
+		await frames();
+		expect(readingPlace(screen).page).toBe(79);
+		expect(readingPlace(screen).into).toBeCloseTo(place.into, 1);
+	}
+	expect(screen.container.querySelector('[data-testid="pdf-viewer"]')).toHaveAttribute(
+		'data-page',
+		'79'
+	);
+	expect(savedPages(onstatechange).at(-1)).toBe(79);
+});
+
+test('resizing_the_viewer_keeps_the_same_place_on_the_page', async () => {
+	const { screen, onstatechange, place } = await mountReadingPage79();
+	const host = screen.container as HTMLElement;
+	for (const width of [500, 900, 340, 1100]) {
+		host.style.cssText = `width: ${width}px; height: 700px`;
+		await frames(8);
+		expect(readingPlace(screen).page).toBe(79);
+		expect(readingPlace(screen).into).toBeCloseTo(place.into, 1);
+	}
+	expect(savedPages(onstatechange).at(-1)).toBe(79);
+});
+
+test('a_resize_stretches_the_drawn_page_and_redraws_it_once_the_size_settles', async () => {
+	const proxy = await pageProxyPrototype();
+	const screen = await mount();
+	const host = screen.container as HTMLElement;
+	const first = () => host.querySelector<HTMLElement>('[data-page-number="1"]')!;
+	const drawnWidth = (selector: string) =>
+		first().querySelector(selector)!.getBoundingClientRect().width;
+	await expect
+		.poll(() => first().querySelector('.textLayer span'), { timeout: 10_000 })
+		.toBeTruthy();
+	await frames();
+	const before = first().querySelector('canvas')!;
+	const render = vi.spyOn(proxy, 'render');
+	for (const width of [360, 320, 280]) {
+		host.style.width = `${width}px`;
+		await frames(2);
+		const pageWidth = first().getBoundingClientRect().width;
+		expect(first().querySelector('canvas')).toBe(before);
+		expect(before.width).toBeGreaterThan(0);
+		expect(Math.abs(drawnWidth('canvas') - pageWidth)).toBeLessThan(2);
+		expect(Math.abs(drawnWidth('.textLayer') - pageWidth)).toBeLessThan(2);
+	}
+	expect(render).not.toHaveBeenCalled();
+	await expect.poll(() => first().querySelector('canvas') !== before).toBe(true);
+	expect(before.width).toBe(0);
+	expect(first().querySelector('canvas')!.style.width).toBe(first().style.width);
+	expect(first().querySelectorAll('canvas, .textLayer')).toHaveLength(2);
+	await frames(8);
+	expect(render.mock.calls.length).toBeLessThanOrEqual(3);
+});
+
+test('a_resize_keeps_a_rotated_text_layer_on_its_page', async () => {
+	vi.mocked(api.sessionFileContentUrl).mockReturnValue(
+		pdfUrl(buildPdf(defaultTexts, '/Rotate 90'))
+	);
+	const screen = await mount();
+	const host = screen.container as HTMLElement;
+	const first = () => host.querySelector<HTMLElement>('[data-page-number="1"]')!;
+	await expect
+		.poll(() => first().querySelector('.textLayer span'), { timeout: 10_000 })
+		.toBeTruthy();
+	await frames();
+	host.style.width = '300px';
+	await frames(2);
+	const box = first().getBoundingClientRect();
+	const layer = first().querySelector('.textLayer')!.getBoundingClientRect();
+	for (const side of ['x', 'y', 'width', 'height'] as const)
+		expect(Math.abs(layer[side] - box[side])).toBeLessThan(2);
+});
+
+test('a_kept_place_survives_pages_turning_out_shorter_than_the_first', async () => {
+	vi.mocked(api.sessionFileContentUrl).mockReturnValue(
+		pdfUrl(
+			buildPdf(
+				Array.from({ length: 12 }, (_, i) => `Page ${i + 1}`),
+				(index) => (index ? '/CropBox [0 396 612 792]' : '')
+			)
+		)
+	);
+	const screen = await mount({ page: 6, place: { page: 6, into: 0.8, shown: 6 } });
+	const pageEl = (number: number) =>
+		screen.container.querySelector<HTMLElement>(`[data-page-number="${number}"]`)!;
+	await expect
+		.poll(() => pageEl(6)?.querySelector('.textLayer span'), { timeout: 10_000 })
+		.toBeTruthy();
+	await frames(8);
+	expect(readingPlace(screen).page).toBe(6);
+	expect(readingPlace(screen).into).toBeCloseTo(0.8, 1);
+});
+
+test('stepping_to_a_match_while_the_page_is_redrawn_moves_the_mark', async () => {
+	const proxy = await pageProxyPrototype();
+	vi.mocked(api.sessionFileContentUrl).mockReturnValue(
+		pdfUrl(
+			buildPdf(
+				['x'],
+				'',
+				() =>
+					'BT /F1 24 Tf 50 700 Td (find me) Tj ET BT /F1 24 Tf 50 300 Td (then find me again) Tj ET'
+			)
+		)
+	);
+	const screen = await mount();
+	await screen.getByTestId('pdf-search-toggle').click();
+	await screen.getByTestId('pdf-search-input').fill('find');
+	await expect.poll(() => screen.container.querySelectorAll('mark.pdf-match').length).toBe(2);
+	const active = () => screen.container.querySelector('[data-testid="pdf-search-active"]')!;
+	const first = active();
+	const redraw = vi
+		.spyOn(proxy, 'render')
+		.mockReturnValue({ promise: new Promise<void>(() => {}), cancel() {} } as never);
+	(screen.container as HTMLElement).style.width = '360px';
+	await expect.poll(() => redraw.mock.calls.length).toBe(1);
+	const before = active().getBoundingClientRect().top;
+	await screen.getByRole('button', { name: 'Next match' }).click();
+	await expect.element(screen.getByTestId('pdf-search-count')).toHaveTextContent('2 / 2');
+	await expect.poll(() => active().getBoundingClientRect().top).toBeGreaterThan(before);
+	expect(active()).not.toBe(first);
+});
+
+test('a_page_scrolled_into_view_gets_its_text_layer_once_scrolling_pauses', async () => {
+	const proxy = await pageProxyPrototype();
+	vi.mocked(api.sessionFileContentUrl).mockReturnValue(
+		pdfUrl(buildPdf(Array.from({ length: 30 }, (_, i) => `Page ${i + 1}`)))
+	);
+	const screen = await mount();
+	const pageEl = (number: number) =>
+		screen.container.querySelector<HTMLElement>(`[data-page-number="${number}"]`)!;
+	await expect
+		.poll(() => pageEl(1).querySelector('.textLayer span'), { timeout: 10_000 })
+		.toBeTruthy();
+	await frames();
+	const opened = vi.spyOn(proxy, 'streamTextContent');
+	const scroller = screen.container.querySelector<HTMLElement>('[data-testid="pdf-scroller"]')!;
+	for (let step = 0; step < 24; step++) {
+		scroller.scrollTop += pageEl(1).offsetHeight / 4;
+		await new Promise((done) => setTimeout(done, 40));
+	}
+	const reached = Number(readingPlace(screen).page);
+	expect(pageEl(reached + 1).querySelector('canvas')).toBeTruthy();
+	expect(pageEl(reached + 1).querySelector('.textLayer span')).toBeNull();
+	expect(opened).not.toHaveBeenCalled();
+	pageEl(reached).dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+	await new Promise((done) => setTimeout(done));
+	expect(opened).toHaveBeenCalled();
+	await expect
+		.poll(() => pageEl(reached + 1).querySelector('.textLayer span')?.textContent)
+		.toContain('Page');
+});
+
+test('a_reopened_viewer_lands_at_the_place_kept_within_the_page', async () => {
+	const onplacechange = vi.fn();
+	vi.mocked(api.sessionFileContentUrl).mockReturnValue(
+		pdfUrl(buildPdf(Array.from({ length: 10 }, (_, i) => `Page ${i + 1}`)))
+	);
+	const first = await mount({ onplacechange });
+	await expect.element(first.getByTestId('pdf-page-input')).toBeVisible();
+	await first.getByTestId('pdf-page-input').fill('5');
+	await userEvent.keyboard('{Enter}');
+	const scroller = first.container.querySelector<HTMLElement>('[data-testid="pdf-scroller"]')!;
+	scroller.scrollTop += 300;
+	await frames();
+	const place = readingPlace(first);
+	const kept = onplacechange.mock.calls.at(-1)![0];
+	expect(kept.shown).toBe(place.page);
+	await first.unmount();
+	const second = await mount({ page: kept.shown, place: kept });
+	await expect.element(second.getByTestId('pdf-page-input')).toBeVisible();
+	await frames();
+	expect(readingPlace(second).page).toBe(place.page);
+	expect(readingPlace(second).into).toBeCloseTo(place.into, 2);
+});
+
 test('pages_with_different_dimensions_update_their_placeholder_when_rendered', async () => {
 	vi.mocked(api.sessionFileContentUrl).mockReturnValue(
 		pdfUrl(buildPdf(defaultTexts, (index) => (index === 1 ? '/Rotate 90' : '')))
@@ -572,7 +793,32 @@ test('the_area_bar_stays_inside_the_scroller_and_hides_while_text_is_selected', 
 	words.remove();
 });
 
-test('without_ask_or_side_chat_the_toggle_needs_a_drawing_pad_and_offers_only_that', async () => {
+/** The page proxy class, to step into the next render the viewer starts. */
+async function pageProxyPrototype() {
+	const probe = await openPdfDocument(buildPdf());
+	const prototype = Object.getPrototypeOf(await probe.getPage(1));
+	await probe.loadingTask.destroy();
+	return prototype as {
+		render: (...args: unknown[]) => { promise: Promise<void> };
+		streamTextContent: () => ReadableStream;
+	};
+}
+
+test('without_ask_or_side_chat_the_toggle_offers_copy_and_the_pad_only_when_it_is_open', async () => {
+	const screen = await mount({ zoom: 1 });
+	await expect.element(screen.getByTestId('pdf-page-input')).toBeVisible();
+	await screen.getByTestId('pdf-area-toggle').click();
+	await drag({ x: 50, y: 40 }, { x: 200, y: 100 });
+	await expect.element(page.getByTestId('pdf-area-copy')).toBeVisible();
+	await expect.element(page.getByTestId('send-to-pad')).not.toBeInTheDocument();
+	await expect.element(page.getByTestId('pdf-area-ask')).not.toBeInTheDocument();
+	await expect.element(page.getByTestId('pdf-area-side-chat')).not.toBeInTheDocument();
+	openPad();
+	await expect.element(page.getByRole('button', { name: 'Send to Drawing Pad' })).toBeVisible();
+});
+
+test('without_an_image_clipboard_copy_is_hidden_and_the_toggle_needs_a_drawing_pad', async () => {
+	vi.stubGlobal('ClipboardItem', undefined);
 	const screen = await mount({ zoom: 1 });
 	await expect.element(screen.getByTestId('pdf-page-input')).toBeVisible();
 	await expect.element(screen.getByTestId('pdf-area-toggle')).not.toBeInTheDocument();
@@ -580,17 +826,127 @@ test('without_ask_or_side_chat_the_toggle_needs_a_drawing_pad_and_offers_only_th
 	await screen.getByTestId('pdf-area-toggle').click();
 	await drag({ x: 50, y: 40 }, { x: 200, y: 100 });
 	await expect.element(page.getByRole('button', { name: 'Send to Drawing Pad' })).toBeVisible();
-	await expect.element(page.getByTestId('pdf-area-ask')).not.toBeInTheDocument();
-	await expect.element(page.getByTestId('pdf-area-side-chat')).not.toBeInTheDocument();
+	await expect.element(page.getByTestId('pdf-area-copy')).not.toBeInTheDocument();
 });
 
-/** The page proxy class, to step into the next render the viewer starts. */
-async function pageProxyPrototype() {
-	const probe = await openPdfDocument(buildPdf());
-	const prototype = Object.getPrototypeOf(await probe.getPage(1));
-	await probe.loadingTask.destroy();
-	return prototype as { render: (...args: unknown[]) => { promise: Promise<void> } };
+/** Replaces the clipboard write; each picture it is given is read when the crop has rendered. */
+function captureClipboard(outcome: 'accept' | 'refuse' | 'fail' = 'accept') {
+	const written: Blob[] = [];
+	const write = vi.spyOn(navigator.clipboard, 'write').mockImplementation(async (items) => {
+		if (outcome === 'refuse') throw new DOMException('Denied', 'NotAllowedError');
+		if (outcome === 'fail') throw new Error('Disk full');
+		written.push(await items[0].getType('image/png'));
+	});
+	return { written, write };
 }
+
+test('copy_puts_the_crop_on_the_clipboard_as_a_png_and_keeps_the_rectangle', async () => {
+	const { written } = captureClipboard();
+	const onaskarea = vi.fn();
+	const screen = await mountSelecting({ onaskarea });
+	await drag({ x: 31, y: 40 }, { x: 275, y: 158 });
+	const copy = page.getByTestId('pdf-area-copy');
+	await expect.element(copy).toHaveTextContent('Copy');
+	await copy.click();
+	await expect.element(copy).toHaveTextContent('Copied');
+	expect(written).toHaveLength(1);
+	expect(written[0].type).toBe('image/png');
+	const picture = await createImageBitmap(written[0]);
+	// At most 300 dpi: 244 shown pixels become 244 * 300 / 72.
+	expect(picture.width).toBeCloseTo(244 * (300 / 72), -1);
+	expect(picture.height).toBeCloseTo(118 * (300 / 72), -1);
+	expect(rectangle()).not.toBeNull();
+	await expect
+		.element(screen.getByTestId('pdf-area-toggle'))
+		.toHaveAttribute('aria-pressed', 'true');
+	expect(onaskarea).not.toHaveBeenCalled();
+});
+
+test('copy_starts_the_clipboard_write_within_the_click_before_the_crop_is_rendered', async () => {
+	const prototype = await pageProxyPrototype();
+	const render = prototype.render;
+	const { written, write } = captureClipboard();
+	await mountSelecting();
+	await drag({ x: 40, y: 70 }, { x: 250, y: 110 });
+	let release = () => {};
+	const held = new Promise<void>((resolve) => (release = resolve));
+	const rendering = vi.fn();
+	vi.spyOn(prototype, 'render').mockImplementationOnce(function (this: unknown, ...args) {
+		rendering();
+		const task = render.apply(this, args);
+		return { promise: task.promise.then(() => held) };
+	});
+	await page.getByTestId('pdf-area-copy').click();
+	await expect.poll(() => rendering.mock.calls.length).toBe(1);
+	expect(write).toHaveBeenCalledTimes(1);
+	expect(written).toHaveLength(0);
+	release();
+	await expect.element(page.getByTestId('pdf-area-copy')).toHaveTextContent('Copied');
+	expect(written).toHaveLength(1);
+});
+
+test('a_clipboard_write_the_browser_does_not_allow_says_so_and_keeps_the_rectangle', async () => {
+	captureClipboard('refuse');
+	await mountSelecting();
+	await drag({ x: 40, y: 70 }, { x: 250, y: 110 });
+	await page.getByTestId('pdf-area-copy').click();
+	await expect
+		.element(page.getByRole('alert'))
+		.toHaveTextContent('Your browser or system did not allow copying the picture.');
+	await expect.element(page.getByTestId('pdf-area-copy')).toHaveTextContent('Copy');
+	expect(rectangle()).not.toBeNull();
+});
+
+test('another_clipboard_failure_keeps_the_generic_message', async () => {
+	captureClipboard('fail');
+	await mountSelecting();
+	await drag({ x: 40, y: 70 }, { x: 250, y: 110 });
+	await page.getByTestId('pdf-area-copy').click();
+	await expect
+		.element(page.getByRole('alert'))
+		.toHaveTextContent('The picture could not be copied. Try again.');
+	expect(rectangle()).not.toBeNull();
+});
+
+test('a_crop_failing_after_the_clipboard_refused_the_write_is_not_an_unhandled_rejection', async () => {
+	const prototype = await pageProxyPrototype();
+	captureClipboard('refuse');
+	const unhandled = vi.fn();
+	const listen = (event: PromiseRejectionEvent) => unhandled(event.reason);
+	window.addEventListener('unhandledrejection', listen);
+	try {
+		await mountSelecting();
+		await drag({ x: 40, y: 70 }, { x: 250, y: 110 });
+		vi.spyOn(prototype, 'render').mockImplementationOnce(() => ({
+			promise: new Promise<void>((_, reject) =>
+				setTimeout(() => reject(new Error('no canvas')), 150)
+			)
+		}));
+		await page.getByTestId('pdf-area-copy').click();
+		await expect
+			.element(page.getByRole('alert'))
+			.toHaveTextContent('Your browser or system did not allow copying the picture.');
+		await new Promise((resolve) => setTimeout(resolve, 500));
+		expect(unhandled).not.toHaveBeenCalled();
+	} finally {
+		window.removeEventListener('unhandledrejection', listen);
+	}
+});
+
+test('a_crop_that_cannot_be_rendered_for_copy_says_so_and_copies_nothing', async () => {
+	const prototype = await pageProxyPrototype();
+	const { written } = captureClipboard();
+	await mountSelecting();
+	await drag({ x: 40, y: 70 }, { x: 250, y: 110 });
+	vi.spyOn(prototype, 'render').mockImplementationOnce(() => {
+		throw new Error('no canvas');
+	});
+	await page.getByTestId('pdf-area-copy').click();
+	await expect
+		.element(page.getByRole('alert'))
+		.toHaveTextContent('That area could not be captured. Try again.');
+	expect(written).toHaveLength(0);
+});
 
 test('a_crop_survives_its_page_being_unloaded_and_rendered_again_meanwhile', async () => {
 	const prototype = await pageProxyPrototype();
@@ -670,4 +1026,25 @@ test('a_crop_that_cannot_be_rendered_says_so_and_keeps_the_rectangle', async () 
 		.toHaveTextContent('That area could not be captured. Try again.');
 	expect(rectangle()).not.toBeNull();
 	expect(onaskarea).not.toHaveBeenCalled();
+});
+
+test('ctrl_f_opens_the_pdf_search_and_ctrl_shift_f_is_left_to_the_session_search', async () => {
+	const screen = await mount({ zoom: 1 });
+	await expect.element(screen.getByTestId('pdf-viewer')).toBeVisible();
+	const viewer = screen.getByTestId('pdf-viewer').element() as HTMLElement;
+	const press = (shiftKey: boolean) => {
+		const event = new KeyboardEvent('keydown', {
+			key: shiftKey ? 'F' : 'f',
+			ctrlKey: true,
+			shiftKey,
+			bubbles: true,
+			cancelable: true
+		});
+		viewer.dispatchEvent(event);
+		return event.defaultPrevented;
+	};
+	expect(press(true)).toBe(false);
+	await expect.element(screen.getByTestId('pdf-search-input')).not.toBeInTheDocument();
+	expect(press(false)).toBe(true);
+	await expect.element(screen.getByTestId('pdf-search-input')).toBeVisible();
 });

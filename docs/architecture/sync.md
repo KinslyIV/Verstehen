@@ -57,7 +57,7 @@ in [frontend shell](frontend-shell.md); routes and auth are in [API and events](
   skipped).
 - **Images** referenced by synced rows, as blobs uploaded and downloaded beside them.
 - **Code sessions only as a stub** (id, title, kind, timestamps): the folder, layout, terminals,
-  agent conversations, and transcripts stay on the laptop that made it. See
+  agent conversations, transcripts and demos stay on the laptop that made it. See
   [store](store.md).
 - **Never synced:** `credentials.json` (account tokens and the sync token), the Claude Code login,
   `<data dir>/codex/` (the private Codex home and login),

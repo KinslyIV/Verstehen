@@ -1,4 +1,5 @@
 import asyncio
+import base64
 import io
 import json
 from collections.abc import Callable
@@ -21,6 +22,7 @@ from pydantic_ai.messages import (
     UserPromptPart,
 )
 from pydantic_ai.models.function import AgentInfo, FunctionModel
+from pydantic_ai.profiles import ModelProfile
 
 from verstehen.jobs.contracts import (
     DemoInput,
@@ -916,7 +918,12 @@ def test_pdf_reader_has_no_default_iteration_cap_and_honors_an_explicit_one(
 
 @pytest.mark.parametrize("max_steps", [None, 3])
 def test_demo_builder_has_no_default_step_cap_and_honors_an_explicit_one(max_steps):
-    async def runner(html: str, probe: str | None = None) -> DemoRunResult:
+    async def runner(
+        html: str,
+        probe: str | None = None,
+        sandboxed: bool = False,
+        screenshot: bool = False,
+    ) -> DemoRunResult:
         return DemoRunResult()
 
     model, requests = counted(
@@ -935,6 +942,53 @@ def test_demo_builder_has_no_default_step_cap_and_honors_an_explicit_one(max_ste
     else:
         assert result.notes is None
         assert len(requests) == max_steps
+
+
+@pytest.mark.parametrize("sees", [True, False])
+def test_the_demo_builder_looks_at_a_screenshot_only_if_its_model_takes_images(sees):
+    asked: list[bool] = []
+
+    async def runner(
+        html: str,
+        probe: str | None = None,
+        sandboxed: bool = False,
+        screenshot: bool = False,
+    ) -> DemoRunResult:
+        asked.append(screenshot)
+        png = base64.b64encode(b"png").decode() if screenshot else None
+        return DemoRunResult(screenshot=png)
+
+    seen: list[BinaryContent] = []
+    instructions: list[str] = []
+    queue = [
+        [call("write_demo", html="<p>demo</p>")],
+        [call("run_demo")],
+        [TextPart("Try it.")],
+    ]
+
+    def reply(messages, info):
+        for part in messages[-1].parts:
+            if isinstance(part, SystemPromptPart):
+                instructions.append(part.content)
+            if isinstance(part, UserPromptPart) and not isinstance(part.content, str):
+                seen.extend(
+                    item for item in part.content if isinstance(item, BinaryContent)
+                )
+        for message in messages:
+            for part in message.parts:
+                if isinstance(part, SystemPromptPart):
+                    instructions.append(part.content)
+        return ModelResponse(parts=queue.pop(0))
+
+    model = FunctionModel(reply, profile=ModelProfile(supports_image_input=sees))
+    result = asyncio.run(
+        run_demo_builder(DemoInput(title="Demo", brief="x"), model, runner=runner)
+    )
+
+    assert result.notes == "Try it."
+    assert asked == [sees]
+    assert [image.data for image in seen] == ([b"png"] if sees else [])
+    assert ("screenshot" in instructions[0]) is sees
 
 
 def test_empty_final_replies_and_whitespace_match_lh(tmp_path):
@@ -1038,7 +1092,8 @@ def captured_wire(name: str, tmp_path: Path) -> tuple[str, list[dict[str, Any]]]
             ]
         return ModelResponse(parts=[TextPart("done")])
 
-    model = FunctionModel(capture)
+    # LearnHarness's workers get text only, so the demo builder is captured without image input.
+    model = FunctionModel(capture, profile=ModelProfile(supports_image_input=False))
     if name == "research":
         asyncio.run(run_researcher(ResearchInput(question="q"), model, search="tavily"))
     elif name == "pdf":

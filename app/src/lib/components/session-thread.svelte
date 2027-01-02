@@ -1,16 +1,29 @@
+<script lang="ts" module>
+	const loadCodePage = () => import('#lib/code/code-page.svelte');
+</script>
+
 <script lang="ts">
-	import { onMount, tick, untrack } from 'svelte';
-	import { ArrowRight, LoaderCircle } from '@lucide/svelte';
+	import { flushSync, onMount, tick, untrack } from 'svelte';
+	import { ArrowRight, ChevronUp, LoaderCircle } from '@lucide/svelte';
 	import * as Scroller from '#lib/components/ui/message-scroller/index.js';
+	import { ScrollView } from '#lib/components/ui/message-scroller/scroll-view.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import AssistantMessage from '#lib/markdown/assistant-message.svelte';
 	import LearnerMessage from '#lib/markdown/learner-message.svelte';
 	import { SessionController } from '#lib/session/controller.svelte.js';
+	import type { PreloadedSession } from '#lib/session/preload.js';
 	import { clientMode } from '#lib/api/connection.js';
-	import CodePage from '#lib/code/code-page.svelte';
 	import OpenOnLaptop from '#lib/code/open-on-laptop.svelte';
+	import LazyView from '#lib/layout/lazy-view.svelte';
 	import { isTerminalFocused } from '#lib/code/focus.js';
 	import DeferredRow from '#lib/session/deferred-row.svelte';
+	import { FIRST_ROWS, TranscriptFill } from '#lib/session/transcript-fill.svelte.js';
+	import {
+		LOAD_ROWS,
+		actionIndexes,
+		shownStart,
+		windowStart
+	} from '#lib/session/transcript-window.js';
 	import {
 		OPENING_FAILURE,
 		awaitsOpening,
@@ -79,7 +92,7 @@
 	import { responseProse, type ResponseItem } from '#lib/teaching/response-prose.js';
 	import { questionNeedsReveal, revealArrival } from '#lib/questions/question-input.js';
 	import type { PendingQuestion } from '#lib/questions/pending.js';
-	import type { Reference, UserImage } from '#lib/api/client.js';
+	import type { Entry, Reference, SessionDetail, UserImage } from '#lib/api/client.js';
 	import Revertible from '#lib/session/revertible.svelte';
 	import RevertDialog from '#lib/session/revert-dialog.svelte';
 	import Composer from './composer.svelte';
@@ -88,13 +101,17 @@
 	import SetupDialog from './setup-dialog.svelte';
 	import Reasoning from './reasoning.svelte';
 	import RenameSession from './rename-session.svelte';
-	import { scheduleCleanup } from '#lib/layout/idle-cleanup.js';
+	import { holdCleanup, scheduleCleanup } from '#lib/layout/idle-cleanup.js';
 	/** `problem` is the id of a teacher message that posed a problem: the thread opens scrolled to it. */
-	let { id, problem }: { id: string; problem?: string } = $props();
+	let {
+		id,
+		problem,
+		initial
+	}: { id: string; problem?: string; initial?: SessionDetail | PreloadedSession } = $props();
 	const savedReferences = (details: unknown) =>
 		asObject(details)?.references as Reference[] | undefined;
 	const savedImages = (details: unknown) => asObject(details)?.images as UserImage[] | undefined;
-	const controller = new SessionController(untrack(() => id));
+	const controller = untrack(() => new SessionController(id, initial));
 	const panel = getPlanPanel();
 	controller.onNewPlan = panel?.open;
 	const phases = $derived(controller.phases);
@@ -129,9 +146,6 @@
 	);
 	let elapsedSec = $state(0);
 	$effect(() => {
-		if (!controller.busy) scheduleCleanup();
-	});
-	$effect(() => {
 		if (!controller.busy) {
 			elapsedSec = 0;
 			return;
@@ -150,10 +164,83 @@
 	const dividers = $derived(compactionDividers(controller.entries));
 	const outcomes = $derived(proposalOutcomes(controller.entries));
 	const jobsByCall = $derived(new Map(controller.jobs.jobs.map((job) => [job.tool_call_id, job])));
-	const FIRST_ROWS = 12;
-	const BATCH_ROWS = 6;
-	let revealed = $state(FIRST_ROWS);
-	const deferredRows = $derived(Math.max(0, controller.entries.length - revealed));
+	type Assistant = Extract<Entry, { kind: 'assistant' }>;
+	const thinkingOf = (entry: Assistant) =>
+		entry.parts
+			.filter((part) => part.type === 'thinking')
+			.map((part) => part.thinking)
+			.filter((text) => text.trim().length > 0)
+			.join('\n\n');
+	const proseOf = (entry: Assistant) =>
+		responseProse(
+			entry,
+			results.get(entry.entry_id!),
+			entry.entry_id === controller.streamingEntryId
+		);
+	const malformedOf = (entry: Assistant) =>
+		controller.busy
+			? []
+			: controller.questionCalls.filter(
+					(call) => call.messageId === entry.entry_id && !call.question
+				);
+	const segmentOf = (entry: Assistant) =>
+		controller.record?.side_segments.entry_points[entry.entry_id!];
+
+	/** Which row a marker draws, if any. */
+	function markerRow(entry: Extract<Entry, { kind: 'marker' }>) {
+		if (graphContextOf(entry)) return 'graph';
+		if (entry.marker_type === 'subagent-steer' || entry.marker_type === 'subagent-abort')
+			return failureShownAtDispatch(entry, jobsByCall, dispatches) ? undefined : 'job';
+		if (!entry.display) return;
+		if (entry.marker_type === 'practice-thinking') return 'thinking';
+		if (entry.marker_type === 'practice-next') return 'next';
+		if (entry.marker_type === 'practice-wrap-up') return 'wrap-up';
+		if (entry.marker_type === 'problem-dismissed') return 'dismissed';
+		if (entry.marker_type === 'probe-handoff')
+			return controller.isPractice || controller.isChat ? undefined : 'handoff';
+		if (planSnapshot(entry)) return 'plan';
+	}
+
+	/** Whether the transcript draws a row for `entry`, dividers aside. */
+	function hasRow(entry: Entry): boolean {
+		if (entry.kind === 'user') return true;
+		if (entry.kind === 'assistant')
+			return !!(
+				thinkingOf(entry) ||
+				proseOf(entry).length ||
+				malformedOf(entry).length ||
+				segmentOf(entry)
+			);
+		if (entry.kind === 'marker' && markerRow(entry)) return true;
+		return cards.has(entry.entry_id!);
+	}
+
+	let loadedId = $state<string>();
+	/** Last shown start, kept so that deciding or appending never takes shown rows away. */
+	let keptId: string | undefined;
+	let loadedNotice = $state('');
+	const actionEntryIds = $derived(
+		new Set([
+			problem,
+			controller.activeProblem?.entryId,
+			...controller.questionCalls.map((call) => call.messageId)
+		])
+	);
+	/** Older entries are left out until asked for; the index of the first one shown. */
+	const shownFrom = $derived.by(() => {
+		const actions = actionIndexes(controller.entries, actionEntryIds, outcomes);
+		return shownStart(controller.entries, hasRow, actions, [loadedId, keptId]);
+	});
+	$effect.pre(() => {
+		keptId = controller.entries[shownFrom]?.entry_id;
+	});
+	/** Effects follow this: every streamed update replaces `entries`, mostly at the same length. */
+	const rowCount = $derived(controller.entries.length - shownFrom);
+	const scrollView = new ScrollView();
+	const fill = new TranscriptFill(
+		{ entries: () => controller.entries, from: () => shownFrom, viewport: () => viewport },
+		scrollView
+	);
 	let viewport = $state<HTMLDivElement | null>(null);
 	let lesson = $state<HTMLElement | null>(null);
 	let dockBlock = $state<HTMLDivElement | null>(null);
@@ -163,13 +250,23 @@
 	let abortTarget = $state<'turn' | PendingQuestion | ActiveProblem>();
 	/** The learner action waiting for its revert confirmation. */
 	let revertId = $state<string>();
+	// The scroll guard owns bottom pinning during background layout.
+	let measuring = $state(false);
+	const followBottom = $derived(
+		controller.isPractice ||
+			controller.isChat ||
+			controller.questionCalls.length > 0 ||
+			cards.size > 0 ||
+			phase !== 'probe'
+	);
+	const autoScroll = $derived((controller.busy || (!fill.filling && !measuring)) && followBottom);
 	let previousHeight = 0;
 	let previousContentHeight = 0;
 	let dockHeight = $state(0);
 	let reserve = $state(0);
 	let reservedFor: string | undefined;
+	let pinAfterReserve = false;
 	let folderNotice = $state<string | null>(null);
-	let focusedProblem = $state<string>();
 	const dockOwner = $derived(pending?.key ?? controller.activeProblem?.toolCallId);
 	const manuallyCollapsed = $derived(dockOwner !== undefined && collapsedFor === dockOwner);
 	const dockExpanded = $derived(expanded && !manuallyCollapsed);
@@ -206,52 +303,72 @@
 	});
 
 	/** The transcript's bottom reserve: the dock's tallest height while one question or problem owns it. */
-	$effect(() => {
+	$effect.pre(() => {
 		const height = dockHeight;
 		const owner = dockOwner;
 		untrack(() => {
-			reserve = owner && owner === reservedFor ? Math.max(reserve, height) : height;
+			const next = owner && owner === reservedFor ? Math.max(reserve, height) : height;
+			if (
+				next !== reserve &&
+				viewport &&
+				followBottom &&
+				!autoScroll &&
+				scrollView.atBottom(viewport)
+			) {
+				pinAfterReserve = true;
+			}
+			reserve = next;
 			reservedFor = owner;
 		});
 	});
 
-	/** Opening a lesson renders its newest rows' content at once, then older rows' a batch per painted frame. */
 	$effect(() => {
-		const total = controller.entries.length;
-		if (revealed === Infinity || total === 0) return;
-		let timer: ReturnType<typeof setTimeout> | undefined;
-		const frame = requestAnimationFrame(
-			() =>
-				(timer = setTimeout(() => {
-					revealed = revealed + BATCH_ROWS >= total ? Infinity : revealed + BATCH_ROWS;
-				}))
-		);
-		return () => {
-			cancelAnimationFrame(frame);
-			clearTimeout(timer);
-		};
+		void reserve;
+		if (!pinAfterReserve) return;
+		pinAfterReserve = false;
+		if (viewport) scrollView.pinToBottom(viewport);
+	});
+
+	$effect(() => {
+		if (fill.filling && viewport) return fill.run();
+	});
+
+	/** A turn's end, the opening and newly loaded rows each leave garbage for the next pause. */
+	$effect(() => {
+		void shownFrom;
+		if (!controller.busy && !fill.filling) scheduleCleanup();
+	});
+
+	/** A cleanup asked for earlier must not land in a reply, also before its first text. */
+	$effect(() => {
+		if (controller.busy || controller.side.answering) return holdCleanup();
 	});
 
 	/** Once every row has content, rows are measured in idle time so the scrollbar knows real heights. */
 	$effect(() => {
-		if (revealed !== Infinity || !viewport) return;
-		void controller.entries.length;
-		return Scroller.measureRows(viewport);
+		if (fill.filling || !viewport) return;
+		void rowCount;
+		measuring = true;
+		return Scroller.measureRows(viewport, scrollView, () => {
+			measuring = false;
+		});
 	});
 
 	function handleScroll() {
 		if (!viewport) return;
+		const corrected = scrollView.noteScroll(viewport);
 		const resized =
 			previousHeight !== viewport.clientHeight || previousContentHeight !== viewport.scrollHeight;
 		previousHeight = viewport.clientHeight;
 		previousContentHeight = viewport.scrollHeight;
-		if (resized) return;
+		if (resized || corrected) return;
 		const distance = viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop;
 		if (distance > 96) expanded = false;
 		if (distance < 16) expanded = true;
 	}
 
 	function handleWheel(event: WheelEvent) {
+		if (event.deltaY !== 0) scrollView.noteScrollIntent();
 		if (
 			!dockExpanded &&
 			event.deltaY > 0 &&
@@ -349,18 +466,53 @@
 		}
 	}
 
+	const problemEntry = $derived(
+		controller.entries.find((entry) => problem && entry.entry_id === problem)?.entry_id
+	);
+	/** A linked problem is a jump made at opening; its card then scrolls itself into the middle. */
 	$effect(() => {
-		if (controller.isCode) return;
-		if (problem) revealed = Infinity;
-		focusedProblem = problem;
+		const id = problemEntry;
+		if (!id || !viewport) return;
+		const above = viewport.clientHeight / 2;
+		queueMicrotask(() => prepareJump(id, above));
 	});
 
-	/** Renders every row, then scrolls a teaching step into view and flashes it. */
+	/** Ends following the reply, as a scroll by the learner does, before rows are added or left. */
+	function releaseFollow() {
+		viewport?.dispatchEvent(new WheelEvent('wheel'));
+	}
+
+	function show(start: number) {
+		loadedId = controller.entries[start]?.entry_id;
+		flushSync();
+	}
+
+	function loadPrevious() {
+		loadedNotice = '';
+		releaseFollow();
+		const start = windowStart(controller.entries, hasRow, shownFrom, LOAD_ROWS);
+		fill.addAbove(shownFrom, () => show(start));
+		if (shownFrom === 0) viewport?.focus({ preventScroll: true });
+		requestAnimationFrame(() => (loadedNotice = 'Previous messages loaded'));
+	}
+
+	/** Loads and fills where a jump to entry `id` lands; false when that was already there. */
+	function prepareJump(id: string, above = 0): boolean {
+		const index = controller.entries.findIndex((entry) => entry.entry_id === id);
+		if (index < 0 || (index >= shownFrom && !fill.isWaiting(index))) return false;
+		releaseFollow();
+		if (index < shownFrom) show(windowStart(controller.entries, hasRow, index + 1, 1));
+		fill.around(index, above);
+		return true;
+	}
+
+	/** Scrolls a teaching step into view and flashes it. */
 	async function jumpToStep(step: TeachingStep) {
-		revealed = Infinity;
 		await tick();
+		prepareJump(step.entryId);
 		const target = viewport && teachingStepElement(viewport, step);
 		if (!target) return;
+		releaseFollow();
 		target.scrollIntoView({ block: 'start' });
 		flashJumpTarget(target);
 	}
@@ -449,7 +601,11 @@
 {#if controller.isCode && clientMode() === 'remote'}
 	<OpenOnLaptop />
 {:else if controller.isCode}
-	<CodePage {controller} />
+	<LazyView load={loadCodePage}>
+		{#snippet children(CodePage)}
+			<CodePage {controller} />
+		{/snippet}
+	</LazyView>
 {:else}
 	<section
 		bind:this={lesson}
@@ -482,30 +638,37 @@
 				onwrapup={() => void controller.sendWrapUp()}
 			/>
 		{/if}
-		<Scroller.Provider
-			autoScroll={controller.isPractice ||
-				controller.isChat ||
-				controller.questionCalls.length > 0 ||
-				cards.size > 0 ||
-				phase !== 'probe'}
-		>
+		<Scroller.Provider {autoScroll}>
 			<Scroller.Root>
 				<Scroller.Viewport
 					bind:ref={viewport}
 					onscroll={handleScroll}
 					onwheel={handleWheel}
+					ontouchmove={() => scrollView.noteScrollIntent()}
 					aria-label="Conversation"
 				>
 					<Scroller.Content
 						class="mx-auto w-full max-w-(--verstehen-transcript-max) gap-6 px-6 pt-6 pb-[calc(var(--dock-reserve)+1.5rem)] max-md:px-4"
 					>
-						{#each controller.entries as entry, index (entry.entry_id)}
+						{#if shownFrom > 0}<Button
+								variant="ghost"
+								size="sm"
+								data-testid="load-previous"
+								class="self-center text-muted-foreground"
+								onclick={loadPrevious}
+							>
+								<ChevronUp aria-hidden="true" />
+								Load previous messages
+							</Button>{/if}
+						{#each controller.entries.slice(shownFrom) as entry, offset (entry.entry_id)}
+							{@const index = shownFrom + offset}
 							{@const card = cards.get(entry.entry_id!)}
-							{@const block = planSnapshot(entry)}
-							{@const graphContext = graphContextOf(entry)}
+							{@const marker = entry.kind === 'marker' ? markerRow(entry) : undefined}
 							<DeferredRow
-								deferred={index < deferredRows}
-								eager={index >= controller.entries.length - FIRST_ROWS}
+								entryId={entry.entry_id}
+								deferred={fill.isWaiting(index)}
+								quiet={fill.isOlder(index)}
+								eager={offset >= rowCount - FIRST_ROWS}
 							>
 								{#if dividers.cutBefore && entry.entry_id === dividers.cutBefore.entryId}<Scroller.Item>
 										<div
@@ -541,20 +704,11 @@
 										/>
 									</Scroller.Item>
 								{:else if entry.kind === 'assistant'}
-									{@const thinking = entry.parts
-										.filter((part) => part.type === 'thinking')
-										.map((part) => part.thinking)
-										.filter((text) => text.trim().length > 0)
-										.join('\n\n')}
+									{@const thinking = thinkingOf(entry)}
 									{@const streaming = entry.entry_id === controller.streamingEntryId}
-									{@const prose = responseProse(entry, results.get(entry.entry_id!), streaming)}
-									{@const malformed = controller.busy
-										? []
-										: controller.questionCalls.filter(
-												(call) => call.messageId === entry.entry_id && !call.question
-											)}
-									{@const segmentId =
-										controller.record?.side_segments.entry_points[entry.entry_id!]}
+									{@const prose = proseOf(entry)}
+									{@const malformed = malformedOf(entry)}
+									{@const segmentId = segmentOf(entry)}
 									{@const copyText = copyableAssistantText(prose)}
 									{@const time = formatMessageTime(entry.created_at)}
 									{#if thinking || prose.length || malformed.length}
@@ -566,7 +720,7 @@
 											</Scroller.Item>{/if}
 										<Scroller.Item
 											class="group/row"
-											messageId={tickIds.has(entry.entry_id!) || focusedProblem === entry.entry_id
+											messageId={tickIds.has(entry.entry_id!) || problem === entry.entry_id
 												? entry.entry_id
 												: undefined}
 										>
@@ -631,9 +785,11 @@
 											</div>
 										</Scroller.Item>
 									{/if}
-								{:else if entry.kind === 'marker' && graphContext}
-									<Scroller.Item><GraphContextCard selection={graphContext} /></Scroller.Item>
-								{:else if entry.kind === 'marker' && entry.marker_type === 'practice-thinking' && entry.display}
+								{:else if marker === 'graph'}
+									<Scroller.Item>
+										<GraphContextCard selection={graphContextOf(entry)!} />
+									</Scroller.Item>
+								{:else if entry.kind === 'marker' && marker === 'thinking'}
 									{@const text = asObject(entry.details)?.text}
 									<Scroller.Item>
 										<Revertible action="this work" onrevert={() => (revertId = entry.entry_id)}>
@@ -645,7 +801,7 @@
 											/>
 										</Revertible>
 									</Scroller.Item>
-								{:else if entry.kind === 'marker' && entry.marker_type === 'practice-next' && entry.display}
+								{:else if marker === 'next'}
 									<Scroller.Item>
 										<Revertible action="Next problem" onrevert={() => (revertId = entry.entry_id)}>
 											<p
@@ -656,7 +812,7 @@
 											</p>
 										</Revertible>
 									</Scroller.Item>
-								{:else if entry.kind === 'marker' && entry.marker_type === 'practice-wrap-up' && entry.display}
+								{:else if marker === 'wrap-up'}
 									<Scroller.Item>
 										<Revertible action="Wrap up" onrevert={() => (revertId = entry.entry_id)}>
 											<p
@@ -667,7 +823,7 @@
 											</p>
 										</Revertible>
 									</Scroller.Item>
-								{:else if entry.kind === 'marker' && entry.marker_type === 'problem-dismissed' && entry.display}
+								{:else if marker === 'dismissed'}
 									<Scroller.Item>
 										<Revertible
 											action="discarding this problem"
@@ -681,9 +837,9 @@
 											</p>
 										</Revertible>
 									</Scroller.Item>
-								{:else if entry.kind === 'marker' && entry.marker_type === 'probe-handoff' && entry.display && !controller.isPractice && !controller.isChat}
+								{:else if marker === 'handoff'}
 									<Scroller.Item><PhaseDivider phase="plan" /></Scroller.Item>
-								{:else if block && entry.kind === 'marker' && entry.display}
+								{:else if marker === 'plan'}
 									<Scroller.Item>
 										<button
 											type="button"
@@ -692,19 +848,17 @@
 											class="block w-full rounded-lg p-1 focus-visible:outline-ring"
 											onclick={() => panel?.open()}
 										>
-											<PlanDiagram plan={block} />
+											<PlanDiagram plan={planSnapshot(entry)!} />
 										</button>
 									</Scroller.Item>
-								{:else if entry.kind === 'marker' && (entry.marker_type === 'subagent-steer' || entry.marker_type === 'subagent-abort') && !failureShownAtDispatch(entry, jobsByCall, dispatches)}
+								{:else if entry.kind === 'marker' && marker === 'job'}
 									<Scroller.Item>
 										<MarkerCard
 											{entry}
 											inverted={controller.record?.artifact_views?.[entry.entry_id!] ?? false}
 											oninvert={(value) => controller.setInverted(entry.entry_id!, value)}
-											onsenderror={(text) => {
-												controller.draft = text;
-												void controller.send();
-											}}
+											onsenderror={(text) => controller.sendDemoError(text)}
+											lesson={controller.lessonDemos}
 										/>
 									</Scroller.Item>
 								{:else if card}
@@ -751,9 +905,17 @@
 							</p>{/if}
 					</Scroller.Content>
 				</Scroller.Viewport>
-				<TurnMinimap {ticks} />
+				<TurnMinimap
+					{ticks}
+					reveal={(id) => {
+						if (prepareJump(id)) return 'auto';
+						scrollView.noteScrollIntent();
+						return 'smooth';
+					}}
+				/>
 				<Scroller.Button
 					aria-label="Scroll to bottom"
+					onclick={() => scrollView.noteScrollIntent()}
 					variant="outline"
 					size="icon"
 					class={cn(
@@ -764,6 +926,7 @@
 				/>
 			</Scroller.Root>
 		</Scroller.Provider>
+		<p aria-live="polite" class="sr-only">{loadedNotice}</p>
 		{#snippet responseItems(
 			entryId: string,
 			items: ResponseItem[],
@@ -788,7 +951,7 @@
 						now={controller.jobs.now}
 					/>
 				{:else if item.kind === 'problem'}
-					<ProblemCard statement={item.statement} {entryId} focused={focusedProblem === entryId} />
+					<ProblemCard statement={item.statement} {entryId} focused={problem === entryId} />
 				{:else if item.kind === 'conclude'}
 					<ConcludeCard
 						args={item.args}
@@ -839,6 +1002,8 @@
 						args={item.args}
 						result={item.result}
 						stopped={item.stopped}
+						sessionId={id}
+						toolCallId={item.toolCallId}
 					/>
 				{:else}
 					<p data-testid="tool-retry" class="py-1 text-center text-xs text-muted-foreground">

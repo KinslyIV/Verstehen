@@ -1,10 +1,17 @@
+import { ABORTED } from '#lib/abort.js';
 import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 import type { PluginInfo } from '#lib/api/client.js';
+import { watchValue } from '#lib/layout/side-panel-host.svelte.js';
+import { sidePanelNotices } from '#lib/layout/side-panel-notices.svelte.js';
+import { panelTab, panelTabPrefix } from './panels.js';
 import { checkRows } from './ui/widgets.svelte.js';
 import type {
 	ActionRegistration,
 	AppEventName,
 	Cleanup,
+	PanelItem,
+	PanelRegistration,
+	PanelSession,
 	PlacementRegistration,
 	SettingsMountRegistration,
 	SettingsRegistration,
@@ -14,6 +21,7 @@ import type {
 	WidgetHandle
 } from './types.js';
 
+const PANEL_SESSIONS: PanelSession[] = ['teaching', 'practice', 'chat', 'code'];
 const REGISTRATION_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 
 function checkId(kind: string, id: unknown): asserts id is string {
@@ -24,6 +32,7 @@ function checkId(kind: string, id: unknown): asserts id is string {
 export class PluginRuntime {
 	readonly toolRenderers = new SvelteMap<string, ToolRenderer>();
 	views = $state.raw<ViewRegistration[]>([]);
+	panels = $state.raw<PanelRegistration[]>([]);
 	actions = $state.raw<ActionRegistration[]>([]);
 	placements = $state.raw<PlacementRegistration[]>([]);
 	settings = $state.raw<SettingsRegistration>();
@@ -68,6 +77,65 @@ export class PluginRuntime {
 			throw new Error(`Duplicate view: ${view.id}`);
 		this.views = [...this.views, view];
 		return () => (this.views = this.views.filter((item) => item !== view));
+	}
+
+	registerPanel(panel: PanelRegistration): () => void {
+		this.requireLive();
+		checkId('panel', panel?.id);
+		if (!panel.name?.trim() || typeof panel.icon !== 'string' || typeof panel.mount !== 'function')
+			throw new Error('Invalid panel');
+		if (
+			!Array.isArray(panel.sessions) ||
+			!panel.sessions.length ||
+			panel.sessions.some((kind) => !PANEL_SESSIONS.includes(kind))
+		)
+			throw new Error('A panel needs sessions: teaching, practice, chat and/or code');
+		if (this.panels.some((item) => item.id === panel.id))
+			throw new Error(`Duplicate panel: ${panel.id}`);
+		const frozen = { ...panel, sessions: [...panel.sessions] };
+		this.panels = [...this.panels, frozen];
+		return () => {
+			this.panels = this.panels.filter((item) => item !== frozen);
+			const tab = panelTab(this.info.id, frozen.id);
+			sidePanelNotices.forgetTabs((candidate) => candidate === tab);
+		};
+	}
+
+	/** The `onDemand` tabs this plugin shows, as `panelId` and `sessionId` joined by a space. */
+	readonly availablePanels = new SvelteSet<string>();
+
+	setPanelAvailable(panelId: string, sessionId: string, available: boolean): void {
+		this.requireLive();
+		const panel = this.panels.find((candidate) => candidate.id === panelId);
+		if (!panel?.onDemand) throw new Error(`Not an onDemand panel: ${panelId}`);
+		const key = `${panelId} ${sessionId}`;
+		if (available) this.availablePanels.add(key);
+		else this.availablePanels.delete(key);
+	}
+
+	/** Watches app state for the plugin until it stops. */
+	watch<T>(read: () => T, listener: (value: T) => void): () => void {
+		this.requireLive();
+		const stop = watchValue(read, listener);
+		this.addCleanup(stop);
+		return stop;
+	}
+
+	/** Item `item.itemId` arrived in a panel this plugin registered: the learner is told, as for a demo. */
+	announceItem(item: PanelItem): void {
+		this.requireLive();
+		const panel = this.panels.find((candidate) => candidate.id === item?.panelId);
+		if (!panel) throw new Error(`Register the panel before announcing its items: ${item?.panelId}`);
+		for (const key of ['sessionId', 'itemId', 'label'] as const)
+			if (typeof item[key] !== 'string' || !item[key].trim()) throw new Error(`Invalid ${key}`);
+		sidePanelNotices.arrived({
+			sessionId: item.sessionId,
+			tab: panelTab(this.info.id, panel.id),
+			itemId: item.itemId,
+			label: item.label,
+			dot: `New in ${panel.name}`,
+			opens: item.opens !== false
+		});
 	}
 
 	registerAction(action: ActionRegistration): () => void {
@@ -159,9 +227,13 @@ export class PluginRuntime {
 
 	/** Aborts the plugin's signal and drops everything it registered, at once. */
 	retire(): void {
-		this.controller.abort();
+		this.controller.abort(ABORTED);
 		this.toolRenderers.clear();
 		this.views = [];
+		this.panels = [];
+		this.availablePanels.clear();
+		const prefix = panelTabPrefix(this.info.id);
+		sidePanelNotices.forgetTabs((tab) => tab.startsWith(prefix));
 		this.actions = [];
 		this.placements = [];
 		this.settings = undefined;

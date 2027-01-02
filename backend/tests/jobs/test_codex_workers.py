@@ -69,7 +69,12 @@ def test_the_demo_builder_runs_its_tools_on_one_thread(tmp_path: Path, fake_code
         {"text": "It works."},
     )
 
-    async def runner(html: str, probe: str | None = None) -> DemoRunResult:
+    async def runner(
+        html: str,
+        probe: str | None = None,
+        sandboxed: bool = False,
+        screenshot: bool = False,
+    ) -> DemoRunResult:
         return DemoRunResult(ok=True)
 
     result = run_worker(

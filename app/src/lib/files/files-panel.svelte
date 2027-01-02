@@ -116,12 +116,14 @@
 >
 	{#if !empty}
 		<div
-			class="flex shrink-0 items-center gap-1 border-b bg-sidebar/40 px-1.5 py-1 text-muted-foreground"
+			class="flex shrink-0 items-center gap-1 border-b bg-sidebar/40 px-1.5 py-0.5 text-muted-foreground coarse:py-1"
+			data-testid="files-toolbar"
 		>
 			{#if active}
 				<Button
 					variant={showTree ? 'secondary' : 'ghost'}
 					size="icon-sm"
+					class="size-7"
 					aria-label="Toggle file tree"
 					title={showTree ? 'Hide file tree' : 'Browse files'}
 					aria-pressed={showTree}
@@ -162,7 +164,7 @@
 								{...props}
 								variant="ghost"
 								size={files.tabs.length ? 'icon-sm' : 'xs'}
-								class={files.tabs.length ? '' : 'h-7 gap-1 px-2 text-xs coarse:h-10'}
+								class={files.tabs.length ? 'size-7' : 'h-7 gap-1 px-2 text-xs coarse:h-10'}
 								disabled={files.busy}
 								aria-label="Attach to Files"
 								title="Attach a file or folder"
@@ -183,6 +185,7 @@
 				<Button
 					variant="ghost"
 					size="icon-sm"
+					class="size-7"
 					aria-label="Refresh files"
 					title="Refresh files from disk"
 					disabled={files.busy || files.refreshing}
@@ -297,6 +300,8 @@
 								path={active.path}
 								page={active.page}
 								zoom={active.zoom}
+								place={files.placeOf(active.path)}
+								onplacechange={(place) => files.keepPlace(active.path, place)}
 								jumpToken={files.jump?.path === active.path ? files.jump.token : 0}
 								onstatechange={update}
 								onclose={close}

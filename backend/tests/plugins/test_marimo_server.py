@@ -2,6 +2,7 @@
 The process tests need VERSTEHEN_MARIMO_PYTHON: a Python with marimo 0.25.2."""
 
 import ast
+import asyncio
 import hashlib
 import importlib
 import importlib.util
@@ -18,6 +19,8 @@ from typing import Any
 
 import httpx2
 import pytest
+import websockets
+from websockets.typing import Origin
 
 from verstehen.plugins.core import CORE_PLUGINS
 
@@ -272,6 +275,69 @@ def test_a_notebook_page_uses_only_local_assets(server: Server) -> None:
     assert server.client.get(httpx2.URL(page.url).join(asset)).status_code == 200
     log = (server.data / "server.log").read_text()
     assert "did not match" not in log and "unavailable" not in log
+
+
+def end_session(server: Server, session: str, **headers: str) -> httpx2.Response:
+    return server.client.post(
+        f"{server.base}/lh-api/end-session/{session}",
+        headers={"X-LH-Secret": server.secret, **headers},
+    )
+
+
+def with_open_page(server: Server, session: str, work: Any) -> Any:
+    """Runs `work()` while a page holds a notebook session, then closes the page."""
+    code = server.post("normalize", PLAIN).json()["code"]
+    (server.data / "notebooks" / "ending.py").write_text(code, encoding="utf-8")
+    assert server.client.get(f"{server.base}/nb/ending/?embed=true").status_code == 200
+
+    async def run() -> Any:
+        url = (
+            f"{server.base.replace('http', 'ws', 1)}/nb/ending/ws?session_id={session}"
+        )
+        async with websockets.connect(url, origin=Origin(server.origin)):
+            await asyncio.sleep(1)
+            return await asyncio.to_thread(work)
+
+    return asyncio.run(run())
+
+
+@pytest.mark.slow
+@needs_marimo
+def test_a_notebook_let_go_ends_its_kernel_at_once_instead_of_after_the_reconnect_wait(
+    server: Server,
+) -> None:
+    with_open_page(server, "gone-page", lambda: None)
+
+    started = time.monotonic()
+    first = end_session(server, "gone-page")
+    again = end_session(server, "gone-page")
+
+    assert first.json() == {"closed": True}
+    assert time.monotonic() - started < 1
+    assert again.json() == {"closed": False}
+
+
+@pytest.mark.slow
+@needs_marimo
+def test_a_session_whose_page_is_still_open_is_left_running(server: Server) -> None:
+    during = with_open_page(
+        server, "busy-page", lambda: end_session(server, "busy-page")
+    )
+
+    assert during.json() == {"closed": False}
+    assert end_session(server, "busy-page").json() == {"closed": True}
+
+
+@pytest.mark.slow
+@needs_marimo
+def test_ending_a_session_needs_the_secret_and_a_plain_session_id(
+    server: Server,
+) -> None:
+    wrong = end_session(server, "x", **{"X-LH-Secret": "0" * 64})
+    odd = end_session(server, "a.b")
+
+    assert [wrong.status_code, odd.status_code] == [403, 400]
+    assert end_session(server, "never-seen").json() == {"closed": False}
 
 
 @pytest.mark.slow

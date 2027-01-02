@@ -1,3 +1,4 @@
+import { ABORTED } from '#lib/abort.js';
 import { getSessionStats, type SessionStats } from '#lib/api/client.js';
 
 /** One session's stats: reads are single-flight, and a request that arrives during a read follows it. */
@@ -31,6 +32,6 @@ export class SessionStatsReader {
 	}
 
 	dispose(): void {
-		this.lifetime.abort();
+		this.lifetime.abort(ABORTED);
 	}
 }

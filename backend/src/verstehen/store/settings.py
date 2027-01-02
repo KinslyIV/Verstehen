@@ -53,6 +53,7 @@ class BackgroundSettings(BaseModel):
     claude_code: bool = True
     antigravity: bool = True
     codex: bool = True
+    custom: bool = True
 
 
 FILE_ACCESS_UNREADABLE = (
@@ -161,14 +162,20 @@ HexColor = Annotated[
 ]
 
 
+BoldWeight = Literal[500, 600, 700]
+
+
 class TerminalColors(BaseModel):
-    """A full terminal color scheme: strict #rrggbb colors and the 16 ANSI palette entries."""
+    """A full terminal color scheme: strict #rrggbb colors and the 16 ANSI palette entries.
+    Without `selection_foreground`, selected text keeps its own colors.
+    """
 
     model_config = ConfigDict(extra="forbid")
     background: HexColor
     foreground: HexColor
     cursor: HexColor
     selection_background: HexColor
+    selection_foreground: HexColor | None = None
     palette: list[HexColor] = Field(min_length=16, max_length=16)
 
 
@@ -178,8 +185,11 @@ class TerminalSettings(BaseModel):
     model_config = ConfigDict(extra="forbid")
     font_family: str | None = None
     font_size: int = Field(default=13, ge=8, le=32)
+    bold_weight: BoldWeight = 700
+    bright_bold: bool = True
     ligatures: bool = False
     gpu_rendering: bool = False
+    scrollback_lines: int = Field(default=10_000, ge=1_000, le=50_000)
     screen_reader: bool = False
     colors: TerminalColors | None = None
 
@@ -259,6 +269,7 @@ class Settings(BaseModel):
     quizzing: Quizzing = Field(default_factory=lambda: "choice")
     file_access: FileAccessSettings = Field(default_factory=FileAccessSettings)
     compaction_limit: CompactionLimit = None
+    live_idle_minutes: int = Field(default_factory=lambda: 5, ge=0, le=1440)
 
     @field_validator("math_symbols", mode="after")
     @classmethod
@@ -295,6 +306,7 @@ def decode_file_access(encoded: str | None) -> FileAccessSettings:
 
 
 NOTES_DIR_KEY = "notes_dir"
+KEEP_RUNNING_KEY = "keep_running"
 
 
 class SettingsStore:
@@ -427,6 +439,13 @@ class SettingsStore:
         self, path: str, connection: Connection | None = None
     ) -> None:
         await self.set(NOTES_DIR_KEY, path, connection)
+
+    async def read_keep_running(self) -> bool:
+        """Whether this computer keeps the desktop's backend running; never synced."""
+        return await self.get(KEEP_RUNNING_KEY) is True
+
+    async def set_keep_running(self, on: bool) -> None:
+        await self.set(KEEP_RUNNING_KEY, on)
 
     async def get(self, key: str) -> JsonValue:
         encoded = await self._get_encoded(key)

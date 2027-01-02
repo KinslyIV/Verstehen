@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { Select } from '#lib/components/ui/select/index.js';
 	import { onMount } from 'svelte';
 	import SettingsSwitch from './settings-switch.svelte';
 	import {
@@ -9,25 +10,45 @@
 		type SettingsStatus
 	} from '#lib/api/client.js';
 	import { Input } from '#lib/components/ui/input/index.js';
-	import { Button } from '#lib/components/ui/button/index.js';
 	import TerminalSwatches from '#lib/code/terminal-swatches.svelte';
-	import { MAX_FONT_SIZE, MIN_FONT_SIZE } from '#lib/code/terminal-settings.svelte.js';
+	import { findTerminalScheme, TERMINAL_SCHEMES } from '#lib/code/terminal-schemes.js';
+	import {
+		MAX_FONT_SIZE,
+		MAX_SCROLLBACK_LINES,
+		MIN_FONT_SIZE,
+		MIN_SCROLLBACK_LINES,
+		type BoldWeight
+	} from '#lib/code/terminal-settings.svelte.js';
 	import { loadSettings } from './settings-reconnect.js';
 
 	type Terminal = NonNullable<Settings['terminal']>;
 	const defaults: Terminal = {
 		font_family: null,
 		font_size: 13,
+		bold_weight: 700,
+		bright_bold: true,
 		ligatures: false,
 		gpu_rendering: false,
+		scrollback_lines: 10_000,
 		screen_reader: false,
 		colors: null
 	};
+
+	const APP_SCHEME = 'verstehen';
+	const CUSTOM_SCHEME = 'custom';
+	const BOLD_WEIGHTS: { value: BoldWeight; label: string }[] = [
+		{ value: 500, label: 'Medium' },
+		{ value: 600, label: 'SemiBold' },
+		{ value: 700, label: 'Bold' }
+	];
 
 	let current = $state<SettingsStatus>();
 	let families = $state<string[]>([]);
 	let sizeText = $state<string>();
 	let queuedSize = $state<number>();
+	let linesText = $state<string>();
+	let backgroundText = $state<string>();
+	let customColors = $state.raw<Terminal['colors']>(null);
 	let saving = $state(false);
 	let error = $state<string | null>(null);
 	const terminal = $derived({ ...defaults, ...current?.terminal });
@@ -37,42 +58,63 @@
 			: families
 	);
 
+	const schemeName = $derived(
+		terminal.colors ? (findTerminalScheme(terminal.colors) ?? CUSTOM_SCHEME) : APP_SCHEME
+	);
+
+	/** Show these settings, and keep custom colors selectable while this page stays open. */
+	function show(settings: SettingsStatus) {
+		current = settings;
+		const colors = settings.terminal?.colors;
+		if (colors && !findTerminalScheme(colors)) customColors = colors;
+	}
+
+	function schemeColors(name: string): Terminal['colors'] {
+		if (name === CUSTOM_SCHEME) return customColors;
+		return TERMINAL_SCHEMES.find((scheme) => scheme.name === name)?.colors ?? null;
+	}
+
 	onMount(() => {
 		void listTerminalFonts()
 			.then((list) => (families = list))
 			.catch(() => {});
 		return loadSettings(
 			(settings) => {
-				current = settings;
+				show(settings);
 				error = null;
 			},
 			(message) => (error = message)
 		);
 	});
 
-	let queue: Promise<void> = Promise.resolve();
+	let queue: Promise<unknown> = Promise.resolve();
 	let pendingSaves = 0;
 
 	/** Saves run one after another and send only the terminal group, so other settings are never overwritten. */
-	function save(patch: Partial<Terminal>): Promise<void> {
+	function save(patch: Partial<Terminal>): Promise<boolean> {
 		pendingSaves++;
 		saving = true;
 		error = null;
-		queue = queue.then(async () => {
+		const result = queue.then(async () => {
 			try {
 				const settings = await getSettings();
-				current = await saveSettings({
-					terminal: { ...defaults, ...settings.terminal, ...patch }
-				});
+				show(
+					await saveSettings({
+						terminal: { ...defaults, ...settings.terminal, ...patch }
+					})
+				);
+				return true;
 			} catch (cause) {
 				error = (cause as Error).message;
+				return false;
 			} finally {
 				pendingSaves--;
 				saving = pendingSaves > 0;
 				if (!saving) queuedSize = undefined;
 			}
 		});
-		return queue;
+		queue = result;
+		return result;
 	}
 
 	async function commitSize() {
@@ -84,6 +126,27 @@
 		if (clamped === (queuedSize ?? terminal.font_size)) return;
 		queuedSize = clamped;
 		await save({ font_size: clamped });
+	}
+
+	async function commitLines() {
+		const text = linesText;
+		linesText = undefined;
+		const lines = Number(text);
+		if (!text || !Number.isInteger(lines)) return;
+		const clamped = Math.min(MAX_SCROLLBACK_LINES, Math.max(MIN_SCROLLBACK_LINES, lines));
+		if (clamped !== terminal.scrollback_lines) await save({ scrollback_lines: clamped });
+	}
+
+	async function commitBackground() {
+		const text = backgroundText?.trim().toLowerCase();
+		backgroundText = undefined;
+		const colors = terminal.colors;
+		if (!text || !colors || text === colors.background) return;
+		if (!/^#[0-9a-f]{6}$/.test(text)) {
+			error = 'The background must be a color like #222222.';
+			return;
+		}
+		await save({ colors: { ...colors, background: text } });
 	}
 </script>
 
@@ -98,20 +161,19 @@
 				Installed monospace fonts; applies to open terminals at once
 			</p>
 		</div>
-		<select
-			class="h-9 w-56 rounded-md border bg-background px-2 text-sm disabled:opacity-50"
+		<Select
+			class="w-56"
 			aria-labelledby="terminal-font"
 			aria-describedby="terminal-font-hint"
 			data-testid="terminal-font-select"
 			disabled={!current || saving}
 			value={terminal.font_family ?? ''}
-			onchange={(event) => void save({ font_family: event.currentTarget.value || null })}
-		>
-			<option value="">System default</option>
-			{#each fontOptions as family (family)}
-				<option value={family}>{family}</option>
-			{/each}
-		</select>
+			onValueChange={(value) => void save({ font_family: value || null })}
+			options={[
+				{ value: '', label: 'System default' },
+				...fontOptions.map((family) => ({ value: family, label: family }))
+			]}
+		/>
 	</div>
 	<div
 		data-testid="terminal-row-size"
@@ -138,6 +200,45 @@
 			onkeydown={(event) => {
 				if (event.key === 'Enter') event.currentTarget.blur();
 			}}
+		/>
+	</div>
+	<div
+		data-testid="terminal-row-bold-weight"
+		class="flex flex-wrap items-center justify-between gap-4 rounded-xl border bg-card p-4"
+	>
+		<div>
+			<h3 id="terminal-bold-weight" class="text-sm font-medium">Bold weight</h3>
+			<p id="terminal-bold-weight-hint" class="text-sm text-muted-foreground">
+				How heavy bold text is, in fonts that have the weight
+			</p>
+		</div>
+		<Select
+			class="w-32"
+			aria-labelledby="terminal-bold-weight"
+			aria-describedby="terminal-bold-weight-hint"
+			data-testid="terminal-bold-weight-select"
+			disabled={!current || saving}
+			value={String(terminal.bold_weight)}
+			onValueChange={(value) => void save({ bold_weight: Number(value) as BoldWeight })}
+			options={BOLD_WEIGHTS.map((weight) => ({ value: String(weight.value), label: weight.label }))}
+		/>
+	</div>
+	<div
+		data-testid="terminal-row-bright-bold"
+		class="flex flex-wrap items-center justify-between gap-4 rounded-xl border bg-card p-4"
+	>
+		<div>
+			<h3 class="text-sm font-medium">Bright colors for bold text</h3>
+			<p class="text-sm text-muted-foreground">
+				Draw bold red, green and so on in their bright versions; kitty does not
+			</p>
+		</div>
+		<SettingsSwitch
+			aria-label="Bright colors for bold text"
+			checked={terminal.bright_bold}
+			disabled={!current || saving}
+			onCheckedChange={(on) => void save({ bright_bold: on })}
+			class="shrink-0 disabled:opacity-50"
 		/>
 	</div>
 	<div
@@ -176,6 +277,33 @@
 			class="shrink-0 disabled:opacity-50"
 		/>
 	</div>
+	<div
+		data-testid="terminal-row-scrollback"
+		class="flex flex-wrap items-center justify-between gap-4 rounded-xl border bg-card p-4"
+	>
+		<div>
+			<h3 id="terminal-scrollback" class="text-sm font-medium">Stored lines</h3>
+			<p id="terminal-scrollback-hint" class="text-sm text-muted-foreground">
+				How far back you can scroll, 1,000 to 50,000; more lines use more memory
+			</p>
+		</div>
+		<Input
+			type="number"
+			class="w-32"
+			min={MIN_SCROLLBACK_LINES}
+			max={MAX_SCROLLBACK_LINES}
+			aria-labelledby="terminal-scrollback"
+			aria-describedby="terminal-scrollback-hint"
+			data-testid="terminal-scrollback-input"
+			disabled={!current || saving}
+			value={linesText ?? String(terminal.scrollback_lines)}
+			oninput={(event) => (linesText = event.currentTarget.value)}
+			onblur={() => void commitLines()}
+			onkeydown={(event) => {
+				if (event.key === 'Enter') event.currentTarget.blur();
+			}}
+		/>
+	</div>
 	<div class="flex flex-wrap items-center justify-between gap-4 rounded-xl border bg-card p-4">
 		<div>
 			<h3 class="text-sm font-medium">Screen reader support</h3>
@@ -194,26 +322,58 @@
 		class="flex flex-wrap items-center justify-between gap-4 rounded-xl border bg-card p-4"
 	>
 		<div>
-			<h3 class="text-sm font-medium">Colors</h3>
-			<p class="text-sm text-muted-foreground">
-				Ask Chat to port your kitty theme, or any other terminal's
+			<h3 id="terminal-colors" class="text-sm font-medium">Colors</h3>
+			<p id="terminal-colors-hint" class="text-sm text-muted-foreground">
+				Pick a scheme, or ask Chat to port the one your own terminal uses
 			</p>
 		</div>
-		<div class="flex items-center gap-3">
+		<div class="flex flex-wrap items-center gap-3">
 			{#if terminal.colors}
 				<TerminalSwatches colors={terminal.colors} />
-			{:else}
-				<span class="text-sm text-muted-foreground">Verstehen theme</span>
 			{/if}
-			<Button
-				variant="outline"
-				size="sm"
-				disabled={!current || saving || !terminal.colors}
-				onclick={() => void save({ colors: null })}
-			>
-				Reset colors
-			</Button>
+			<Select
+				class="w-56"
+				aria-labelledby="terminal-colors"
+				aria-describedby="terminal-colors-hint"
+				data-testid="terminal-colors-select"
+				disabled={!current || saving}
+				value={schemeName}
+				onValueChange={(value) => void save({ colors: schemeColors(value) })}
+				options={[
+					{ value: APP_SCHEME, label: 'Verstehen theme' },
+					...TERMINAL_SCHEMES.map((scheme) => ({ value: scheme.name, label: scheme.name })),
+					...(customColors ? [{ value: CUSTOM_SCHEME, label: 'Custom' }] : [])
+				]}
+			/>
 		</div>
 	</div>
+	{#if terminal.colors}
+		<div
+			data-testid="terminal-row-background"
+			class="flex flex-wrap items-center justify-between gap-4 rounded-xl border bg-card p-4"
+		>
+			<div>
+				<h3 id="terminal-background" class="text-sm font-medium">Background</h3>
+				<p id="terminal-background-hint" class="text-sm text-muted-foreground">
+					Replaces the scheme's own background, as #rrggbb
+				</p>
+			</div>
+			<Input
+				class="w-32 font-mono"
+				maxlength={7}
+				spellcheck={false}
+				aria-labelledby="terminal-background"
+				aria-describedby="terminal-background-hint"
+				data-testid="terminal-background-input"
+				disabled={!current || saving}
+				value={backgroundText ?? terminal.colors.background}
+				oninput={(event) => (backgroundText = event.currentTarget.value)}
+				onblur={() => void commitBackground()}
+				onkeydown={(event) => {
+					if (event.key === 'Enter') event.currentTarget.blur();
+				}}
+			/>
+		</div>
+	{/if}
 </div>
 {#if error}<p role="alert" class="mt-2 text-sm text-destructive">{error}</p>{/if}

@@ -23,3 +23,9 @@ test('retry_is_offered_for_an_unanswered_question_or_a_failed_answer_only', () =
 	expect(canRetry([user, { ...answer, stopped: true }])).toBe(false);
 	expect(canRetry([user, { ...answer, error: 'Provider failed' }])).toBe(true);
 });
+
+test('retry skips ordinary Live captions and keeps typed and Live consultation questions', () => {
+	expect(canRetry([{ ...user, model: 'codex-live' }])).toBe(false);
+	expect(canRetry([user])).toBe(true);
+	expect(canRetry([{ ...user, id: 'live_consultation' }])).toBe(true);
+});

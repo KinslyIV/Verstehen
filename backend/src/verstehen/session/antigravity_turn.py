@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import asyncio
 import base64
 import contextlib
@@ -6,7 +8,6 @@ from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
-import mcp_types as types
 from pydantic_ai import Agent, RunContext
 from pydantic_ai.capabilities import AbstractCapability, WrapToolExecuteHandler
 from pydantic_ai.exceptions import ToolFailed
@@ -22,12 +23,6 @@ from pydantic_ai.messages import (
 )
 from pydantic_ai.messages import (
     ToolCallPart as ModelToolCallPart,
-)
-from pydantic_ai.models.function import (
-    AgentInfo,
-    DeltaToolCall,
-    DeltaToolCalls,
-    FunctionModel,
 )
 from pydantic_ai.tools import ToolDefinition
 from pydantic_ai.usage import UsageLimits
@@ -76,6 +71,9 @@ from verstehen.teaching.questions.tools import (
 from verstehen.teaching.questions.validation import QUESTION_SCHEMAS
 
 if TYPE_CHECKING:
+    import mcp_types as types
+    from pydantic_ai.models.function import AgentInfo, DeltaToolCalls
+
     from verstehen.session.turns import ReplyProgress, TurnService, TurnState
 
 CANCEL_GRACE_SECONDS = 3.0
@@ -134,6 +132,8 @@ def conversation_key(model_id: str, surface: AgentSurface) -> ConversationKey:
 def mcp_result(
     entry: ToolResultEntry, part: ToolReturnPart | None
 ) -> types.CallToolResult:
+    import mcp_types as types
+
     content: list[types.TextContent | types.ImageContent] = [
         types.TextContent(text=entry.text)
     ]
@@ -202,13 +202,11 @@ class AgyTurn(AgyListener):
     @property
     def message_options(self) -> dict[str, Any]:
         assert self.state.resolved is not None
-        attached = self.state.runtime.attached_files
         return {
             "model": self.state.resolved.identity,
             "drops": self.state.dropped,
             "data_dir": self.turns.data_dir,
             "accepts_images": self.state.resolved.accepts_images,
-            "file_updates": tuple(attached.updates) if attached is not None else (),
         }
 
     async def run(self, progress: ReplyProgress) -> None:
@@ -327,6 +325,8 @@ class AgyTurn(AgyListener):
 
     async def host_tools(self) -> None:
         """Keep toolsets in one run; the function model only forwards MCP calls to our tools."""
+        from pydantic_ai.models.function import FunctionModel
+
         try:
             async with self.agent.iter(
                 "Host the requested tools.",
@@ -386,6 +386,8 @@ class AgyTurn(AgyListener):
             if batch:
                 break
         self.update_validation_reply()
+        from pydantic_ai.models.function import DeltaToolCall
+
         yield {
             index: DeltaToolCall(call.name, json.dumps(call.args), tool_call_id=call.id)
             for index, call in enumerate(batch)
@@ -588,6 +590,8 @@ class AgyTurn(AgyListener):
         self.answer(call, mcp_result(entry, None))
 
     def mcp_tools(self) -> list[types.Tool]:
+        import mcp_types as types
+
         return [
             types.Tool(
                 name=tool.name,
@@ -610,6 +614,8 @@ class AgyTurn(AgyListener):
     async def mcp_call(
         self, name: str, arguments: dict[str, Any]
     ) -> types.CallToolResult:
+        import mcp_types as types
+
         call = self.match(name, arguments)
         if call is None:
             return types.CallToolResult(

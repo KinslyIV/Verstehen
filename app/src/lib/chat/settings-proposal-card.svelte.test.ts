@@ -316,6 +316,27 @@ test('a_terminal_appearance_item_shows_the_proposed_font_size_and_swatches', asy
 	await expect.element(change.getByTestId('terminal-swatches')).toBeVisible();
 });
 
+test('a_change_to_only_the_selected_text_color_is_shown', async () => {
+	const colors = { ...proposedColors, selection_foreground: null };
+	const change = item(
+		'item-1',
+		{ type: 'terminal_appearance' },
+		{
+			kind: 'terminal_appearance',
+			current: { ...look, colors },
+			proposed: { colors: { ...colors, selection_foreground: '#fedcba' } }
+		}
+	);
+	const screen = await render(SettingsProposalCard, {
+		result: proposal([change]),
+		sessionId: 's1'
+	});
+	const text = screen.getByTestId('settings-proposal-terminal').element().textContent;
+	expect(text?.replace(/\s+/g, ' ')).toContain(
+		'Selected text: keeps its colors → changes to #fedcba'
+	);
+});
+
 test('applying_a_terminal_appearance_item_tells_open_terminals_the_settings_changed', async () => {
 	vi.mocked(api.applySettingsProposal).mockResolvedValueOnce(
 		outcome([{ id: 'item-1', status: 'applied' }])

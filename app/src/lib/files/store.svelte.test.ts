@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { cdp } from 'vitest/browser';
 import * as api from '#lib/api/client.js';
 import { SessionFilesController, directoryKey } from './store.svelte.js';
 
@@ -236,6 +237,20 @@ test('opening_a_thirteenth_file_closes_the_oldest_inactive_tab', async () => {
 	expect(files.tabs.map((tab) => tab.path)).not.toContain('/notes/2.md');
 	expect(files.tabs.map((tab) => tab.path)).toContain('/notes/1.md');
 	expect(files.activePath).toBe('/notes/13.md');
+});
+
+test('the_place_within_a_pdf_page_is_dropped_by_a_page_request_and_by_closing_the_tab', async () => {
+	const files = await loaded();
+	const place = { page: 3, into: 0.5, shown: 3 };
+	files.openTab('/notes/a.pdf');
+	files.keepPlace('/notes/a.pdf', place);
+	files.openTab('/notes/a.pdf');
+	expect(files.placeOf('/notes/a.pdf')).toEqual(place);
+	files.openTab('/notes/a.pdf', { page: 3 });
+	expect(files.placeOf('/notes/a.pdf')).toBeNull();
+	files.keepPlace('/notes/a.pdf', place);
+	files.closeTab('/notes/a.pdf');
+	expect(files.placeOf('/notes/a.pdf')).toBeNull();
 });
 
 test('reading_positions_save_once_after_a_pause_and_never_overlap', async () => {
@@ -713,4 +728,25 @@ test('folder_mode_uses_folder_endpoints_and_persists_tabs_in_local_storage', asy
 		'/api/files/folders/f1/content?path=%2Fnotes%2Fa.png&v=2'
 	);
 	localStorage.removeItem('verstehen-folder-files:f1');
+});
+
+/** Disposes `controller` from a method of a new object, as a closing lesson page does. */
+function disposedBy(controller: { dispose(): void }): WeakRef<object> {
+	const page = {
+		close() {
+			controller.dispose();
+			return this;
+		}
+	};
+	return new WeakRef(page.close());
+}
+
+test('a_disposed_files_controller_does_not_keep_the_page_that_closed_it', async () => {
+	const controller = new SessionFilesController('s1');
+	const page = disposedBy(controller);
+	// A forced full GC can take seconds on a busy machine, so a poll's time limit must not bound it.
+	for (let collections = 0; collections < 5 && page.deref() !== undefined; collections++)
+		await cdp().send('HeapProfiler.collectGarbage');
+	expect(page.deref()).toBeUndefined();
+	expect(controller.sessionId).toBe('s1');
 });

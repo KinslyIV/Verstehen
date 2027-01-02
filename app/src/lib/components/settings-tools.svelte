@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { Select } from '#lib/components/ui/select/index.js';
 	import { onMount } from 'svelte';
 	import SettingsSwitch from './settings-switch.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -242,24 +243,24 @@
 		<h3 class="text-sm font-medium">Research</h3>
 		<div class="flex items-center justify-between gap-4">
 			<label for="search-engine" class="text-sm">Search engine</label>
-			<select
+			<Select
 				id="search-engine"
-				class={inputClass}
 				value={settings?.search_engine ?? 'native'}
 				disabled={busy || !settings || !keys}
-				onchange={(event) => {
-					const value = event.currentTarget.value as Settings['search_engine'];
-					void save((current) => ({ ...current, search_engine: value }));
-				}}
-			>
-				<option value="native">Native</option>
-				{#each engines as engine (engine.id)}<option
-						value={engine.id}
-						disabled={!keys?.[engine.id].present}
-					>
-						{engine.label}
-					</option>{/each}
-			</select>
+				onValueChange={(value) =>
+					void save((current) => ({
+						...current,
+						search_engine: value as Settings['search_engine']
+					}))}
+				options={[
+					{ value: 'native', label: 'Native' },
+					...engines.map((engine) => ({
+						value: engine.id,
+						label: engine.label,
+						disabled: !keys?.[engine.id].present
+					}))
+				]}
+			/>
 		</div>
 		<p class="text-xs text-muted-foreground">
 			{missingKey ? `Key missing, using ${effectiveLabel}.` : `Using ${effectiveLabel}.`}

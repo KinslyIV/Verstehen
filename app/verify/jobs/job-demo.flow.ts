@@ -6,7 +6,8 @@ import script from '../scripts/job-demo.json' with { type: 'json' };
 
 test.use({ script: 'verify/scripts/job-demo.json' });
 
-test('job-demo', async ({ page, request, appendEntries }, testInfo) => {
+// The demo agent runs, its demo passes a real Chromium check, and its view choice survives a reload.
+test('job-demo', async ({ page, request, appendEntries }) => {
 	await useDemoBrowser(request);
 	const id = await seedTeaching(request, appendEntries, 'Secant slopes');
 	await page.goto(`/session/${id}`);
@@ -15,11 +16,61 @@ test('job-demo', async ({ page, request, appendEntries }, testInfo) => {
 	const card = page.getByTestId('demo-card');
 	await expect(card).toBeVisible({ timeout: 30_000 });
 	await expect(page.getByText('The demo is ready', { exact: false })).toBeVisible();
+	// The new demo only dots the Demos tab: no panel, no message, no sidebar dot.
+	await expect(page.getByTestId('panel-toggle-dot')).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Toggle right panel' })).toHaveAttribute(
+		'aria-expanded',
+		'false'
+	);
+	await expect(page.getByTestId('side-panel-notice')).toHaveCount(0);
+	await expect(page.getByTestId('session-demo-dot')).toHaveCount(0);
 	const iframe = card.getByTestId('demo-iframe');
 	await expect(iframe).toHaveAttribute('sandbox', 'allow-scripts');
 	const demo = page.frameLocator('[data-testid="demo-iframe"]');
 	await expect(demo.locator('#out')).toHaveText('slope = 4.00');
 	await expect.poll(async () => (await iframe.boundingBox())?.height).toBeGreaterThan(200);
+	await demo.locator('#x').fill('2');
+	await expect(demo.locator('#out')).toHaveText('slope = 3.00');
+
+	const invert = card.getByRole('switch', { name: 'Invert demo brightness' });
+	await expect(invert).not.toBeChecked();
+	const savedView = page.waitForResponse(
+		(response) =>
+			response.request().method() === 'PUT' && response.url().includes('/artifact-views/')
+	);
+	await invert.click();
+	const saved = await savedView;
+	expect(saved.ok()).toBe(true);
+	await saved.finished();
+	await expect(iframe).toHaveCSS('filter', /invert/);
+	const { jobs } = await (await request.get(`/api/jobs?session=${id}`)).json();
+	await expect
+		.poll(async () => (await (await request.get(`/api/sessions/${id}`)).json()).artifact_views)
+		.toEqual({ [`steer_${id}_${jobs[0].id}`]: true });
+	await page.reload();
+	const reloaded = page.getByTestId('demo-card');
+	await expect(reloaded.getByRole('switch', { name: 'Invert demo brightness' })).toBeChecked();
+	await expect(reloaded.getByTestId('demo-iframe')).toHaveCSS('filter', /invert/);
+});
+
+// The card is seeded, so this test needs no agent run and no Chromium check.
+test('job-demo zoom', async ({ page, request, appendEntries }, testInfo) => {
+	const id = await seedTeaching(request, appendEntries, 'Secant slopes');
+	await appendEntries(id, [
+		{
+			kind: 'marker',
+			entry_id: 'steer_demo',
+			marker_type: 'subagent-steer',
+			content: 'Secant slope demo',
+			display: true,
+			details: { kind: 'demo', result: { title: 'Secant slope', html: scriptedDemo() } }
+		}
+	]);
+	await page.goto(`/session/${id}`);
+	const card = page.getByTestId('demo-card');
+	await expect(card).toBeVisible();
+	const demo = page.frameLocator('[data-testid="demo-iframe"]');
+	await expect(demo.locator('#out')).toHaveText('slope = 4.00');
 	await demo.locator('#x').fill('2');
 	await expect(demo.locator('#out')).toHaveText('slope = 3.00');
 
@@ -50,27 +101,117 @@ test('job-demo', async ({ page, request, appendEntries }, testInfo) => {
 	await expect(page.getByTestId('demo-spacer')).toHaveCount(0);
 	await demo.locator('#x').fill('2');
 	await expect(demo.locator('#out')).toHaveText('slope = 3.00');
-
-	const invert = card.getByRole('switch', { name: 'Invert demo brightness' });
-	await expect(invert).not.toBeChecked();
-	const savedView = page.waitForResponse(
-		(response) =>
-			response.request().method() === 'PUT' && response.url().includes('/artifact-views/')
-	);
-	await invert.click();
-	const saved = await savedView;
-	expect(saved.ok()).toBe(true);
-	await saved.finished();
-	await expect(iframe).toHaveCSS('filter', /invert/);
-	const { jobs } = await (await request.get(`/api/jobs?session=${id}`)).json();
-	await expect
-		.poll(async () => (await (await request.get(`/api/sessions/${id}`)).json()).artifact_views)
-		.toEqual({ [`steer_${id}_${jobs[0].id}`]: true });
-	await page.reload();
-	const reloaded = page.getByTestId('demo-card');
-	await expect(reloaded.getByRole('switch', { name: 'Invert demo brightness' })).toBeChecked();
-	await expect(reloaded.getByTestId('demo-iframe')).toHaveCSS('filter', /invert/);
 });
+
+// The cards are seeded, so this test needs no agent run and no Chromium check.
+test('job-demo tab', async ({ page, request, appendEntries }, testInfo) => {
+	const id = await seedTeaching(request, appendEntries, 'Secant slopes');
+	const demoMarker = (entry_id: string, title: string) => ({
+		kind: 'marker' as const,
+		entry_id,
+		marker_type: 'subagent-steer' as const,
+		content: title,
+		display: true,
+		details: { kind: 'demo', result: { title, html: scriptedDemo() } }
+	});
+	await appendEntries(id, [
+		demoMarker('steer_one', 'Secant slope'),
+		demoMarker('steer_two', 'Tangent')
+	]);
+	await page.goto(`/session/${id}`);
+	await expect(page.getByTestId('demo-card')).toHaveCount(2);
+	await expect(page.getByTestId('panel-toggle-dot')).toHaveCount(0);
+
+	await page.getByRole('button', { name: 'Toggle right panel' }).click();
+	const panel = page.getByRole('complementary', { name: 'Session tools' });
+	await panel.getByRole('tab', { name: 'Demos', exact: true }).click();
+	const tab = panel.getByTestId('lesson-demos-panel');
+	await expect(tab.getByTestId('demo-chooser')).toContainText('Tangent');
+	// One live copy: the demo on show is docked in the tab and its card is a compact row.
+	const inTab = tab.frameLocator('[data-testid="demo-iframe"]');
+	await expect(inTab.locator('#out')).toHaveText('slope = 4.00');
+	await inTab.locator('#x').fill('2');
+	await expect(inTab.locator('#out')).toHaveText('slope = 3.00');
+	await expect(page.getByTestId('demo-docked-row')).toHaveCount(1);
+	await expect(page.getByTestId('demo-iframe')).toHaveCount(2);
+	await page.screenshot({ path: testInfo.outputPath('demos-tab.png'), animations: 'disabled' });
+
+	await tab.getByTestId('demo-chooser').click();
+	await page.getByTestId('demo-choice').last().click();
+	await expect(tab.getByTestId('demo-chooser')).toContainText('Secant slope');
+	await panel.getByRole('tab', { name: 'Plan', exact: true }).click();
+	await expect(tab.getByTestId('demo-iframe')).toHaveCount(0);
+	await expect(page.getByTestId('demo-card')).toHaveCount(2);
+});
+
+// Written, not run by the author. Move to panel keeps the one live frame and its state, and Move back returns it.
+test('job-demo dock', async ({ page, request, appendEntries }, testInfo) => {
+	const id = await seedTeaching(request, appendEntries, 'Secant slopes');
+	await appendEntries(id, [seededDemo('steer_one', 'Secant slope')]);
+	await page.goto(`/session/${id}`);
+	const card = page.getByTestId('demo-card');
+	const inCard = card.frameLocator('[data-testid="demo-iframe"]');
+	await expect(inCard.locator('#out')).toHaveText('slope = 4.00');
+	await inCard.locator('#x').fill('2');
+	await expect(inCard.locator('#out')).toHaveText('slope = 3.00');
+
+	await card.getByRole('button', { name: 'Move to panel' }).click();
+	const tab = page
+		.getByRole('complementary', { name: 'Session tools' })
+		.getByTestId('lesson-demos-panel');
+	await expect(tab.getByTestId('demo-iframe')).toHaveCount(1);
+	await expect(page.getByTestId('demo-iframe')).toHaveCount(1);
+	await expect(tab.frameLocator('[data-testid="demo-iframe"]').locator('#out')).toHaveText(
+		'slope = 3.00'
+	);
+	await expect(card.getByTestId('demo-docked-row')).toContainText('In the Demos panel');
+	await page.screenshot({ path: testInfo.outputPath('demo-docked.png'), animations: 'disabled' });
+
+	await tab.getByRole('button', { name: 'Move back to conversation' }).click();
+	await expect(card.getByTestId('demo-iframe')).toHaveCount(1);
+	await expect(page.getByTestId('demo-iframe')).toHaveCount(1);
+	await expect(card.frameLocator('[data-testid="demo-iframe"]').locator('#out')).toHaveText(
+		'slope = 3.00'
+	);
+	await page.screenshot({ path: testInfo.outputPath('demo-returned.png'), animations: 'disabled' });
+});
+
+// Written, not run by the author. With the Side panel setting every demo is a compact row and an old lesson opens nothing.
+test('job-demo side panel setting', async ({ page, request, appendEntries }, testInfo) => {
+	await page.addInitScript(() => localStorage.setItem('verstehen-lesson-demos-in', 'panel'));
+	const id = await seedTeaching(request, appendEntries, 'Secant slopes');
+	await appendEntries(id, [
+		seededDemo('steer_one', 'Secant slope'),
+		seededDemo('steer_two', 'Tangent')
+	]);
+	await page.goto(`/session/${id}`);
+	await expect(page.getByTestId('demo-docked-row')).toHaveCount(2);
+	await expect(page.getByRole('button', { name: 'Toggle right panel' })).toHaveAttribute(
+		'aria-expanded',
+		'false'
+	);
+	await page.getByRole('button', { name: 'Toggle right panel' }).click();
+	const panel = page.getByRole('complementary', { name: 'Session tools' });
+	await panel.getByRole('tab', { name: 'Demos', exact: true }).click();
+	await expect(page.getByTestId('demo-iframe')).toHaveCount(1);
+	await page.getByRole('button', { name: 'Move back' }).first().click();
+	await expect(page.getByTestId('demo-docked-row')).toHaveCount(1);
+	await page.screenshot({
+		path: testInfo.outputPath('demo-side-panel.png'),
+		animations: 'disabled'
+	});
+});
+
+function seededDemo(entry_id: string, title: string) {
+	return {
+		kind: 'marker' as const,
+		entry_id,
+		marker_type: 'subagent-steer' as const,
+		content: title,
+		display: true,
+		details: { kind: 'demo', result: { title, html: scriptedDemo() } }
+	};
+}
 
 function scriptedDemo() {
 	for (const step of script) {
@@ -116,8 +257,12 @@ test('demo frames follow the viewport and stay live while zoomed', async ({
 	await expect
 		.poll(async () => readingAt === (readingAt = await readTop()), { intervals: [100] })
 		.toBe(true);
-	await expect(farCard).toBeAttached();
+	const load = page.getByRole('button', { name: 'Load previous messages' });
+	await expect(load).toBeAttached();
 	expect(await readTop()).toBeCloseTo(readingAt, 0);
+	// The demo is older than the newest rows, so it is loaded first.
+	await load.press('Enter');
+	await expect(farCard).toBeAttached();
 	const scrollTo = async (where: 'start' | 'end') => {
 		await expect
 			.poll(

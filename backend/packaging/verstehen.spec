@@ -9,7 +9,7 @@ spa = root.parent / "app" / "build"
 icons = root.parent / "packaging" / "icons"
 binaries = []
 datas = collect_data_files(
-    "verstehen", includes=["store/migrations/*.sql", "teaching/prompts/**/*.md"]
+    "verstehen", includes=["store/migrations/*.sql", "teaching/prompts/**/*.md", "terminal/integrations/assets/*"]
 )
 datas += collect_data_files(
     "verstehen", include_py_files=True, includes=["core_plugins/**/*"],
@@ -20,6 +20,8 @@ if sys.platform == "darwin":
     datas += [(str(root / "dist" / "server-bundle"), "server-bundle")]
 datas += copy_metadata("verstehen", recursive=True)
 hiddenimports = collect_submodules("uvicorn") + ["pydantic_ai.mcp"]
+if sys.platform == "linux":
+    hiddenimports += collect_submodules("dbus_fast")
 
 
 def kept_submodule(name: str) -> bool:
@@ -77,7 +79,8 @@ def shipped(destination: str) -> bool:
 
 a = Analysis([str(root / "packaging/entrypoint.py")], pathex=[str(root / "src")],
              binaries=binaries, datas=datas, hiddenimports=hiddenimports,
-             excludes=["playwright", "mcp.cli"])
+             excludes=["playwright", "mcp.cli"],
+             runtime_hooks=[str(root / "packaging/child_hook.py")])
 if sys.platform == "linux":
     a.binaries = [entry for entry in a.binaries if shipped(entry[0])]
     a.datas = [entry for entry in a.datas if shipped(entry[0])]

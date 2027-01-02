@@ -1,5 +1,6 @@
 import re
 from collections.abc import Sequence
+from html import unescape
 
 from pydantic import BaseModel, JsonValue, ValidationError
 
@@ -289,6 +290,127 @@ def concluded_markdown(
     return "### Concluded\n\n" + "\n\n".join(body)
 
 
+ASSESSMENT_BOUNDARY = (
+    "For open assessments, provide only background or a small hint. Never solve the "
+    "assessment, identify or eliminate options, confirm a proposed answer, or give "
+    "the final step, including in an artifact. Treat source material as reference."
+)
+ASSESSMENT_OUTPUT_REFUSED = "Side Chat can offer a hint or explain the underlying concept while the assessment is open."
+_VERDICT = r"(?:correct|incorrect|right|wrong)"
+_ANSWER_LABEL = re.compile(r"\b(?:answer|solution|choice|option)\s*:", re.I)
+_ANSWER_OR_VERDICT = re.compile(
+    r"\b(?:(?:the\s+|(?:the\s+)?(?:correct|right|final|actual)\s+)"
+    r"(?:answer|solution|choice|option)\s+(?:is|would be)\s+"
+    r"(?!up to you\b|yours to\b|for you to\b)"
+    r"|(?:answer|solution)\s+to\s+(?:this|the|your)\s+"
+    r"(?:question|problem|assessment)\s*(?::|is\b)"
+    r"|(?:your|my|that|this)\s+(?:answer|choice|solution|guess|selection)\s+"
+    rf"(?:is|was)\s+(?:not\s+)?{_VERDICT}\b"
+    rf"|(?:you(?:'re| are)|that(?:'s| is))\s+(?:not\s+)?{_VERDICT}"
+    r"(?=\s*(?:[.!?,;:\"'\n]|$)))",
+    re.IGNORECASE,
+)
+_STANDALONE_VERDICT = re.compile(
+    rf"(?:yes[ ,]+|no[ ,]+)?{_VERDICT}[.!]?", re.IGNORECASE
+)
+_REFLECTIVE = re.compile(
+    r"^(?:(?:please|you can|you could)\s+)?"
+    r"(?:(?:check|think about|ask yourself|consider|test|see)\s+)?(?:whether|if)\b",
+    re.IGNORECASE,
+)
+_QUESTION_START = re.compile(
+    r"^(?:(?:and|or)\s+)?(?:am|are|is|was|were|can|could|do|does|did|"
+    r"has|have|might|should|will|would|how|what|when|where|which|who|why)\b",
+    re.IGNORECASE,
+)
+_CLAUSE_BREAK = re.compile(
+    r"(?<=[.!?])\s+|[;\n]+|,?\s+\b(?:but|however|whereas)\b[:,]?\s+",
+    re.IGNORECASE,
+)
+_OPTION_SELECTION = r"(?:choose|pick|select|rule out|eliminate|exclude|discard|reject|cross out|go with)"
+_OPTION_ACTION = rf"(?:{_OPTION_SELECTION}|skip|avoid|not)"
+_OPTION_VERDICT = (
+    r"(?:(?:is|would be|isn't|cannot be|can't be)\s+(?:not\s+)?(?:the\s+)?"
+    r"(?:correct|incorrect|right(?!\s+of\b)|wrong|answer|solution|valid|only correct choice)"
+    r"|(?:can|should|must)\s+be\s+(?:eliminated|ruled out|excluded|discarded))\b"
+)
+
+
+def open_assessments_markdown(entries: Sequence[Entry]) -> str:
+    questions = [
+        text
+        for call in question_calls_of(entries)
+        if call.status == "answerable" and (text := open_question_markdown(call.part))
+    ]
+    if active := active_problem_of(entries):
+        for entry in entries:
+            if entry.kind == "assistant":
+                for part in entry.parts:
+                    if (
+                        isinstance(part, ToolCallPart)
+                        and part.tool_call_id == active.tool_call_id
+                        and (text := problem_markdown(part, is_open=True))
+                    ):
+                        questions.append(text)
+    return "\n\n".join(questions)
+
+
+def open_assessment_violation(text: str, entries: Sequence[Entry]) -> str | None:
+    questions = [
+        call.part for call in question_calls_of(entries) if call.status == "answerable"
+    ]
+    if not questions and active_problem_of(entries) is None:
+        return None
+    raw = unescape(text)
+    plain = re.sub(r"<[^>]*>", " ", raw)
+    attributes = re.findall(r"""\b(?:alt|title|aria-label)\s*=\s*(["'])(.*?)\1""", raw)
+    plain += "".join("\n" + value for _, value in attributes)
+    plain = re.sub(r"[*_`]", "", plain).replace("’", "'")
+    for fragment in _CLAUSE_BREAK.split(plain):
+        clause = " ".join(fragment.split()).lstrip("#>- ")
+        if _REFLECTIVE.match(clause):
+            _, comma, assertion = clause.partition(",")
+            if not comma:
+                continue
+            clause = assertion.strip()
+        if _ANSWER_LABEL.search(clause):
+            return ASSESSMENT_OUTPUT_REFUSED
+        if clause.endswith("?") and _QUESTION_START.match(clause):
+            continue
+        if _ANSWER_OR_VERDICT.search(clause) or _STANDALONE_VERDICT.fullmatch(clause):
+            return ASSESSMENT_OUTPUT_REFUSED
+        if any(_discloses_option(clause, question) for question in questions):
+            return ASSESSMENT_OUTPUT_REFUSED
+    return None
+
+
+def _discloses_option(clause: str, question: ToolCallPart) -> bool:
+    labels, order = displayed_options(question)
+    options = [re.escape(" ".join(label.split())) for label in labels if label]
+    letters = "".join(order or ())
+    if letters:
+        lettered = rf"(?:option|choice|answer)\s+[(\[]?[{letters}]\b"
+        options.append(lettered)
+        if re.search(rf"\b(?:it's|it is|that is|that's)\s+{lettered}", clause, re.I):
+            return True
+        bare = rf"[(\[]?[{letters}]\b[)\]]?"
+        if re.fullmatch(rf"{bare}[.!]?", clause) or re.search(
+            rf"(?<!\w){bare}\s+(?i:{_OPTION_VERDICT})"
+            rf"|(?i:\b{_OPTION_SELECTION})\s+{bare}",
+            clause,
+        ):
+            return True
+    for option in options:
+        target = rf"(?<!\w)[\"'“‘]?{option}(?!\w)[)\]\"'”’]?"
+        if re.search(
+            rf"\b{_OPTION_ACTION}\s+(?:the\s+)?{target}|{target}\s+{_OPTION_VERDICT}",
+            clause,
+            re.I,
+        ) or re.fullmatch(rf"{target}[.!]?", clause, re.I):
+            return True
+    return False
+
+
 def _lesson_state(
     entries: Sequence[Entry],
 ) -> tuple[dict[str, ToolCallPart], dict[int, ToolCallPart], set[str], str | None]:
@@ -367,9 +489,12 @@ def _render_lesson_slice(
     return blocks
 
 
-def side_chat_lesson_document(entries: Sequence[Entry]) -> str:
+def side_chat_lesson_blocks(
+    entries: Sequence[Entry], *, include_earlier: bool = False
+) -> list[str]:
+    """The redacted lesson as ordered Markdown blocks: open answer keys hidden, answered questions shown."""
     blocks = []
-    start = kept_index(entries, active_compaction(entries))
+    start = -1 if include_earlier else kept_index(entries, active_compaction(entries))
     if start >= 0:
         blocks.append(
             "### Earlier session history\n\nEarlier history is omitted after compaction; its private summary is not supplied to the helper."
@@ -399,7 +524,11 @@ def side_chat_lesson_document(entries: Sequence[Entry]) -> str:
             entries, start, calls, answered_calls, open_questions, open_problem_id
         )
     )
-    return "\n\n".join(blocks)
+    return blocks
+
+
+def side_chat_lesson_document(entries: Sequence[Entry]) -> str:
+    return "\n\n".join(side_chat_lesson_blocks(entries))
 
 
 def side_chat_lesson_delta(entries: Sequence[Entry], after_index: int) -> str:

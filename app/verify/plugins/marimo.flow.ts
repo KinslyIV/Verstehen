@@ -16,6 +16,14 @@ test('marimo', async ({ page, request }) => {
 	await expect(trust).toBeEnabled();
 	await expect(trust).not.toBeChecked();
 	await expect(page.getByText('Python runtime', { exact: true })).toBeVisible();
+	const appearance = page.getByRole('combobox', { name: 'Appearance' });
+	await appearance.click();
+	await page.getByRole('option', { name: 'Dark', exact: true }).click();
+	await expect(appearance).toHaveText('Dark');
+	await appearance.click();
+	await page.getByRole('option', { name: 'Auto', exact: true }).click();
+	await expect(appearance).toHaveText('Auto');
+
 	await page.screenshot({
 		path: test.info().outputPath('marimo-settings.png'),
 		animations: 'disabled'
@@ -52,6 +60,28 @@ test('marimo', async ({ page, request }) => {
 		expect((await download).suggestedFilename()).toMatch(/-v1\.py$/);
 		await card.getByRole('button', { name: 'Expand visualizer' }).click();
 		await card.getByRole('button', { name: 'Exit expanded view' }).click();
+		await expect(notebook.getByText('Height at x = 3 is 9')).toBeVisible();
+		// Written, not run by the author: the one running notebook moves to the Marimo tab and back with its state.
+		await card.getByRole('button', { name: 'Move to panel' }).click();
+		const tools = page.getByRole('complementary', { name: 'Session tools' });
+		await expect(tools.getByRole('tab', { name: 'Marimo', exact: true })).toHaveAttribute(
+			'aria-selected',
+			'true'
+		);
+		await expect(tools.frameLocator('iframe').getByText('Height at x = 3 is 9')).toBeVisible();
+		const notebooks = tools.getByRole('combobox', { name: 'Choose notebook' });
+		await expect(notebooks).toHaveText('A changing slope');
+		await notebooks.click();
+		await expect(page.getByRole('option', { name: 'A changing slope' })).toHaveAttribute(
+			'aria-selected',
+			'true'
+		);
+		await page.keyboard.press('Escape');
+		await page.screenshot({
+			path: test.info().outputPath('marimo-docked.png'),
+			animations: 'disabled'
+		});
+		await tools.getByRole('button', { name: 'Move back to conversation' }).click();
 		await expect(notebook.getByText('Height at x = 3 is 9')).toBeVisible();
 		await sendLessonMessage(page, 'The height doubles.');
 		await expect(page.getByText('Right: the height doubles too.')).toBeVisible();

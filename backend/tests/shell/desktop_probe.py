@@ -1,8 +1,10 @@
 """Runs the desktop shell offscreen, probes the page, and prints the result as JSON."""
 
+import asyncio
 import json
 import os
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -11,6 +13,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWebEngineCore import QWebEngineSettings
 from PySide6.QtWidgets import QApplication
 
+from verstehen.desktop import launch
 from verstehen.desktop import shell as desktop_shell
 from verstehen.desktop.shell import DesktopShell
 
@@ -18,21 +21,39 @@ SCRIPT = "document.body.innerText"
 SAVE_DIR = Path(os.environ.get("PROBE_SAVE_DIR", "."))
 EXPECTED_TEXT = sys.argv[2]
 STARTUP_TIMEOUT_SECONDS = 30
+SERVER_MODULES = (
+    "fastapi",
+    "uvicorn",
+    "pydantic_ai",
+    "pymupdf",
+    "aiosqlite",
+    "verstehen.app",
+    "verstehen.serving",
+    "verstehen.store",
+    "verstehen.session",
+    "verstehen.terminal",
+)
 
 
 def main() -> int:
-    desktop_shell.expose_page_gc()
+    launch.expose_page_gc()
     app = QApplication(sys.argv)
     shell = DesktopShell(app)
     navigations: list[str] = []
     shell.page.urlChanged.connect(lambda url: navigations.append(url.toString()))
+    if os.environ.get("PROBE_MICROPHONE"):
+
+        def answer_permission(*args, **kwargs):
+            result["requested_microphone"] = True
+            return desktop_shell.QMessageBox.StandardButton.Yes
+
+        desktop_shell.QMessageBox.question = answer_permission
     shell.show()
     overlay = shell.view.starting_overlay
     assert overlay is not None
     result: dict[str, object] = {
-        "backend_loaded_when_shown": "verstehen.app" in sys.modules,
         "startup_url": shell.page.url().toString(),
-        "startup_text": overlay.text(),
+        "startup_text": overlay.accessibleName(),
         "startup_visible": overlay.isVisible(),
     }
     shell.view.resize(960, 640)
@@ -62,7 +83,9 @@ def main() -> int:
         result["navigations"] = navigations
         result["startup_removed"] = shell.view.starting_overlay is None
         result["page_background"] = shell.page.backgroundColor().name()
-        result["backend_loaded_after_start"] = "verstehen.app" in sys.modules
+        result["server_modules_in_window"] = [
+            name for name in SERVER_MODULES if name in sys.modules
+        ]
         result["origin"] = shell.page.origin
         result["opened"] = opened
         result["has_icon"] = not shell.view.windowIcon().isNull()
@@ -113,9 +136,61 @@ def main() -> int:
         result["saved"] = {
             file.name: file.read_text() for file in sorted(SAVE_DIR.iterdir())
         }
+        if os.environ.get("PROBE_BACKEND_ASKS"):
+            shell.view.showMinimized()
+            ask_to_close()
+            QTimer.singleShot(100, wait_for_refusal)
+            return
+        if os.environ.get("PROBE_CANCEL_CLOSE"):
+            cancel_pending_close()
+            QTimer.singleShot(100, wait_for_cancel)
+            return
         shell.view.close()
         if os.environ.get("PROBE_NOTE_CONFLICT"):
             QTimer.singleShot(500, resolve_note)
+
+    def ask_to_close() -> None:
+        async def ask() -> None:
+            await shell.window_controls.bring_forward("probe-token")
+            result["close_answer"] = await shell.window_controls.close()
+
+        threading.Thread(target=asyncio.run, args=(ask(),), daemon=True).start()
+
+    def cancel_pending_close() -> None:
+        async def run() -> None:
+            task = asyncio.create_task(shell.window_controls.close())
+            await asyncio.sleep(0.2)
+            task.cancel()
+            try:
+                await task
+            except asyncio.CancelledError:
+                result["close_cancelled"] = True
+            await shell.window_controls.bring_forward("cancel-token")
+
+        threading.Thread(target=asyncio.run, args=(run(),), daemon=True).start()
+
+    def wait_for_cancel() -> None:
+        if not result.get("close_cancelled"):
+            QTimer.singleShot(100, wait_for_cancel)
+            return
+
+        def finish_after_save() -> None:
+            result["kept_open_after_save"] = shell.view.isVisible()
+            result["checking_notes"] = shell.view._checking_notes
+            shell.view.close()
+
+        shell.page.runJavaScript(
+            "window.saved = true", lambda _: QTimer.singleShot(300, finish_after_save)
+        )
+
+    def wait_for_refusal() -> None:
+        if "close_answer" not in result:
+            QTimer.singleShot(100, wait_for_refusal)
+            return
+        result["kept_open"] = shell.view.isVisible()
+        result["minimized"] = shell.view.isMinimized()
+        result["token_left"] = "XDG_ACTIVATION_TOKEN" in os.environ
+        shell.page.runJavaScript("window.resolved = true", lambda _: ask_to_close())
 
     def resolve_note() -> None:
         result["kept_open"] = shell.view.isVisible()
@@ -124,7 +199,9 @@ def main() -> int:
     deadline = time.monotonic() + STARTUP_TIMEOUT_SECONDS
 
     def probe_once_shown(text: str) -> None:
-        if EXPECTED_TEXT not in text and time.monotonic() < deadline:
+        # The outline goes a moment after the text shows, once the app's frame is painted.
+        loading = EXPECTED_TEXT not in text or shell.view.starting_overlay is not None
+        if loading and time.monotonic() < deadline:
             QTimer.singleShot(200, wait_until_shown)
         else:
             result["text"] = text

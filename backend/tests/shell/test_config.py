@@ -104,3 +104,19 @@ def test_the_codex_command_comes_from_the_environment(
     assert load_settings().codex_command is None
     monkeypatch.setenv("VERSTEHEN_CODEX_COMMAND", str(tmp_path / "codex"))
     assert load_settings().codex_command == tmp_path / "codex"
+
+
+def test_the_backend_idles_for_fifteen_minutes_unless_told_otherwise(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    monkeypatch.delenv("VERSTEHEN_IDLE_MINUTES", raising=False)
+    assert load_settings().idle_seconds == 60
+    monkeypatch.setenv("VERSTEHEN_IDLE_MINUTES", "0.5")
+    assert load_settings().idle_seconds == 30
+
+
+@pytest.mark.parametrize("value", ["0", "-1", "soon", "inf", "nan", ""])
+def test_an_unusable_idle_time_is_refused(monkeypatch: pytest.MonkeyPatch, value: str):
+    monkeypatch.setenv("VERSTEHEN_IDLE_MINUTES", value)
+    with pytest.raises(ValueError, match="VERSTEHEN_IDLE_MINUTES"):
+        load_settings()

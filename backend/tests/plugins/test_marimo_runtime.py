@@ -4,6 +4,7 @@ import importlib
 import importlib.util
 import json
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -99,7 +100,7 @@ os.execve(sys.executable, [sys.executable, *args], os.environ | {{"LH_FAKE_VENV"
 """
 
 FAKE_SERVER = r"""
-import hashlib, json, os, sys, threading
+import hashlib, json, os, sys, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -125,10 +126,18 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def do_GET(self):
+        if (venv / "busy").exists():
+            time.sleep(6)
         packages = json.loads((venv / "packages.json").read_text())
         self.reply(200, dict(ok=True, marimoVersion="0.25.2", packages=packages, pid=os.getpid()))
 
     def do_POST(self):
+        if self.path.startswith(f"/r/{capability}/lh-api/end-session/"):
+            if self.headers["X-LH-Secret"] != secret:
+                return self.reply(403, dict(error="denied"))
+            with (venv / "ended.log").open("a") as ended:
+                ended.write(self.path.rsplit("/", 1)[1] + "\n")
+            return self.reply(200, dict(closed=True))
         code = json.loads(self.rfile.read(int(self.headers["Content-Length"])))["code"]
         if self.headers["X-LH-Secret"] != secret or not self.path.startswith(f"/r/{capability}/"):
             return self.reply(403, dict(error="denied"))
@@ -254,6 +263,21 @@ def test_first_use_installs_and_starts_one_private_server(harness, monkeypatch):
     assert "ready" in phases
 
 
+def test_a_server_that_answers_late_is_kept_so_loading_pages_do_not_break(harness):
+    async def scenario() -> None:
+        async with harness.running() as instance:
+            first = await instance.ensure_ready(SETTINGS)
+            [busy] = [p.parent / "busy" for p in harness.data.rglob("packages.json")]
+            busy.touch()
+            instance._last_verified = 0
+            assert (await instance.ensure_ready(SETTINGS))["baseUrl"] == first[
+                "baseUrl"
+            ]
+            assert len(harness.launches()) == 1
+
+    asyncio.run(scenario())
+
+
 def test_source_requests_carry_the_secret_and_report_service_failures(harness):
     async def scenario():
         async with harness.running() as instance:
@@ -264,6 +288,19 @@ def test_source_requests_carry_the_secret_and_report_service_failures(harness):
             assert "429" in busy["error"]
             with pytest.raises(ValueError, match="too large"):
                 await instance.normalize("x" * 200_001, SETTINGS)
+
+    asyncio.run(scenario())
+
+
+def test_ending_a_session_reaches_the_running_server_and_never_starts_one(harness):
+    async def scenario():
+        async with harness.running() as instance:
+            await instance.end_session("s_early")
+            assert not (harness.data / "launches.jsonl").exists()
+            await instance.ensure_ready(SETTINGS)
+            await instance.end_session("s_abc")
+            ended = list(harness.data.rglob("ended.log"))
+            assert [path.read_text() for path in ended] == ["s_abc\n"]
 
     asyncio.run(scenario())
 
@@ -310,6 +347,47 @@ def test_staged_packages_are_adopted_only_by_a_restart_that_starts(harness):
             assert harness.pointer().pending is None
 
     asyncio.run(scenario())
+
+
+def test_adopting_staged_packages_lets_the_users_of_the_old_environment_stop_first(
+    harness,
+):
+    more = SETTINGS | {"allowedExtraPackages": ["sympy", "tqdm"]}
+
+    async def scenario():
+        async with harness.running() as instance:
+            await instance.ensure_ready(more)
+            await instance.install_packages(["sympy"], more)
+            await instance.restart(more)
+            await instance.install_packages(["tqdm"], more)
+            old = harness.pointer().active
+            seen: list[bool] = []
+
+            async def stop_users() -> None:
+                seen.append((harness.data / old).exists())
+
+            instance.before_environment_removed = stop_users
+            await instance.restart(more)
+            assert seen == [True]
+            assert not (harness.data / old).exists()
+
+    asyncio.run(scenario())
+
+
+def test_the_lesson_servers_private_routes_stay_out_of_the_log(harness, caplog):
+    caplog.set_level("INFO")
+
+    async def scenario():
+        async with harness.running() as instance:
+            status = await instance.ensure_ready(SETTINGS)
+            await instance.validate("x = 1", SETTINGS)
+            capability = status["baseUrl"].rsplit("/", 1)[1]
+            assert capability not in caplog.text
+
+    asyncio.run(scenario())
+
+    assert "HTTP Request" in caplog.text
+    assert not re.search(r"/(r|n)/[0-9a-f]{16,}", caplog.text)
 
 
 def test_withdrawn_approval_drops_the_staged_environment(harness):
@@ -412,7 +490,7 @@ class FakeContext:
         self.data_directory = data_directory
         self.cleanups: list[Callable[[], Any]] = []
         self.register_instructions = self.register_tools = lambda *args: None
-        self.expose = self.emit = lambda *args: None
+        self.expose = self.emit = self.on = self.keep_alive = lambda *args: None
 
     async def close(self) -> None:
         for cleanup in reversed(self.cleanups):

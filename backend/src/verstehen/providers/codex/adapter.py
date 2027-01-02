@@ -194,6 +194,11 @@ class CodexAccountAdapter:
         self.auth_file.unlink(missing_ok=True)
         self.invalidate()
 
+    async def release_idle(self) -> None:
+        """Stop Codex if nothing waits on it; the next request starts it again."""
+        await self.pool.close_unheld()
+        await self.client.stop_if_unused()
+
     async def close(self) -> None:
         await self.pool.close()
         await self.client.close()

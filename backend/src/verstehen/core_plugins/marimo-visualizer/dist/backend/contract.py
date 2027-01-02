@@ -14,6 +14,10 @@ READ = "marimo_read_visualizer"
 WIDGET_HELP = "marimo_widget_help"
 INSTALL_PACKAGE = "marimo_install_package"
 AGENTS = ("teacher", "practice")
+SHOW_NOTEBOOK = "marimo_show_notebook"
+CODE_AGENTS = ("code",)
+MAX_CODE_NOTEBOOKS = 50
+"""A Code session keeps this many notebooks; updating one that exists is always allowed."""
 
 MAX_TITLE_LENGTH = 120
 MAX_SUMMARY_LENGTH = 400
@@ -22,11 +26,18 @@ KEPT_REVISIONS = 5
 
 VISUALIZER_ID = re.compile(r"[a-z0-9][a-z0-9-]{2,63}")
 ROUTE_SLUG = re.compile(r"[a-z0-9][a-z0-9-]{2,80}")
+SESSION_ID = re.compile(r"[\w-]{1,100}")
 
 
 def visualizer_id(value: object) -> str:
     if not isinstance(value, str) or not VISUALIZER_ID.fullmatch(value):
         raise ValueError("Invalid visualizer ID")
+    return value
+
+
+def session_id(value: object) -> str:
+    if not isinstance(value, str) or not SESSION_ID.fullmatch(value):
+        raise ValueError("Invalid session ID")
     return value
 
 

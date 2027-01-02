@@ -11,6 +11,7 @@ from pydantic_ai.exceptions import ToolFailed
 from pydantic_ai.tools import ToolReturn
 
 from verstehen.store.entries import Entry
+from verstehen.store.external_conversations import TranscriptMessage
 from verstehen.store.graph import GraphChain, GraphLedger, GraphNode
 from verstehen.store.sessions import Session
 from verstehen.store.settings import SettingsStore
@@ -35,6 +36,7 @@ from verstehen.teaching.chat.schemas import (
     PreparedProposition,
     PrepareSessionPayload,
 )
+from verstehen.teaching.chat.session_search import SessionSearch
 from verstehen.teaching.chat.syllabus_tools import syllabus_chat_tools
 from verstehen.teaching.prompts import (
     PROMPTS_DIR,
@@ -94,18 +96,15 @@ CHANGE_FIELDS = {
     "server_id": {"type": "string"},
     "agent": {"type": "string"},
     "tools": STRING_LIST,
-    "font_family": {"type": ["string", "null"]},
-    "font_size": {"type": ["integer", "null"]},
-    "ligatures": {"type": ["boolean", "null"]},
+    "font_family": {"type": "string"},
+    "font_size": {"type": "integer"},
+    "bold_weight": {"type": "integer"},
+    "bright_bold": {"type": "boolean"},
+    "ligatures": {"type": "boolean"},
     "colors": {
         "type": ["object", "null"],
-        "properties": {
-            "background": {"type": "string"},
-            "foreground": {"type": "string"},
-            "cursor": {"type": "string"},
-            "selection_background": {"type": "string"},
-            "palette": STRING_LIST,
-        },
+        "properties": {"palette": STRING_LIST},
+        "additionalProperties": {"type": "string"},
     },
     "latex": {"type": "string"},
     "aliases": STRING_LIST,
@@ -167,6 +166,9 @@ async def chat_tools(
     read_syllabus: Callable[[str], Awaitable[FolderSyllabus | None]] = no_syllabus,
     list_syllabus_folder_ids: Callable[[], Awaitable[list[str]]] = no_syllabus_ids,
     terminal_available: bool = False,
+    read_code_messages: Callable[[str], Awaitable[list[TranscriptMessage]]]
+    | None = None,
+    session_search: SessionSearch | None = None,
 ) -> tuple[Tool[None], ...]:
     """Build the Chat agent's inspection, session-preparation, and proposal tools; none writes."""
     mcp_running = await read_mcp_access() is not None
@@ -492,6 +494,8 @@ async def chat_tools(
             read_entries=read_entries,
             read_ledger=read_ledger,
             derive_graph=derive_graph,
+            read_code_messages=read_code_messages,
+            session_search=session_search,
         ),
         *syllabus_chat_tools(
             read_ledger=read_ledger,

@@ -1,4 +1,4 @@
-"""In-memory Anthropic/Agent SDK adaptation. No HTTP listener or subprocess code."""
+"""One Messages API request body through the Agent SDK, answered with its stream events."""
 
 from __future__ import annotations
 
@@ -9,7 +9,6 @@ from dataclasses import asdict, replace
 from typing import NoReturn, TypeGuard
 
 import anyio
-import httpx2
 from claude_agent_sdk import (
     AssistantMessage,
     ClaudeAgentOptions,
@@ -34,12 +33,14 @@ from claude_agent_sdk import (
 from pydantic import JsonValue, TypeAdapter
 from pydantic_ai.exceptions import (
     ContentFilterError,
+    ModelAPIError,
     ModelRateLimitError,
     ModelTimeoutError,
     UnexpectedModelBehavior,
     UserError,
 )
 from pydantic_ai.tools import ToolDefinition
+from pydantic_core import to_json
 
 from . import _request
 from ._auth import require_subscription
@@ -52,7 +53,6 @@ from .exceptions import (
 
 _OBJECT = TypeAdapter(dict[str, JsonValue])
 _LIMIT = 64 * 1024 * 1024
-_TIMEOUTS = TypeAdapter(dict[str, float | None])
 
 
 def _exception_group(error: Exception) -> TypeGuard[ExceptionGroup[Exception]]:
@@ -83,10 +83,6 @@ async def _join_task(task: asyncio.Task[None]) -> None:
             task.result()
 
 
-def _event_frame(event: dict[str, JsonValue]) -> bytes:
-    return f"event: {event.get('type')}\ndata: {json.dumps(event)}\n\n".encode()
-
-
 async def inspect_cli(sdk_options: ClaudeAgentOptions) -> dict[str, JsonValue]:
     """Read public SDK initialization information without sending a prompt."""
     stderr: list[str] = []
@@ -105,8 +101,8 @@ async def inspect_cli(sdk_options: ClaudeAgentOptions) -> dict[str, JsonValue]:
     return info
 
 
-class ClaudeCodeTransport(httpx2.AsyncBaseTransport):
-    """Adapt mapped Anthropic requests to the SDK without network fallback."""
+class ClaudeCodeTransport:
+    """Run Messages API requests on the SDK without network fallback."""
 
     def __init__(
         self,
@@ -130,46 +126,20 @@ class ClaudeCodeTransport(httpx2.AsyncBaseTransport):
                 require_subscription(await inspect_cli(self.sdk_options))
                 self._subscription_verified = True
 
-    async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
-        if (
-            request.method != "POST"
-            or request.url.path != "/v1/messages"
-            or request.url.query
-        ):
-            raise UserError(
-                "The SDK transport supports streaming POST /v1/messages only."
-            )
-        raw = await request.aread()
+    def stream(
+        self,
+        body: dict[str, object],
+        beta: str,
+        read_timeout: float | None,
+        headers: list[tuple[str, str]],
+    ) -> SDKStream:
+        raw = to_json(body)
         if len(raw) > 10 * 1024 * 1024:
             raise UserError("SDK request exceeds the 10 MB limit.")
-        body = _OBJECT.validate_json(raw, strict=True)
-        if body.get("stream") is not True:
-            raise UserError("The SDK transport requires native streaming requests.")
-        desired, catalog, names = _request.prepare(body)
-        values = _TIMEOUTS.validate_python(
-            request.extensions.get("timeout", {}), strict=True
+        desired, catalog, names = _request.prepare(
+            _OBJECT.validate_json(raw, strict=True)
         )
-        headers = _request.application_headers(
-            (name, value)
-            for name, value in request.headers.multi_items()
-            if name not in _request.CLI_HEADERS
-            and name != "anthropic-beta"
-            and not name.startswith("x-stainless-")
-        )
-        stream = _SDKStream(
-            self,
-            desired,
-            catalog,
-            names,
-            request.headers.get("anthropic-beta", ""),
-            values.get("read"),
-            headers,
-        )
-        # This is an in-memory adapter response, NOT an upstream HTTP status.
-        # The Agent SDK does not expose the upstream status or response headers.
-        return httpx2.Response(
-            200, headers={"content-type": "text/event-stream"}, stream=stream
-        )
+        return SDKStream(self, desired, catalog, names, beta, read_timeout, headers)
 
 
 def _format_refusal_message(details: dict[str, str]) -> str:
@@ -181,7 +151,9 @@ def _format_refusal_message(details: dict[str, str]) -> str:
     return message if category else f"{message}."
 
 
-class _SDKStream(httpx2.AsyncByteStream):
+class SDKStream:
+    """The events of one reply, readable once; `aclose` stops the CLI behind it."""
+
     def __init__(
         self,
         transport: ClaudeCodeTransport,
@@ -198,7 +170,7 @@ class _SDKStream(httpx2.AsyncByteStream):
         self.names = names
         self.beta = beta
         self.model = _request.text_value(desired.get("model"))
-        self.pending: list[bytes | dict[str, JsonValue]] = []
+        self.pending: list[dict[str, JsonValue]] = []
         self.buffered = 0
         self.hold = False
         self.complete = False
@@ -217,7 +189,9 @@ class _SDKStream(httpx2.AsyncByteStream):
         self.headers = headers
         self.invoked: list[dict[str, JsonValue]] = []
         self.stderr: list[str] = []
-        self._queue: asyncio.Queue[bytes | Exception | None] = asyncio.Queue(maxsize=16)
+        self._queue: asyncio.Queue[dict[str, JsonValue] | Exception | None] = (
+            asyncio.Queue(maxsize=16)
+        )
         self._worker: asyncio.Task[None] | None = None
         self._closed = False
         self._reader_scope: anyio.CancelScope | None = None
@@ -413,10 +387,10 @@ class _SDKStream(httpx2.AsyncByteStream):
                 return await incoming.get()
         except TimeoutError as exc:
             if request_read is not None and request_read <= self.transport.idle_timeout:
-                raise ModelTimeoutError(
-                    self.model, "Claude SDK exceeded the request read timeout."
-                ) from exc
-            raise
+                reason = "Claude SDK exceeded the request read timeout."
+            else:
+                reason = f"Claude Code sent nothing for {timeout:g} seconds."
+            raise self._stream_error() or ModelTimeoutError(self.model, reason) from exc
 
     def _quota_error(
         self, *, body: object | None = None
@@ -440,6 +414,21 @@ class _SDKStream(httpx2.AsyncByteStream):
             )
         return None
 
+    def _stream_error(self) -> ModelAPIError | None:
+        """The provider's own words, when its error event cut the reply short."""
+        if self.native_error is None or self.complete:
+            return None
+        error = self.native_error.get("error")
+        error = error if isinstance(error, dict) else {}
+        kind = str(error.get("type") or "unknown_error")
+        return ModelAPIError(
+            self.model,
+            f"Claude reported an error: {error.get('message') or kind}",
+            body=self.native_error,
+            provider_error_type=kind,
+            in_stream=self.started,
+        )
+
     def _raise_refusal(self) -> None:
         if self.refused:
             raise ContentFilterError(_format_refusal_message(self.refusal_details))
@@ -449,6 +438,8 @@ class _SDKStream(httpx2.AsyncByteStream):
             quota = self._quota_error(body=error.data)
             if isinstance(quota, ClaudeCodeQuotaError):
                 raise quota from error
+        if failure := self._stream_error():
+            raise failure from error
         raise error
 
     async def _run(self) -> None:
@@ -465,6 +456,8 @@ class _SDKStream(httpx2.AsyncByteStream):
                 if isinstance(message, Exception):
                     if isinstance(message, ProcessError):
                         self._raise_refusal()
+                    if failure := self._stream_error():
+                        raise failure from message
                     raise message
                 await self._message(message)
         finally:
@@ -486,13 +479,15 @@ class _SDKStream(httpx2.AsyncByteStream):
             )
         self._raise_refusal()
         if not self.complete or self.result is None:
-            raise UnexpectedModelBehavior(
+            raise self._stream_error() or UnexpectedModelBehavior(
                 "SDK did not complete one native model response."
             )
 
     async def _event(self, event: dict[str, JsonValue]) -> None:
         kind = event.get("type")
-        if self.complete and kind != "ping":
+        if kind == "ping":
+            return
+        if self.complete:
             raise UnexpectedModelBehavior("SDK emitted data after message_stop.")
         if kind == "message_start":
             if self.started:
@@ -503,7 +498,7 @@ class _SDKStream(httpx2.AsyncByteStream):
             message = _request.object_value(event.get("message"))
             message["usage"] = {"input_tokens": 0, "output_tokens": 0}
             event["message"] = message
-        elif kind not in ("ping", "error") and not self.started:
+        elif kind != "error" and not self.started:
             raise UnexpectedModelBehavior("SDK emitted content before message_start.")
         if kind == "content_block_start":
             block = _request.object_value(event.get("content_block"))
@@ -535,32 +530,41 @@ class _SDKStream(httpx2.AsyncByteStream):
                     "SDK stopped without a complete response."
                 )
             self.complete = self.hold = True
-        raw = _event_frame(event)
         if self.hold:
-            self.buffered += len(raw)
+            self.buffered += len(json.dumps(event))
             if self.buffered > _LIMIT:
                 raise UnexpectedModelBehavior(
                     "SDK tool response exceeds the 64 MB buffer limit."
                 )
-            self.pending.append(event if kind == "message_delta" else raw)
+            self.pending.append(event)
         else:
-            await self._queue.put(raw)
+            await self._queue.put(event)
+
+    async def _run_within_deadline(self) -> None:
+        total = self.transport.total_timeout
+        deadline = asyncio.timeout(total)
+        try:
+            async with deadline:
+                await self._run()
+        except TimeoutError as exc:
+            if not deadline.expired():
+                raise
+            reason = f"Claude Code did not finish within {total:g} seconds."
+            raise self._stream_error() or ModelTimeoutError(self.model, reason) from exc
 
     async def _produce(self) -> None:
         try:
-            async with asyncio.timeout(self.transport.total_timeout):
-                await self._run()
+            await self._run_within_deadline()
             # SDK cleanup finishes before a tool proposal can reach Pydantic AI.
-            for frame in self.pending:
-                if isinstance(frame, dict):
+            for event in self.pending:
+                if event.get("type") == "message_delta":
                     assert self.result is not None
-                    frame["usage"] = {
+                    event["usage"] = {
                         "input_tokens": 0,
                         "output_tokens": 0,
                         **_OBJECT.validate_python(self.result.usage or {}, strict=True),
                     }
-                    frame = _event_frame(frame)
-                await self._queue.put(frame)
+                await self._queue.put(event)
             await self._queue.put(None)
         except Exception as exc:  # noqa: BLE001 - preserve every SDK error, not a generic replacement.
             failure = _failure(exc)
@@ -582,7 +586,7 @@ class _SDKStream(httpx2.AsyncByteStream):
                     )
             await self._queue.put(failure)
 
-    async def _iterate(self) -> AsyncGenerator[bytes]:
+    async def _iterate(self) -> AsyncGenerator[dict[str, JsonValue]]:
         if self._worker is not None:
             raise RuntimeError("SDK streams can only be consumed once.")
         if self._closed:
@@ -599,7 +603,7 @@ class _SDKStream(httpx2.AsyncByteStream):
         finally:
             await self.aclose()
 
-    def __aiter__(self) -> AsyncIterator[bytes]:
+    def __aiter__(self) -> AsyncIterator[dict[str, JsonValue]]:
         return self._iterate()
 
     async def aclose(self) -> None:

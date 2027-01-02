@@ -15,6 +15,11 @@ Backend, `backend/src/verstehen/api/`: routers grouped by area (`auth.py`, `sync
 (`authenticate_server_request`, `request_refusal`), and `deps.py` (services from `app.state`, wired
 in `app.py`).
 
+- `live.py` serves one desktop `/api/sessions/{session_id}/live` WebSocket at a time,
+  with the trusted window cookie and exact origin check. The offer includes SDP, the current
+  segment ID and the sharing choice. Server messages carry the answer, caption deltas, final
+  transcripts and errors. A stop message or disconnect ends the call. The server acknowledges
+  a normal hangup with `closed` after saving the transcript.
 - `proposals.py` serves both graph and settings Apply and Dismiss routes. Session, file, job and side chat
   routes use `require_accepted` to send refusals to the app's HTTP error handler. Graph errors
   have a separate handler that keeps their response format.
@@ -67,7 +72,7 @@ LearnHarness's two-stream model is kept:
 - **Side-chat streams** (`GET …/side-chats/{thread}/stream`): `thread`, `text`, `done`, `error`,
   then `data: [DONE]`.
 - **Notifications** (`GET /api/events`): "something changed, refetch". Types: `turn-started`,
-  `turn-settled`, `chats-changed`, `compaction-changed`, `jobs-changed`, `side-chats-changed`,
+  `turn-settled`, `chats-changed`, `code-demos-changed` (with `demo`: `id` and `title`, only for a demo that passed its check), `compaction-changed`, `jobs-changed`, `side-chats-changed`,
   `graph-changed` (with `revision`), `extractions-changed`, `sync-changed`, `sync-status-changed`, `plugins-changed`, and `plugin-message` (with `plugin_id`, `topic`, `data`). The browser-only window event `verstehen:folder-files-changed` (folder id) is fired by the folder files dialog, never by the server.
   The stream starts with a `: ping` comment sent once the subscription is registered, so a client
   sees it accepted before the first event (a server sends response headers with the first chunk)
@@ -100,7 +105,7 @@ the event stream ends.
   the repository's `app/build`) and answers an unknown client route with `index.html`
   (never under `/api`), and every response carries the app's CSP (`DESKTOP_CSP` in `app.py`:
   `'self'`, plus `'unsafe-inline'` and `https:` so demos' inline scripts and CDN libraries run,
-  `data:` and `blob:` images, and `data:` fonts).
+  `data:` and `blob:` images, `data:` and `blob:` media, and `data:` fonts).
   The desktop allows frame sources on its own origin and `http://127.0.0.2:*` for plugin views.
   Other ports on the app's `127.0.0.1` host would receive its cookie and remain blocked for frames.
 - **Server mode** (`VERSTEHEN_SERVER=1` or `--server`, default `127.0.0.1:8420`): every `/api`
@@ -117,12 +122,14 @@ the event stream ends.
   checks `Origin`.
 - **Browser-only mode** (neither `--server` nor `VERSTEHEN_SERVER`, as in `make dev` and `make verify`): LH's Host check
   and cross-site write check; `VERSTEHEN_ALLOWED_HOSTS` adds names.
-- **Startup:** `DesktopServer` (`desktop/server.py`) binds `127.0.0.1:28420` (a fixed port keeps the
-  page origin, and so its `localStorage`, stable; any free port if that is taken), runs uvicorn on
-  a background thread with that listener, and polls `/api/health` with the cookie until it answers
-  200 or 30 s pass. No stdin-EOF watcher exists: closing the window stops
-  uvicorn (`should_exit`, joined for up to 10 s), and a server that exits while the window is open
-  closes the app. `--server` and browser-only runs use `serve` in `cli.py`, print one `{"port": N}` stdout line once they listen (the verify flows and `make dev` read it), and exit on SIGTERM.
+- **Startup:** the desktop's backend binds `127.0.0.1:28420` (a fixed port keeps the page origin,
+  and so its `localStorage`, stable; else the last port, else any free one) and answers windows and
+  external clients once it is listening; they give up after 30 s. Its client token opens only
+  `/api/code/external/` and `/api/health`. Restart and idle shutdown are in
+  [frontend shell](frontend-shell.md#desktop-processes). `--server` and
+  browser-only runs use `serve` in `serving.py`, print one `{"port": N}` stdout line once they
+  listen (the verify flows and `make dev` read it), and exit on SIGTERM. A window that cannot do
+  what the backend asked (a dialog or demo check) is a 503 `{error}`.
 - SSE is read with `fetch` streaming, not `EventSource`, so the token stays in a header. A stream
   cut by the network is reopened with backoff; see [frontend-shell](frontend-shell.md).
 - **Remote clients** (the Android app, or a build with `PUBLIC_VERSTEHEN_CLIENT=remote`) send

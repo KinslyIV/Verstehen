@@ -139,5 +139,7 @@ export class PluginStore {
         return this.request(RPC_OPS.installPackages, { packages }, signal);
     }
     discardStagedPackages(signal) { return this.request(RPC_OPS.discardStagedPackages, undefined, signal); }
+    /** The notebook was let go for good: its kernel ends now, not after the reconnect wait. */
+    endSession(session) { return this.request(RPC_OPS.endSession, { session }).catch(() => { }); }
     restart(signal) { return this.request(RPC_OPS.restart, undefined, signal); }
 }

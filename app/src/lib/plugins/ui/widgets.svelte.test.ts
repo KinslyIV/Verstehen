@@ -1,3 +1,4 @@
+import { ABORTED } from '#lib/abort.js';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { createPluginUi, pluginUi } from './widgets.svelte.js';
@@ -13,7 +14,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-	lifetime.abort();
+	lifetime.abort(ABORTED);
 	container.remove();
 });
 
@@ -49,7 +50,7 @@ test('a_widget_is_disposed_when_its_activation_ends_even_though_its_own_signal_l
 	const ui = createPluginUi(activation.signal);
 	ui.mountButton(container, { label: 'Stay', onClick: () => {} }, options());
 	await expect.element(page.getByRole('button', { name: 'Stay' })).toBeVisible();
-	activation.abort();
+	activation.abort(ABORTED);
 	await vi.waitFor(() => expect(container.querySelector('button')).toBeNull());
 	expect(lifetime.signal.aborted).toBe(false);
 	const late = ui.mountButton(container, { label: 'Late', onClick: () => {} }, options());
@@ -353,7 +354,7 @@ test('aborting_the_signal_disposes_every_widget', async () => {
 	pluginUi.mountBadge(container, { text: 'Gone' }, options());
 	pluginUi.openDialog({ title: 'Also gone', content: document.createElement('div') }, options());
 	await expect.element(page.getByRole('dialog')).toBeVisible();
-	lifetime.abort();
+	lifetime.abort(ABORTED);
 	await expect.poll(() => document.querySelector('[role="dialog"]')).toBeNull();
 	expect(container.textContent).toBe('');
 });
@@ -377,7 +378,7 @@ test('widgets_mounted_and_left_repeatedly_leave_no_listener_on_the_activation_si
 		await expect.element(page.getByRole('dialog')).toBeVisible();
 		await userEvent.keyboard('{Escape}');
 		await expect.poll(() => document.querySelector('[role="dialog"]')).toBeNull();
-		view.abort();
+		view.abort(ABORTED);
 	}
 	expect(attached.size).toBe(0);
 	expect(container.textContent).toBe('');
@@ -474,4 +475,64 @@ test('same_anchor_menu_dismissal_uses_updated_onclose_and_disposes_even_when_onc
 	reopened.dispose();
 	await expect.poll(() => document.querySelector('[role="menu"]')).toBeNull();
 	logged.mockRestore();
+});
+
+test('a_select_supports_keyboard_selection_and_cleans_up_its_open_list_on_abort', async () => {
+	const activation = new AbortController();
+	const onValueChange = vi.fn((value: string) => handle.update({ value }));
+	const handle = createPluginUi(activation.signal).mountSelect(
+		container,
+		{
+			'aria-label': 'Notebook',
+			'data-testid': 'notebook-picker',
+			value: '',
+			options: [
+				{ value: '', label: 'None' },
+				{ value: 'blocked', label: 'Blocked', disabled: true },
+				{ value: 'ready', label: 'Ready' }
+			],
+			onValueChange,
+			variant: 'ghost'
+		},
+		options()
+	);
+	const trigger = page.getByRole('combobox', { name: 'Notebook' });
+	await expect.element(trigger).toHaveAttribute('data-testid', 'notebook-picker');
+	await expect.element(trigger).toHaveTextContent('None');
+	await trigger.click();
+	await expect.element(page.getByRole('option', { name: 'Blocked' })).toBeDisabled();
+	await expect
+		.element(page.getByRole('option', { name: 'None' }))
+		.toHaveAttribute('aria-selected', 'true');
+	await userEvent.keyboard('{ArrowDown}{Enter}');
+	expect(onValueChange).toHaveBeenLastCalledWith('ready');
+	await expect.element(trigger).toHaveTextContent('Ready');
+
+	await trigger.click();
+	await expect.element(page.getByRole('listbox')).toBeVisible();
+	activation.abort(ABORTED);
+	await expect.element(page.getByRole('listbox')).not.toBeInTheDocument();
+	await expect.element(trigger).not.toBeInTheDocument();
+});
+
+test('a_select_rejects_invalid_updates_before_changing_the_widget', async () => {
+	const props = {
+		'aria-label': 'Notebook',
+		value: '',
+		placeholder: 'Choose a notebook',
+		options: [],
+		onValueChange: vi.fn()
+	};
+	expect(() =>
+		pluginUi.mountSelect(container, { ...props, onValueChange: null! }, options())
+	).toThrow('onValueChange must be a function');
+	const handle = pluginUi.mountSelect(container, props, options());
+	const option = { value: 'a', label: 'A' };
+	expect(() => handle.update({ options: [option, option] })).toThrow('duplicate option value');
+	expect(() => handle.update({ options: [{ ...option, disabled: 1 as never }] })).toThrow(
+		'option disabled must be boolean'
+	);
+	await expect
+		.element(page.getByRole('combobox', { name: 'Notebook' }))
+		.toHaveTextContent('Choose a notebook');
 });

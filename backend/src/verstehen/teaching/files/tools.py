@@ -1,5 +1,6 @@
 import asyncio
-from collections.abc import Callable
+import json
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Annotated
 
@@ -9,6 +10,7 @@ from pydantic_ai.exceptions import ToolFailed
 from pydantic_ai.tools import ToolReturn
 
 from verstehen.store.session_files import SessionFilesStore
+from verstehen.store.sessions import Session
 from verstehen.store.settings import SettingsStore
 from verstehen.teaching.files.access import SourceAccess, session_source_access
 from verstehen.teaching.files.read import read_source
@@ -19,6 +21,8 @@ READ_DESCRIPTION = "Read the contents of a file. Supports text files and images 
 LS_DESCRIPTION = "List directory contents, or list the allowed folder paths when restriction is enabled and no path is supplied. Inspect a listed folder by supplying its path. Returns entries sorted alphabetically, with '/' suffix for directories. Includes dotfiles. Output is truncated to 500 entries or 50.0KB (whichever is hit first)."
 FIND_DESCRIPTION = "Search for files by glob pattern. Returns paths relative to an explicit search directory, or absolute paths when searching the allowed folders by default. Use ls without a path to discover allowed roots. Ignores node_modules, .git, and Library directories, and skips known sensitive locations (including agent transcripts, credential stores and browser profiles), plus .env/.env.* files. Output is truncated to 1000 total results or 50.0KB (whichever is hit first)."
 GREP_DESCRIPTION = "Search file contents for a pattern. Returns matching lines with file paths and line numbers; default searches of allowed folders use absolute paths. Use ls without a path to discover allowed roots. Ignores node_modules, .git, and Library directories, and skips known sensitive locations (e.g. ~/.ssh, ~/.aws, ~/.claude, browser profiles and LearnHarness credential stores), plus .env/.env.* files. Output is truncated to 100 matches or 50.0KB (whichever is hit first). Long lines are truncated to 500 chars."
+LIST_ATTACHED_FILES_DESCRIPTION = "List the local folders and files attached to this session, directly or through its sidebar folder and that folder's parents. Returns JSON with each path, its kind (folder or file) and whether it is attached to the session or a folder. Attachments can change during a session, so call this before reading or searching attached material."
+LIST_ANY_ATTACHED_FILES_DESCRIPTION = f"{LIST_ATTACHED_FILES_DESCRIPTION} Pass session_id to list another session's attachments; this lists paths only and grants no extra file access."
 
 
 def file_tools(
@@ -28,7 +32,40 @@ def file_tools(
     accepts_images: bool,
     session_files_store: SessionFilesStore | None = None,
     session_id: str | None = None,
+    allow_other_sessions: bool = False,
+    read_session_by_id: Callable[[str], Awaitable[Session | None]] | None = None,
 ) -> tuple[Tool[None], ...]:
+    current_session_id = session_id
+
+    async def attached_files(target: str | None) -> str:
+        items = (
+            await session_files_store.attached_items(target, include_portable=True)
+            if session_files_store and target
+            else []
+        )
+        files = [item.model_dump(mode="json", exclude_none=True) for item in items]
+        return json.dumps({"session_id": target, "files": files})
+
+    async def list_attached_files() -> str:
+        return await attached_files(current_session_id)
+
+    async def list_any_attached_files(
+        session_id: Annotated[
+            str | None,
+            Field(description="Session to inspect. Default: the current session."),
+        ] = None,
+    ) -> str:
+        target = (session_id or "").strip()
+        if not target:
+            return await attached_files(current_session_id)
+        assert read_session_by_id is not None
+        if await read_session_by_id(target) is None:
+            raise ToolFailed(
+                f"Unknown session_id: {target!r}. Use list_sessions_and_folders to find "
+                "session ids, or omit session_id for the current session."
+            )
+        return await attached_files(target)
+
     async def run[Result](
         tool: str, operation: Callable[[SourceAccess], Result]
     ) -> Result:
@@ -179,9 +216,19 @@ def file_tools(
         )
         return ToolReturn(text, metadata=text)
 
+    list_attached = Tool(
+        list_any_attached_files if allow_other_sessions else list_attached_files,
+        name="list_attached_files",
+        description=LIST_ANY_ATTACHED_FILES_DESCRIPTION
+        if allow_other_sessions
+        else LIST_ATTACHED_FILES_DESCRIPTION,
+        schema_generator=TeachingToolSchema,
+    )
+
     return (
         Tool(read, description=READ_DESCRIPTION, schema_generator=TeachingToolSchema),
         Tool(ls, description=LS_DESCRIPTION, schema_generator=TeachingToolSchema),
         Tool(find, description=FIND_DESCRIPTION, schema_generator=TeachingToolSchema),
         Tool(grep, description=GREP_DESCRIPTION, schema_generator=TeachingToolSchema),
+        list_attached,
     )

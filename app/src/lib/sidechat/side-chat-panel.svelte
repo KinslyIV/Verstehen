@@ -1,6 +1,18 @@
 <script lang="ts">
 	import { tick } from 'svelte';
-	import { ArrowRight, ArrowUp, LoaderCircle, Paperclip, Square, X } from '@lucide/svelte';
+	import {
+		ArrowRight,
+		ArrowUp,
+		AudioLines,
+		LoaderCircle,
+		Mic,
+		MicOff,
+		Paperclip,
+		PhoneOff,
+		Square,
+		X
+	} from '@lucide/svelte';
+	import { clientMode } from '#lib/api/connection.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as InputGroup from '#lib/components/ui/input-group/index.js';
 	import { Switch } from '#lib/components/ui/switch/index.js';
@@ -14,9 +26,35 @@
 	import RevertButton from '#lib/session/revert-button.svelte';
 	import RevertDialog from '#lib/session/revert-dialog.svelte';
 	import { placeholder, SIDE_QUESTION_MAX_CHARS } from './thread.js';
+	import type { JobRecord } from '#lib/api/client.js';
+	import type { LessonDemos } from '#lib/jobs/lesson-demos.svelte.js';
+	import MarkerCard from '#lib/jobs/marker-card.svelte';
+	import { sideJobMarker, sideJobQuestion, workerLabel } from '#lib/jobs/jobs.js';
 
-	let { feed, acceptsImages = true }: { feed: SideChatFeed; acceptsImages?: boolean } = $props();
+	let {
+		feed,
+		acceptsImages = true,
+		jobs = [],
+		demos
+	}: {
+		feed: SideChatFeed;
+		acceptsImages?: boolean;
+		jobs?: JobRecord[];
+		demos?: LessonDemos | null;
+	} = $props();
+	let inverted = $state<Record<string, boolean>>({});
+	const jobsByQuestion = $derived(Map.groupBy(jobs, sideJobQuestion));
 	const images = $derived(feed.images);
+	const voice = $derived(feed.voice);
+	const liveAvailable = clientMode() !== 'remote';
+	const liveStatus = $derived(
+		{
+			connecting: 'Connecting…',
+			live: voice.muted ? 'Muted' : 'Listening',
+			ending: 'Saving…',
+			idle: ''
+		}[voice.status]
+	);
 	const deliveryHint = $derived(
 		feed.shareWithTutor
 			? 'Your tutor will receive this exchange on its next eligible request.'
@@ -36,6 +74,12 @@
 		if (canSend) await feed.send();
 	}
 	let scroller = $state<HTMLDivElement | null>(null);
+	let captions = $state<HTMLDivElement | null>(null);
+
+	$effect(() => {
+		void voice.captions;
+		if (captions) captions.scrollTop = captions.scrollHeight;
+	});
 
 	$effect(() => {
 		void feed.focusToken;
@@ -69,6 +113,18 @@
 >
 	<div class="flex shrink-0 items-center gap-1.5 text-[13px] text-muted-foreground">
 		<span class="min-w-0 flex-1 truncate font-medium text-foreground">Side question</span>
+		{#if liveAvailable && feed.segmentId && voice.status === 'idle'}<Button
+				type="button"
+				size="xs"
+				variant="ghost"
+				data-testid="side-live-start"
+				title="Talk with the helper by voice (Ctrl+Shift+L)"
+				disabled={!feed.canStartLive}
+				onclick={() => void feed.startLive()}
+			>
+				<Mic aria-hidden="true" />
+				Live
+			</Button>{/if}
 		{#if feed.segmentId}<label
 				class="flex cursor-pointer items-center gap-1.5"
 				title={deliveryHint}
@@ -99,6 +155,70 @@
 		<p class="text-xs leading-5 text-muted-foreground" data-testid="side-share-hint">
 			{deliveryHint}
 		</p>
+		{#if liveAvailable && voice.status === 'idle'}
+			<p class="text-xs leading-5 text-muted-foreground" data-testid="side-live-hint">
+				Live counts toward your Codex limit, even when muted. Speech is saved to each step's side
+				chat.
+			</p>
+		{/if}
+		{#if voice.error}<p role="alert" class="text-xs text-destructive" data-testid="side-live-error">
+				{voice.error}
+			</p>{/if}
+		{#if voice.status !== 'idle'}
+			<div
+				data-testid="side-live"
+				class="flex shrink-0 flex-col gap-2 rounded-xl border border-border bg-card p-3"
+			>
+				<div class="flex items-center gap-2 text-sm">
+					<AudioLines class="size-4 text-primary" aria-hidden="true" />
+					<span data-testid="side-live-status" class="min-w-0 flex-1 truncate">{liveStatus}</span>
+					<Button
+						type="button"
+						size="icon-xs"
+						variant="ghost"
+						aria-label={voice.muted ? 'Unmute microphone' : 'Mute microphone'}
+						aria-pressed={voice.muted}
+						title={voice.muted ? 'Unmute microphone' : 'Mute microphone'}
+						disabled={voice.status === 'ending'}
+						onclick={() => voice.toggleMute()}
+					>
+						{#if voice.muted}<MicOff aria-hidden="true" />{:else}<Mic aria-hidden="true" />{/if}
+					</Button>
+					<Button
+						type="button"
+						size="icon-xs"
+						variant="ghost"
+						class="text-destructive hover:text-destructive"
+						aria-label="Hang up"
+						title="Hang up"
+						disabled={voice.status === 'ending'}
+						onclick={() => void voice.hangUp()}
+					>
+						<PhoneOff aria-hidden="true" />
+					</Button>
+				</div>
+				{#if voice.captions.length}
+					<div
+						bind:this={captions}
+						role="log"
+						aria-label="Live captions"
+						data-testid="side-live-captions"
+						class="flex max-h-40 flex-col gap-1 overflow-y-auto text-[13px] leading-5"
+					>
+						{#each voice.captions as caption (caption.id)}
+							<p
+								data-testid="side-live-caption"
+								data-role={caption.role}
+								class={caption.final ? '' : 'text-muted-foreground'}
+							>
+								<span class="font-medium">{caption.role === 'user' ? 'You' : 'Helper'}:</span>
+								{caption.text}
+							</p>
+						{/each}
+					</div>
+				{/if}
+			</div>
+		{/if}
 		<div bind:this={scroller} class="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto">
 			{#each feed.messages as message (message.id)}
 				{#if message.role === 'user'}
@@ -137,6 +257,26 @@
 							</span>{/if}
 					</div>
 				{/if}
+				{#each jobsByQuestion.get(message.id) ?? [] as job (job.id)}
+					{@const result = sideJobMarker(job)}
+					{#if result}
+						<div data-testid="side-job-result">
+							<MarkerCard
+								entry={result}
+								lesson={demos}
+								inverted={inverted[job.id!] ?? false}
+								oninvert={(value) => (inverted[job.id!] = value)}
+								preview
+							/>
+						</div>
+					{:else}
+						<p class="text-xs text-muted-foreground" data-testid="side-job-status">
+							{workerLabel[job.kind]} · {job.status === 'running'
+								? job.activity
+								: (job.error ?? job.activity)}
+						</p>
+					{/if}
+				{/each}
 			{/each}
 			{#if feed.answering}
 				<div data-testid="side-streaming-answer">

@@ -79,9 +79,10 @@ All of this is merged into `main` (`v0.3.7`), except where marked.
 1. **Release `dev` → `main`** with green CI, then tag the next version.
 2. **M11b Smaller features and later providers.** Remaining items from the
    [LH catch-up list](#lh-catch-up); the activity dock, including a working Activity tab,
-   themes as shadcn theme variables, API keys, a custom endpoint, Copilot
+   themes as shadcn theme variables, API keys, Copilot
    (Pydantic AI has a device-code flow), and Grok (Pydantic AI's `xai` is API-key only, so a
-   subscription login would be our own code).
+   subscription login would be our own code). Multiple desktop [custom endpoints](plans/custom-endpoints.md)
+   are implemented.
 3. **Session terminal** ([plan](plans/session-terminal.md), approved): a shell tab in Teaching,
    Practice, and Chat sessions.
 4. **Code follow-ups:** *suggest a lesson* (a Launch Card from coding) and marking code-born ideas
@@ -155,8 +156,134 @@ are known gaps until a milestone ports them or a decision records the difference
 
 ## Known gaps
 
+- **Scoped checks under load (2027-01-02).** After merging the lesson-switch and dropdown branch
+  with `origin/dev` at `9cb5c185`, `settings`, `folder-syllabus`, and `code-terminal-settings`
+  reached their 30-second limit in the batch and passed individually. The four-worker backend
+  check passed 2,188 tests and failed 18 across session, desktop startup, plugins, and providers.
+  All 18 passed serially with their original assertions and deadlines.
+
+- **Marimo server cleanup under load.** While a frontend build and four pytest workers ran on
+  Pixal, `test_a_clean_stop_still_ends_what_the_server_left_in_its_group` observed a child still
+  alive immediately after `stop_all()`. The test passed in isolation and the timing remains open.
+
+- **Codex lesson verification under CPU contention.** While the scoped pytest run was active on
+  Pixal, `codex-lessons` spent 14.3 seconds in fixture startup and hit Playwright's 30-second test
+  limit after reaching the final research screenshot. Run the browser flows and scoped checks
+  sequentially on Pixal to avoid this contention.
+
+- **Side chat checks under load (2026-12-31).** During Live voice verification,
+  `side-chat-share` reached the 30-second flow limit during its reloads. Draft persistence
+  and deferred delivery now run in separate tests with the same assertions and timeout.
+  `touching_a_mermaid_diagram_quotes_its_fenced_source` timed out waiting for lazy
+  diagram rendering. The diagram appeared in the failure screenshot. The same test timed out
+  during custom endpoint verification while the scoped pytest run was active, alongside a
+  timeout in `code_is_colored_for_both_themes_where_webassembly_is_refused`. The new Live
+  tests and flow passed in the original runs.
+
+- **Desktop startup under load (2026-12-31).** During Live voice verification on Pixal,
+  four parallel pytest workers and a concurrent frontend build exceeded the handshake
+  deadlines in `test_sidecar_handshake_log_and_sigterm_shutdown` and
+  `test_cli_main_startup_and_health_defer_heavy_imports`. The desktop SIGTERM-during-start
+  test also found its backend still running at the deadline. All three passed in isolation.
+  The cause under load remains open. No timeouts or assertions were relaxed.
+
+- **MCP plugin fixture init timeout under load (2027-01-02).** During full `make check` on Pixal
+  with four pytest workers,
+  `backend/tests/plugins/test_agent_hooks.py::test_a_toolset_tool_clashing_with_an_earlier_plugin_is_dropped_with_a_warning`
+  failed to activate the `mcp-tools` fixture (`Client failed to connect: Failed to initialize server session`),
+  hitting `MCPToolset`'s default 5-second `init_timeout` while spawning `server.py`. Passed in
+  isolation (4.02 s). Untouched by this milestone; no timeouts or assertions were relaxed.
+
+- **Session scroll-fill tests under parallel Chromium load (2027-01-02).** During scoped
+  `make check` on Pixal with parallel Vitest browser files running,
+  `app/src/lib/components/session-thread.svelte.test.ts` failed
+  `filling_waits_while_the_learner_scrolls_and_then_finishes_on_its_own` (`expected 3 to be +0`)
+  and `a_reply_streamed_during_a_fill_arrives_filled_and_nothing_is_emptied`
+  (`expected 2 to be +0`) at `expect.poll(waiting).toBe(0)` (1 s default poll timeout). All 53
+  tests in the file passed in isolation (1.21 s and 0.61 s) and in the subsequent scoped frontend
+  run. In that run, `app/src/lib/components/ui/message-scroller/measure-rows.svelte.test.ts`
+  failed `idle_measurement_waits_while_the_learner_scrolls_and_then_resumes` and
+  `a_smooth_scroll_in_flight_pauses_measurement_even_while_autoscrolling` at `expect.poll(...)`,
+  then passed 3/3 in isolation (549 ms and 184 ms). Both files are untouched by this milestone;
+  no timeouts or assertions were relaxed.
+
 Open problems found along the way. Each is fixed or decided before the milestone that touches it
 merges.
+
+- **One closed note editor stays in memory (2026-12-30).** Milkdown keeps the last editor it
+  made, about 700 DOM nodes. It does not add up: a second and third pass keep the same number.
+
+- **Two tests that failed only under load (2026-12-30), both fixed in the test.** In
+  `make check AREA='shell session'` on Pixal at load about 5, `test_a_proposal_is_decided_only_once`
+  hit the 3 s turn deadline: the first MCP toolset of a process imports `fastmcp` and
+  `pydantic_ai.mcp` for about 1.5 s inside the turn (0.08 s once imported), and 12 busy loops made
+  it fail 2 of 3 times. `proposal_context` now imports them before the turn. Other tests that start
+  an MCP toolset in a turn (not seen failing) pay the same cost. And
+  `a_disposed_files_controller_does_not_keep_the_page_that_closed_it` reported "function didn't
+  resolve in time": its first forced garbage collection took over the 2 s poll limit, not a
+  leak (60 of 60 collections cleared the page at once; a bare `abort()` still fails it). It now
+  collects up to five times outside a time limit, with the same assertion; the identical test
+  in `notes.svelte.test.ts` failed the same way once in a later run and got the same change.
+  I could not make that GC slow on demand, so the cause rests on the poll's error path (the
+  same pattern in `markdown-input.svelte.test.ts` is unchanged: it may need time, not only GCs).
+- **Three flows over the 30 s limit under load (2026-12-30).** Running eight flows in one
+  `make verify` on Pixal at load 6 to 8, `graph-canvas`, `settings` and `shell-layout` hit the 30 s
+  test timeout; the other nine passed. Run again alone, all passed (`settings` in 24 s against 15 s
+  an hour earlier, `shell-layout` in 20 s against 11 s). Alternating `dev` and
+  the top-bar branch at load 4 to 6 showed no difference: `settings` 21.5 and 16.4 s on `dev`
+  against 16.6 and 16.2 s, `shell-layout` 12.3 and 12.8 s against 12.7 and 13.2 s. So the load is
+  the likely cause. `graph-canvas` was not compared.
+- **Pixal slows down when hot (2026-12-30).** After hours of test runs by several agents the CPU
+  reached 95 °C and the kernel throttled it (`x86_pkg_temp`, `intel_powerclamp`). In one full run,
+  `test_ask_creates_one_thread_per_segment_and_followup_joins_it` passed its 3 s wait (normally
+  0.05 s; no failure in 95 repeats, some under disk load, so the heat is likely but not proven), and
+  `chat-settings-proposal` gave **Apply** 5 s while it starts an MCP server and tests it, which took
+  6 to 8 s hot. That flow now waits for the answer, and is two tests, because one took 29 to 33 s
+  of its 30 s even at 77 °C. Check the temperature before reading a timeout
+  as a bug.
+- **Load flakes found in a scoped `SLOW=1` check (2026-12-30).** One `make check AREA='terminal jobs
+  session store teaching shell' SLOW=1` run on Pixal (929 s) failed four tests; all passed alone. Two used
+  `proposal_context` (fixed, see the two tests above); the others:
+  - `test_an_idle_conversation_is_closed` (fixed): the test read `service.conversations[session_id]`
+    after the turn ended, but the 0.2 s idle timer starts inside the turn, so under load the
+    conversation was already closed (`KeyError`; reproduced by shortening the timer to 0.02 s). The test
+    now records the conversation when it starts.
+  - `test_the_window_reconnects_to_a_backend_a_client_started` (fixed): the probe waited for the page's
+    answer to `runJavaScript` with a 15 s limit inside a retry loop, and a page that is reloading never
+    answers, so one attempt used the whole budget (1 failure in 4 and in 6 runs under six busy loops;
+    8 of 8 after the fix). The OpenGL lines in its output are Qt's normal offscreen messages
+    (`--disable-gpu`, no GL context), not the cause; a real desktop window has a GL context.
+- **`job-demo` took 22-27 s of its 30 s timeout at load 8 (2026-12-31); fixed.** Both of its tests failed
+  once in `make verify`, and again in two of four repeats while another suite pushed the load to 10
+  (no failed assertion). The base commit and the Code demos branch took the same time, so no
+  change on a branch caused it: the first test ran a real Chromium check plus the whole zoom and invert path.
+  The zoom path is now its own test (`job-demo zoom`) on a seeded demo card, like the third test, with
+  every assertion kept. `job-demo` runs the agent, the real check, and saving the invert choice under
+  the job's own id.
+- **Lesson demos are checked as top-level pages (2026-12-30).** Only Code demos are checked inside the
+  sandboxed frame with the display policy. A lesson demo that uses `new Function`, an `http:` resource
+  or `localStorage` passes its check and can then fail in the card (the card's frame is sandboxed and
+  its page CSP forbids those). The fix is to pass `sandboxed=True` for lesson demos too and re-record
+  `demo_runs.json`.
+- **Flaky pinned-session test (2026-12-30).**
+  `pinning_keeps_the_original_row_and_allows_renaming_from_the_shortcut` ran out of time once in an
+  `AREA=shell` run on Pixal at load 5.4 (16 s, then the **Rename** click got 137 ms). It passed
+  alone. Not investigated.
+- **Code prompt verification (2026-12-30).** On a busy Pixal the empty verification home
+  made Ubuntu zsh initialize completions before showing the prompt. The Code flow missed
+  its five-second assertion. The temporary verification shell skips global completion
+  initialization. The desktop shell and the assertion are unchanged.
+- **Fake Codex turn timeout under parallel load (2026-12-30).**
+  `test_a_retried_question_continues_the_turn_beside_a_posed_one` in `test_codex_turns.py`
+  hit `test_turns.py`'s 3 s turn deadline once during a 4-worker `SLOW=1` pytest run on Pixal,
+  and passed in isolation (all 9 tests in `test_codex_turns.py` pass). Same pre-existing
+  pattern noted under Rewind verification below; timeout unchanged.
+- **Flaky fallback-cancel test (2026-12-30).**
+  `test_a_question_stays_answerable_when_the_fallback_cancel_fails[--cancel-error]` timed out once
+  in a scoped run on Pixal at load 9.5. It passed alone and in the next run. Not investigated.
+- **Headless start under load (2026-12-30).** `test_model_calls_keep_handshake_output_clean_*`
+  in `test_sidecar.py` missed its 15 s handshake once, with Pixal thermally throttled and a second
+  check running. An idle start takes 2.6 s, the same before and after the desktop split.
 
 - **0.4.0 release checks (2026-12-24).** A rotated Drawing Pad link could reload an older send
   target before the tablet saved a new choice. Reconnect keeps the active target. On macOS,

@@ -6,6 +6,10 @@ imports Pydantic AI.
 
 LearnHarness spec: [storage and events](../learnharness/storage-and-events.md).
 
+`SideChatsStore.append_many` saves a [Live voice](sidechat.md#live-voice) transcript
+as ordinary ordered side exchanges and their sync records in a single transaction.
+There is no audio column or new sync entity.
+
 ## Code map
 
 `backend/src/verstehen/store/`:
@@ -28,6 +32,7 @@ LearnHarness spec: [storage and events](../learnharness/storage-and-events.md).
 | `session_files.py` | `SessionFilesStore`: a session's attached paths and viewer state (open tabs, active tab, tree state) as two JSON columns, saved independently; `inherited` and `roots` add the folder chain's attachments (targeted reads of the placement, folders, and `folder_files`); mapped references sync separately |
 | `folder_files.py` | `FolderFilesStore`: a sidebar folder's attached paths (saving checks the folder exists); `delete_folder_files` runs in the graph transaction that removes folders; mapped references sync separately |
 | `code_sessions.py` | `CodeSessionsStore`: a Code session's folder and layout, recent folders; `CodeAgentConversationsStore`: each agent pane's resume row and the session's conversation history; never synced ([terminal](terminal.md)) |
+| `code_projects.py`, `external_conversations.py` | Resolve local Git projects and working folders, bind each project to a Code session, and save external activation state and retained prose ([terminal](terminal.md#external-conversation-service)) |
 | `usage.py` | `UsageStore`: one row per billed call |
 | `devices.py` | `Device` and `DevicesStore`: paired devices, SHA-256-hashed bearer tokens, throttled `last_seen_at`, and revocation |
 | `sync_log.py`, `sync.py` | `SyncStore`, changelog helpers, tombstones, `server_seq` LWW tracking, initial snapshot seeding, and fork-on-conflict cloning |
@@ -42,6 +47,9 @@ Inbound sync uses `insert_usage` directly to avoid echoing those rows. LearnHarn
 
 `store/atomic.py` writes to a temporary file in the destination directory, flushes it to disk
 and replaces the target. Credentials, model catalogs and plugin state request mode `0600`.
+Migration 0038 advances the sync schema for the custom endpoint background flag. A peer on an
+older schema receives a 409 at the handshake.
+
 Credential temporary files keep the protected `.credentials-` prefix so the tutor cannot read
 them even after an interrupted write. Sync uses the same helper for prompt and image files.
 
@@ -68,6 +76,9 @@ including during active sessions; it does not evict live application state.
 | `code_sessions` | 0013 (`sessions.kind` widened to `code`) | project `folder` and terminal `layout` JSON per Code session, deleted with the session; never synced |
 | `code_agent_conversations` | 0014 | the conversation each Code agent pane resumes (`session_id`, `pane_id`, agent, conversation id, transcript path); deleted with the pane or session; never synced |
 | `code_agent_conversation_history` | 0015 | every conversation a Code session has had (`PRIMARY KEY (session_id, conversation_id)`), recorded by the same hook as the resume row and changed by neither closing a pane nor `/clear`; the migration copies the 0014 rows, one per conversation (earliest timestamp, the latest pane's agent and pane, the latest non-null transcript path); extraction and coverage read it; deleted with the session; never synced |
+| `code_agent_messages` | 0037 | locally retained learner and agent prose from embedded Code agent turns, keyed by `(session_id, conversation_id, message_id)` with cascade delete on `code_agent_conversation_history`; skips inserts when the matching external conversation is paused; never synced |
+| `code_demos` | 0039 | a Code session's HTML demos, one per `(session_id, title)`: the last copy that passed its check (`html`), a newer rejected or unchecked `draft` with its `draft_error`, and a unique random `link_token`, and a `revision` of the served copy (it grows only when that copy's content changes); `ON DELETE CASCADE` from `code_sessions`; never synced; `save` enforces the 50-demo limit in its own transaction |
+| `code_projects`, `external_code_conversations`, `external_code_messages` | 0036 | local project binding, activation per agent and conversation, and retained user and assistant prose keyed by stable message id within the conversation. Deleted with the local Code session and never synced |
 | `session_files` | 0016 | `session_id` (cascade delete), `attachments` and `viewer_state` JSON, `updated_at`; local only. The migration also raised the schema version because `UserEntry.references` now syncs inside entries, so older peers are refused at the handshake |
 | `session_notes` | 0023 | `session_id` (cascade delete), `state` JSON (open note `paths`, `active_path`), `updated_at`; local only. The note files stay on disk. The new table raised the schema version, so older peers are refused at the handshake |
 | `folder_files` | 0020 | `folder_id` (no foreign key: folders live in the graph ledger), `attachments` JSON, `updated_at`; local only. Rows are deleted when `write_ledger` sees a folder removed locally; folders removed by sync leave rows that are ignored |
@@ -81,6 +92,10 @@ including during active sessions; it does not evict live application state.
 Migration 0033 retains old job sync receipts and publishes current job and link rows in the new
 format. Pending jobs stay eligible. Delivered jobs retain their saved markers or a legacy link flag.
 New worker usage is recorded per request with its job and attempt, and attributed to one surviving
+session. Local-only tool results (`details.local_only == true`, such as Code excerpts returned to
+Chat by `read_session` or `grep_sessions`) keep their full text in local `entries` while
+`sync_entry_payload` redacts them to a placeholder in `EntriesStore` sync logs and `_log_upsert`
+(covering incremental sync, initial snapshots, and synced conflict forks).
 conversation if the original was deleted.
 
 How sync uses these tables is in [sync](sync.md). Migration 0008 also created
@@ -111,7 +126,8 @@ Files outside SQLite: images at `<data dir>/images/<sha256>.<ext>` (`show_image`
 a `read` attachment can also be GIF or WebP; learner uploads are normalized PNG or JPEG, see
 *Learner message images* below), credentials in
 `<data dir>/credentials.json`, prompt overrides in `<data dir>/prompts/`, the log at
-`<data dir>/logs/verstehen.log` (up to 5 MiB, plus three rotated backups), and downloaded demo
+`<data dir>/logs/verstehen.log` (up to 5 MiB, plus three rotated backups; the desktop window's own
+log is `desktop.log` beside it, the same size), and downloaded demo
 browsers in `<data dir>/browsers/`.
 
 ## Syllabus coverage

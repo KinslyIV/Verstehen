@@ -8,8 +8,8 @@ import {
 	formatElapsed,
 	INITIAL_DEMO_BRIDGE_STATE,
 	jobCostLabel,
+	jobTitle,
 	reduceDemoBridgeState,
-	resetDemoFrameError,
 	svgSize,
 	svgDataUri,
 	totalCostLabel
@@ -27,6 +27,22 @@ test('unpriced_job_cost_uses_the_subscription_label_and_total_deduplicates', () 
 	expect(totalCostLabel([chatgpt, chatgpt, claude])).toBe('ChatGPT');
 	expect(totalCostLabel([claude])).toBe('—');
 	expect(formatElapsed(4320)).toBe('1h 12m');
+});
+
+test('Side Chat job titles use worker labels and checked demo results', () => {
+	const job = {
+		tool_call_id: 'verstehen-side:question:build',
+		kind: 'demo',
+		input: { title: 'Unchecked input' },
+		result: { title: 'Checked demo' }
+	} as JobRecord;
+	for (const status of ['running', 'error'] as const) {
+		expect(jobTitle({ ...job, status })).toBe('Side Chat · Demo builder');
+	}
+	expect(jobTitle({ ...job, status: 'done' })).toBe('Checked demo');
+	expect(jobTitle({ ...job, status: 'done', kind: 'visual' })).toBe('Side Chat · Figure maker');
+	expect(jobTitle({ ...job, status: 'done', kind: 'research' })).toBe('Side Chat · Researcher');
+	expect(jobTitle({ ...job, kind: 'pdf', input: { path: '/lesson/book.pdf' } })).toBe('book.pdf');
 });
 
 test('demo_bridge_bounds_height_and_reports_errors', () => {
@@ -48,11 +64,8 @@ test('demo_frame_mounts_near_the_viewport_and_never_unloads_while_zoomed', () =>
 	expect(demoFrameMounted(false, true)).toBe(true);
 });
 
-test('demo_load_margin_is_twice_the_viewport_height_and_a_frame_error_ends_with_the_frame', () => {
-	expect(demoLoadMargin(600)).toBe('1200px 0px');
-	const state = { height: 300, error: 'Oops' };
-	expect(resetDemoFrameError(state)).toEqual({ height: 300, error: null });
-	expect(resetDemoFrameError(INITIAL_DEMO_BRIDGE_STATE)).toBe(INITIAL_DEMO_BRIDGE_STATE);
+test('demo_load_margin_is_one_viewport_height', () => {
+	expect(demoLoadMargin(600)).toBe('600px 0px');
 });
 
 test('annotation_embeds_only_the_image_placeholder_and_svg_is_an_image', () => {

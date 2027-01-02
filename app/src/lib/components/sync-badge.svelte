@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { ABORTED } from '#lib/abort.js';
 	import { onMount } from 'svelte';
 	import { resolve } from '$app/paths';
 	import { LoaderCircle } from '@lucide/svelte';
@@ -40,7 +41,7 @@
 			lifetime.signal
 		);
 		return () => {
-			lifetime.abort();
+			lifetime.abort(ABORTED);
 		};
 	});
 </script>

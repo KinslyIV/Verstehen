@@ -344,27 +344,16 @@ def to_llm_messages(
     drops: Collection[str] = (),
     data_dir: Path | None = None,
     accepts_images: bool = True,
-    file_updates: Sequence[tuple[str, bool, str]] = (),
 ) -> list[ModelMessage]:
     """Project saved responses with their adjacent result batches, leaving out `drops`."""
     messages: list[ModelMessage] = []
     corrections = assessment_corrections(entries)
     ledger_suffix = _compaction_ledger_suffix(entries)
-    before_updates: dict[str, list[str]] = {}
-    after_updates: dict[str, list[str]] = {}
-    for anchor_id, before, text in file_updates:
-        target = before_updates if before else after_updates
-        target.setdefault(anchor_id, []).append(text)
     pending = (
         entry for entry in compacted_history(entries) if has_model_content(entry)
     )
     entry = next(pending, None)
     while entry is not None:
-        if entry.entry_id in before_updates:
-            messages.extend(
-                ModelRequest(parts=[UserPromptPart(text)])
-                for text in before_updates[entry.entry_id]
-            )
         if isinstance(entry, AssistantEntry):
             assistant = entry
             results: list[ToolResultEntry] = []
@@ -411,11 +400,6 @@ def to_llm_messages(
                 )
                 for summary in summaries
             )
-            if assistant.entry_id in after_updates:
-                messages.extend(
-                    ModelRequest(parts=[UserPromptPart(text)])
-                    for text in after_updates[assistant.entry_id]
-                )
             continue
         if isinstance(entry, UserEntry) or (
             isinstance(entry, MarkerEntry)
@@ -449,10 +433,5 @@ def to_llm_messages(
             )
         elif not isinstance(entry, ToolResultEntry):
             raise ValueError(f"{entry.kind} projection is not implemented")
-        if entry.entry_id in after_updates:
-            messages.extend(
-                ModelRequest(parts=[UserPromptPart(text)])
-                for text in after_updates[entry.entry_id]
-            )
         entry = next(pending, None)
     return messages

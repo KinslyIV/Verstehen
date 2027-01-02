@@ -88,12 +88,39 @@ test('code-session-files', async ({
 	await expect(pdf.locator('canvas').first()).toBeVisible();
 	await expect(pdf.locator('.textLayer').first()).toContainText('Limits describe approach.');
 	await expect(page.getByTestId('pdf-ask-page')).toHaveCount(0);
+	for (const id of ['files-toolbar', 'pdf-toolbar'])
+		expect((await page.getByTestId(id).boundingBox())!.height).toBe(33);
 	await dragSelect(page, pdfTextSpan(page, 1, 'Limits describe approach.'));
 	await expect(page.getByTestId('selection-toolbar')).toHaveCount(0);
 	await page.screenshot({
 		path: testInfo.outputPath('code-files-pdf.png'),
 		animations: 'disabled'
 	});
+
+	// Select area needs no Drawing Pad here: the bar offers Copy alone.
+	await page.getByTestId('pdf-area-toggle').click();
+	const surface = (await page.getByTestId('pdf-area-surface').first().boundingBox())!;
+	await page.mouse.move(surface.x + surface.width * 0.06, surface.y + surface.height * 0.17);
+	await page.mouse.down();
+	await page.mouse.move(surface.x + surface.width * 0.72, surface.y + surface.height * 0.34, {
+		steps: 8
+	});
+	await page.mouse.up();
+	const copy = page.getByTestId('pdf-area-copy');
+	await expect(copy).toBeVisible();
+	for (const id of ['pdf-area-ask', 'pdf-area-side-chat', 'send-to-pad'])
+		await expect(page.getByTestId(id)).toHaveCount(0);
+	await copy.click();
+	await expect(copy).toHaveText('Copied');
+	const types = await page.evaluate(async () => (await navigator.clipboard.read())[0].types);
+	expect(types).toEqual(['image/png']);
+	await page.screenshot({
+		path: testInfo.outputPath('code-files-pdf-copy.png'),
+		animations: 'disabled'
+	});
+	await page.keyboard.press('Escape');
+	await page.keyboard.press('Escape');
+	await expect(page.getByTestId('pdf-area-surface')).toHaveCount(0);
 
 	await fileTreeRow(page, 'sub').click();
 	await expect(fileTreeRow(page, 'extra.txt')).toBeVisible();

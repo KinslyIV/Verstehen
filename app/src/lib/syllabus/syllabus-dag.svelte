@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { ABORTED } from '#lib/abort.js';
 	import type { SyllabusBlockView } from '#lib/api/client.js';
 	import { PanZoom } from '#lib/components/pan-zoom.svelte.js';
 	import ZoomControls from '#lib/components/zoom-controls.svelte';
@@ -50,7 +51,7 @@
 					failure = cause instanceof Error ? cause.message : String(cause);
 				}
 			});
-		return () => controller.abort();
+		return () => controller.abort(ABORTED);
 	});
 
 	/** Annotates rendered pele SVG nodes with status, optional, selected, and click metadata. */

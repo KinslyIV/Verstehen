@@ -7,6 +7,7 @@ import { render as renderWithPele } from 'pele';
 import Assistant from '#lib/markdown/assistant-message.svelte';
 import Learner from '#lib/markdown/learner-message.svelte';
 import { completeFixture, streamingFixture } from '#lib/markdown/fixtures.js';
+import { registerCacheCleanup, scheduleCleanup } from '#lib/layout/idle-cleanup.js';
 import './layout.css';
 
 vi.mock('pele', { spy: true });
@@ -120,6 +121,15 @@ for (const theme of ['dark', 'light']) {
 		});
 	}
 }
+
+test('formula_exponents_and_indices_are_smaller_than_their_base', async () => {
+	await render(Assistant, { content: String.raw`$x^2 + y_i$` });
+	const size = (element: Element) => parseFloat(getComputedStyle(element).fontSize);
+	const base = size(document.querySelector('.katex-html')!);
+	const scripts = [...document.querySelectorAll('.katex-html .mtight > .mord')];
+	expect(scripts).toHaveLength(2);
+	for (const script of scripts) expect(size(script)).toBeCloseTo(base * 0.7, 1);
+});
 
 test('mermaid_renders_a_valid_graph', async () => {
 	const { renderMermaid } = await import('#lib/markdown/mermaid-render.js');
@@ -437,4 +447,22 @@ test('streaming_code_prefixes_keep_dollars_and_legacy_delimiters_literal', async
 	await expect
 		.poll(() => document.querySelector('[data-testid="md-code"] code')?.textContent)
 		.toContain('$a<b$ and \\(x\\)');
+});
+
+test('mounted_messages_keep_their_dom_when_quiet_cleanup_clears_the_trees', async () => {
+	await render(Assistant, { content: completeFixture, streaming: false });
+	await expect.poll(() => document.querySelector('[data-testid=md-code] span[style]')).toBeTruthy();
+	await expect.poll(() => document.querySelector('[data-testid=md-mermaid] svg')).toBeTruthy();
+	const cleaned = vi.fn();
+	registerCacheCleanup(cleaned);
+	const observer = new MutationObserver(() => {});
+	observer.observe(document.body, { subtree: true, childList: true, characterData: true });
+	vi.useFakeTimers();
+	scheduleCleanup();
+	vi.advanceTimersByTime(5_000);
+	vi.useRealTimers();
+	await tick();
+	expect(cleaned).toHaveBeenCalledWith(false);
+	expect(observer.takeRecords()).toEqual([]);
+	observer.disconnect();
 });

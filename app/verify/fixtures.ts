@@ -211,6 +211,24 @@ async def main():
 asyncio.run(main())
 `;
 
+const seedCodeDemosSource = `
+import asyncio
+import json
+import sys
+from pathlib import Path
+from verstehen.store.code_demos import CodeDemosStore
+from verstehen.store.database import open_database
+
+async def main():
+    spec = json.loads(Path(sys.argv[3]).read_text())
+    async with open_database(Path(sys.argv[1]) / "verstehen.db") as database:
+        store = CodeDemosStore(database)
+        for demo in spec:
+            await store.save(sys.argv[2], demo["title"], html=demo["html"], draft=None, draft_error=None, limit=50)
+
+asyncio.run(main())
+`;
+
 const seedGraphSource = `
 import asyncio
 import json
@@ -329,6 +347,7 @@ export const test = base.extend<
 		fakeNotePicker: 'temp' | 'cancel' | 'none';
 		/** Puts fake `claude`, `codex`, and `pi` programs first on the backend's PATH (see fake_code_agents). */
 		fakeAgents: boolean;
+		isolatedAgentHome: boolean;
 		/** Offers the scripted stand-in for `agy` (fake_agy) as the Antigravity account. */
 		fakeAntigravity: boolean;
 		/** Offers the scripted stand-in for `codex` (fake_codex) with this reply script, or no fake. */
@@ -346,6 +365,8 @@ export const test = base.extend<
 		verifyCookie: void;
 		appendEntries: (sessionId: string, entries: Entry[]) => Promise<void>;
 		seedGraph: (seed: GraphSeed) => Promise<void>;
+		/** Saves demos that already passed their check in a Code session, the first the oldest. */
+		seedCodeDemos: (sessionId: string, demos: { title: string; html: string }[]) => Promise<void>;
 		expectedStatuses: number[];
 		/** The flow goes offline on purpose, so refused requests are not browser errors. */
 		goesOffline: boolean;
@@ -388,6 +409,7 @@ export const test = base.extend<
 	fakeFilePicker: ['none', { option: true }],
 	fakeNotePicker: ['none', { option: true }],
 	fakeAgents: [false, { option: true }],
+	isolatedAgentHome: [false, { option: true }],
 	fakeAntigravity: [false, { option: true }],
 	fakeCodex: ['', { option: true }],
 	ligatureTestFont: [false, { option: true }],
@@ -472,6 +494,17 @@ export const test = base.extend<
 			);
 		});
 	},
+	seedCodeDemos: async ({ dataDirectory }, use) => {
+		await use(async (sessionId, demos) => {
+			const file = resolve(dataDirectory, 'seed-code-demos.json');
+			await writeFile(file, JSON.stringify(demos));
+			await runFile(
+				resolve(appDirectory, '../backend/.venv/bin/python'),
+				['-c', seedCodeDemosSource, dataDirectory, sessionId, file],
+				{ env: { ...process.env, VERSTEHEN_DATA_DIR: dataDirectory } }
+			);
+		});
+	},
 	seedGraph: async ({ dataDirectory }, use) => {
 		await use(async (seed) => {
 			const file = resolve(dataDirectory, 'seed-graph.json');
@@ -499,6 +532,7 @@ export const test = base.extend<
 			fakeNotePicker,
 			pickedNote,
 			fakeAgents,
+			isolatedAgentHome,
 			fakeAntigravity,
 			fakeCodex,
 			ligatureTestFont,
@@ -539,8 +573,24 @@ export const test = base.extend<
 			env.PATH = `${fakeAgentsDirectory}:${env.PATH ?? ''}`;
 			env.CODEX_HOME = resolve(dataDirectory, 'codex-home');
 		}
+		if (isolatedAgentHome) {
+			const home = resolve(dataDirectory, 'agent-home');
+			await mkdir(home, { recursive: true });
+			Object.assign(env, {
+				HOME: home,
+				XDG_CONFIG_HOME: resolve(home, '.config'),
+				XDG_DATA_HOME: resolve(home, '.local/share'),
+				CODEX_HOME: resolve(home, '.codex'),
+				CLAUDE_CONFIG_DIR: resolve(home, '.claude'),
+				PI_CONFIG_DIR: resolve(home, '.omp')
+			});
+			delete env.PI_CODING_AGENT_DIR;
+			delete env.OMP_PROFILE;
+			delete env.PI_PROFILE;
+		}
 		const zshConfig = resolve(dataDirectory, 'zsh');
 		await mkdir(zshConfig, { recursive: true });
+		await writeFile(resolve(zshConfig, '.zshenv'), 'skip_global_compinit=1\n');
 		await writeFile(resolve(zshConfig, '.zshrc'), "PROMPT='%1~ %# '\n");
 		env.ZDOTDIR = zshConfig;
 		if (ligatureTestFont) {

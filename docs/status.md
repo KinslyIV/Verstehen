@@ -1,5 +1,31 @@
 # Status
 
+MCP Servers settings now accept a shell command or pasted README JSON config, manage environment
+variables as key/value rows, surface captured stderr on connection failures and timeouts, and assign
+tools in a 4-column Prober/Teacher/Practice/Chat matrix with expandable descriptions and a
+zero-tools warning. See [MCP Servers plugin](architecture/plugins.md#mcp-servers-plugin).
+
+Switching lessons now keeps the open transcript, heading, and Plan visible until the destination
+loads. App settings and built-in plugin pickers share a styled, keyboard-accessible Select.
+
+Long lessons opened at the bottom stay pinned while older messages fill and settle, even if the
+composer grows. Idle height measurement starts nearest the viewport and pauses during scrolling,
+including smooth jumps from the minimap or **Scroll to bottom**. See
+[off-screen rows](architecture/frontend-shell.md#how-it-works).
+
+Desktop lessons can keep a **Codex Live** call across teaching steps and panel changes.
+Completed speech is saved in each step's Side Chat, where Live consultations and typed requests
+can also use history, research, PDF, figure and demo tools. Sharing changes during connection
+setup carry into the call. Cancelled captions are discarded, and Live consultations wait for
+active typed answers. Turning off sharing during consultation setup keeps the new thread private.
+Local and synced rewinds invalidate the call. Workers and Vision receive redacted open assessments,
+and the Jobs panel keeps progress neutral during an open assessment. Real subscription access, microphone and interruption timing, and desktop
+capture still need a device check. See
+[Live voice](architecture/sidechat.md#live-voice).
+
+PDF jobs, figure rendering, and notes conversion run PyMuPDF in a shared child process that
+exits after five idle seconds. See [jobs](architecture/jobs.md).
+
 LearnHarness transfer: desktop Settings now previews import/export against LearnHarness 0.9.3,
 with additive matching, stable copies, explicit export-only Overwrite, backups and stale-preview
 checks. Review corrections now preserve copy lineage, avoid retired ids, scope overwrite to its
@@ -9,16 +35,150 @@ notebooks stay local while paired records and images use normal sync.
 See [storage](architecture/store.md#learnharness-import-and-export).
 
 > One page: where the project is, the next step, and open questions. History lives in git and the
-> PRs. Last update: 2026-12-28 (syllabus coverage refresh after a done block, saved answer drafts,
-> Codex idle stop, Marimo Visualizer).
+> PRs. Last update: 2027-01-01 (keep running in the background, desktop start-up and starting outline, agent session context, attached-files tool, MCP search, and embedded
+> Code prose storage, top bar, PDF Copy, local external agents, the desktop's server in its own
+> process, syllabus coverage refresh after a done block, saved answer drafts, Codex idle stop, Marimo
+> Visualizer).
+
+Reading is smoother on `t3/smooth-reading`: the PDF keeps its place across tab switches and resizes,
+imported lessons can be continued with Claude Code, hovering no longer restyles whole lesson
+messages, and PDF scrolling and divider dragging cost much less main-thread time. Still to check
+on the laptop (QtWebEngine). Long lessons can still stall briefly while a heavy message is first
+mounted or laid out.
 
 ## Where we are
 
+- **Keep running in the background** is built on `t3/run-in-background`, stacked on
+  `t3/faster-startup`: a Settings switch (off), a tray icon while on, quitting from the tray,
+  Settings or the launcher, a 1-minute idle stop instead of 15, and idle provider processes released
+  after the last window ([how it works](architecture/frontend-shell.md#keep-running-the-tray-and-quitting)).
+  Tested against a private D-Bus with a stand-in bar; on Pixal the tray adds about 6 MB and no
+  wakeups. The backend's own ~14 wakeups/s (uvicorn's tick, the database thread) are older and now
+  last as long as it is kept. Verified from source on Hyprland + Noctalia (9/9 checks:
+  StatusNotifierItem and `com.canonical.dbusmenu` registration, kept alive past idle timeout after
+  window close at ~113.6 MiB backend PSS, tray `Activate` opens and raises without duplicates,
+  `verstehen quit`, switch-off removal in 0.046 s and idle exit, `desktop-file-validate` clean, and
+  0-byte stderr logs). Verify flow `keep-running` passed. Not checked: the installed Arch package.
+- **Desktop start-up** is built on `t3/faster-startup`: the backend starts before Qt is imported,
+  the window paints an outline of the app before the web engine starts, and the outline stays until
+  the app has drawn ([how it works](architecture/frontend-shell.md#desktop-processes)). On the GPU
+  laptop (Hyprland/Wayland, from source), cold start improved across 5 alternating runs (window
+  visible `0.705 s → 0.383 s`, navigation start `2.284 s → 1.689 s`, usable `3.004 s → 2.479 s`)
+  and warm start across 3 alternating runs (window visible `0.724 s → 0.416 s`, usable
+  `1.543 s → 1.421 s`). Shimmer ON vs OFF was indistinguishable on the GPU (`2.479 s` vs
+  `2.494 s` cold), so the shimmer stays. `QT_WIDGETS_RHI=1` produced 1 `openwindow` per launch across
+  all 26 launches (0 window recreations, 0 compositor or Qt/Wayland/RHI warnings), exact dark/light
+  theme colors, 0–1 px layout alignment, and no black flash. (Earlier on Pixal under Xvfb software
+  rendering, first paint dropped from `0.75 s` to `0.54 s`.) Not checked: the installed Arch package
+  and macOS.
+- **Desktop Marimo frames** share a separate renderer on `t3/marimo-separate-renderer-process`
+  (stacked on `t3/faster-startup`). The offline Linux Qt probe passed, including `moveBefore` state
+  and renderer exit after removal. Verified from source on the AMD GPU laptop (Hyprland/Wayland):
+  app + `srcdoc` demo stayed in 1 renderer (~139 MiB), 2 Plotly notebooks shared 1 separate
+  renderer (2 total), `moveBefore` docking/undocking preserved slider state and resize, main app
+  held 58.6 fps during 30 live Plotly updates + scrolling (idle 60.0 fps), and main renderer stayed
+  ~138 MiB while warmed notebooks reached ~471 MiB (the Marimo renderer did not exit within 10 s of
+  leaving the lesson, though the first renderer had exited on a later check). Not checked: the
+  installed Arch package and macOS.
+- **One live copy of lesson demos and notebooks** ([plan](plans/code-demos.md#one-live-copy-of-a-lesson-demo-or-notebook-as-built))
+  is built on `t3/one-live-demo`: each demo or notebook has one live frame in its card or the side panel
+  (**Move to panel**, **Move back**, **Show**), the device setting **Show lesson demos in**, a **Marimo**
+  tab for lesson notebooks, **Load notebook** on notebook cards, and the lesson server ends a let-go
+  notebook's kernel at once. Review fixes: items move only where the session has the tab, one parked
+  owner per frame, reset/reload end the old kernel, Move back from the main pane brings the conversation
+  back, the Marimo tab lists notebooks above Load previous messages, and an arrival never undocks. Unit, layout and plugin tests pass (browser tests for the docking, the
+  plugin and the layout; real-marimo server tests need `VERSTEHEN_MARIMO_PYTHON`). The verify flows are
+  extended but not run (browser flows were not asked for), so no screenshots exist, and the installed
+  app (its QtWebEngine's `moveBefore`) is not checked.
+- **Demos tab in lessons** ([plan](plans/code-demos.md#demos-tab-in-lessons-as-built), step 3) is built:
+  a teaching session lists its built HTML demos in a **Demos** tab beside the conversation's cards,
+  with the card's controls and Send to teacher. A new demo only dots the tab. Unit and layout tests
+  pass; the verify flow `job-demo tab` (and its additions to `job-demo`) is written but not run,
+  because browser flows were not asked for, so no screenshots exist. Not yet checked in the installed
+  app.
+- **New demo notice** is built on top of Demos from Code agents: a demo that passes its check in a
+  Code session that is not on screen shows "New demo: <title>" with **Open** (lands on that demo,
+  also from a closed panel) and puts a dot on the session's sidebar row until its Demos tab is seen.
+  See [terminal](architecture/terminal.md#demos-from-code-agents) and
+  [frontend shell](architecture/frontend-shell.md#new-things-in-other-sessions). Its verify flow
+  `code-demos-new-demo-notice` is written but has not been run, and no screenshots exist yet.
+- **[Demos from Code agents](plans/code-demos.md), step 1 (HTML demos)** is built: Claude Code,
+  Codex and pi panes, and external agents, call `show_demo` and the demo appears in the Code
+  session's **Demos** tab after a check inside the same sandboxed frame it is shown in, with a
+  private browser link when no window can run it (the check then runs when a window attaches).
+  Agents [test a demo first](plans/demo-testing.md) with `test_demo`, which answers with the errors,
+  a probe's result and a screenshot, and the lesson demo builder sees a screenshot too.
+  See [terminal](architecture/terminal.md#demos-from-code-agents). The first half of step 2 is built:
+  the plugin side-panel tab API and plugin tools for Code agents (see
+  [plugins](architecture/plugins.md#code-agent-tools-and-side-panel-tabs) and
+  [plugin authoring](plugin-authoring.md#code-agents)); its flow `code-panel` is written but has not
+  been run. The second half is built: Marimo notebooks in Code sessions (a `marimo_show_notebook` tool and a
+  **Marimo** tab, see [plugins](architecture/plugins.md#notebooks-in-code-sessions)); its flow
+  `marimo-code` is written but have not been run. Not yet checked with a
+  real Claude Code, Codex or pi, an installed app, or on the laptop's desktop window.
+- **[Custom endpoints](plans/custom-endpoints.md)** are available in desktop Settings → Accounts.
+  Add multiple OpenAI-compatible servers and use a searchable checklist to choose which models
+  appear in Main, Cheap, and Vision. Selections update immediately, and saves and catalog
+  refreshes continue after leaving Accounts. Open a row to correct context or thinking support.
+  Hiding a listed model keeps existing picks usable. Address edits keep picks and rotate the
+  reasoning identity. See [providers](architecture/providers.md#custom-endpoints).
+- Code terminals render inline images (SIXEL, iTerm2 IIP, and alpha Kitty direct graphics) via
+  `@xterm/addon-image` with no new setting; `DESKTOP_CSP` adds `'wasm-unsafe-eval'` for its
+  WebAssembly Base64 and QOI decoders ([terminal](architecture/terminal.md)).
+- **[Agent session context and tools](plans/agent-session-tools.md)** are built: `list_attached_files`
+  replaces prompt-injected attached files and mid-session deltas across Teaching, Practice, Chat,
+  embedded Code panes, and external agents so system prompts stay static when attachments change;
+  Code and external MCP now expose 8 read-only tools (`get_current_session` via pane token or
+  `X-Verstehen-Cwd`, `list_attached_files`, `read_folder_syllabus`, broad `grep_sessions`, and Code
+  `read_session` alongside the graph/session tools); Chat gets broad `grep_sessions` and Code
+  `read_session` with local-only tool-result sync redaction; and embedded Code panes retain prose
+  locally in `code_agent_messages` (migration `0037_code_agent_messages.sql`). See
+  [terminal](architecture/terminal.md#external-tools-and-hooks), [session](architecture/session.md),
+  [store](architecture/store.md), and [decisions](decisions.md#waiting-for-your-review).
+- Code terminals can look like the learner's own: Settings → Terminal has ready-made color schemes
+  (Kitty default and others), a background color, the bold weight, bright colors for bold text on
+  or off, and the number of stored lines ([terminal](architecture/terminal.md)).
+- Claude Code lessons no longer load the `anthropic` SDK
+  ([providers](architecture/providers.md)): `ClaudeCodeModel` is a plain Pydantic AI `Model`.
+- A lesson that was left is freed (a bare `abort()` kept its DOM), memory is collected after a side
+  answer and a panel change, and code blocks are colored in the desktop app.
+  Measurements are on the branch `t3/compare-cefpython-qtwebengine`, `experiments/desktop/`. On
+  the laptop at 4K, with graphics memory counted, a lesson with a side chat uses about 1180 MB
+  instead of 1300, and with a PDF open 1198 instead of 1528.
+- **[Local external agents](plans/external-agents.md)** are built: desktop Settings and the CLI
+  manage local integrations for Claude Code, Codex, pi and Oh My Pi (with automatic updates,
+  conflict reporting, and repair), generic MCP clients connect via `verstehen mcp`, the desktop
+  and external agents share an on-demand local backend with configurable idle shutdown, and the
+  desktop graph opens a Code concept's source message with neighboring prose from retained or
+  embedded history. See [external tools and hooks](architecture/terminal.md#external-tools-and-hooks),
+  [graph](architecture/graph.md), and [decisions](decisions.md#waiting-for-your-review). Live
+  external agent clients (Claude Code, Codex `/hooks` trust, pi, Oh My Pi), real desktop
+  idle/reconnect behavior, and macOS remain laptop hand checks.
+- A long lesson opens on its newest messages with **Load previous messages** above
+  ([frontend shell](architecture/frontend-shell.md)). On the laptop, a 150-exchange lesson is fully
+  loaded in under 2 s instead of over 9 s, with about 140 MB less memory. A jump to the oldest
+  message takes about 0.24 s, and a fast swipe right after it can show blanks for up to 0.8 s.
+- The desktop runs its server in a child process: a server that dies leaves the window open with
+  **Reload**, and the window and server log to `desktop.log` and `verstehen.log`
+  ([desktop processes](architecture/frontend-shell.md#desktop-processes)). Not yet checked by hand
+  on the laptop, and not built or run on macOS.
+- Long lessons are smoother: following a reply no longer stops by itself when a message holds wide
+  code or math, an older long reply keeps its height, and the memory cleanup waits for a pause in
+  the learner's input ([frontend shell](architecture/frontend-shell.md)).
+- Desktop: a dead or hung page no longer blocks closing or quitting, a dead page offers
+  **Reload**, and two instances started together both start
+  ([frontend shell](architecture/frontend-shell.md)). Not yet checked by hand on the laptop.
+- `/verstehen` in Oh My Pi no longer answers "Verstehen is unavailable": the transcript reader
+  accepts the title line Oh My Pi writes before the session header
+  ([graph](architecture/graph.md)). Not yet checked by hand inside Oh My Pi.
+- **0.4.2** adds Live voice, lesson demos, compact mode, custom endpoints and background operation.
 - **0.4.1** is released. Reopening a Code session [replays its terminal](architecture/terminal.md)
   at the sizes the output was written for, so a narrow pane no longer loses output or cuts the
   prompt. In a short window the mouse wheel scrolls the question card again.
 - Google Antigravity no longer shows **Needs sign-in** on a machine without a keyring, such as
   the sync server: `agy`'s [login file](architecture/providers.md) is linked into its private folder.
+- Closing a lesson after sending a message now frees it: the message box's undo history kept the
+  whole closed lesson in memory.
 - Codex no longer stays running after the app-launch model refresh: listing models
   [stops it again](architecture/providers.md) unless a conversation or sign-in still uses it.
 - [Marimo Visualizer](architecture/plugins.md#marimo-visualizer) adds optional inline Python
@@ -28,9 +188,19 @@ See [storage](architecture/store.md#learnharness-import-and-export).
 - Desktop plugin views can embed local web apps on `127.0.0.2` without receiving the desktop
   cookie. See [plugin authoring](plugin-authoring.md#embedding-a-local-web-app).
 - **[PDF area selection](plans/pdf-area-selection.md)** is built: **Select area** on a PDF page sends
-  the picture to Ask, Side chat, or the Drawing Pad. Its choices wait for review in
+  the picture to Ask, Side chat, or the Drawing Pad, or copies it. Its choices wait for review in
   [decisions](decisions.md#waiting-for-your-review). Pen and touch drawing are not yet checked by
   hand.
+- **[The slimmer top bar, compact mode and PDF Copy](plans/top-bar-and-pdf-copy.md)** are built: the
+  desktop bar is 36 px (the Files, PDF and Notes toolbars under it 33 px), **Compact mode**
+  ([plan](plans/compact-mode.md), off by default; Settings → Appearance,
+  [compact mode](architecture/frontend-shell.md#compact-mode-and-the-top-bar)) hides the sidebar
+  and the bars until the pointer reaches the left or top edge, and **Copy** in the
+  PDF area bar puts the picture on the clipboard, which also makes **Select area** available in
+  Code sessions and syllabus pages. Not yet checked by hand: pasting a copied area into another
+  program from the installed app (QtWebEngine), the pin's look in a very narrow Code bar, and
+  compact mode in the installed app (QtWebEngine, the Arch laptop). Its choices wait for review in
+  [decisions](decisions.md#compact-mode-plan).
 - On phones, quiz feedback stacks below the answer, and short question and practice docks
   scroll to show the submit arrow while typing. Practice recap actions leave room for the
   scroll button. Graph selection controls wrap, and the Chains view gives labels more space.
@@ -263,8 +433,8 @@ See [storage](architecture/store.md#learnharness-import-and-export).
 - **Prompt caching optimizations & per-turn cache hit stats:** ChatGPT session turns and Side Chat
   answers now send sticky `session_id` routing headers and `openai_prompt_cache_key`; Side Chat
   freezes the initial `<lesson>` in helper `instructions` and appends `<lesson-update>` deltas and
-  per-exchange working notes; mid-session file attachments append `[Attached session files updated]`
-  without mutating the system prompt; Antigravity idle eviction is raised from 5 to 15 minutes; and
+  per-exchange working notes; attached files are queried on demand via `list_attached_files` without
+  mutating the system prompt; Antigravity idle eviction is raised from 5 to 15 minutes; and
   the Session stats Turns popover shows per-turn cache hit percentages. See
   [providers](architecture/providers.md), [sidechat](architecture/sidechat.md), and
   [session](architecture/session.md).
@@ -366,14 +536,13 @@ See [storage](architecture/store.md#learnharness-import-and-export).
 - **Files manual refresh:** the toolbar’s **Refresh files** updates roots, expanded folders, and
   the active document from disk while keeping tabs and reading positions.
 - **All implementation decisions up to PR #92 were reviewed and kept** on 2026-12-07.
-- **Idle cache cleanup:** hidden windows release global Markdown caches after five quiet seconds,
-  before desktop GC; navigation and finished turns retain settled caches for fast session switching
-  and reading.
+- **Idle cache cleanup:** every cleanup releases the Markdown trees after five quiet seconds,
+  before desktop GC; hidden windows also release the highlight, parse and Mermaid caches.
 - **PDF viewer memory:** attached PDFs load by URL with safe byte ranges and
   bounded backend streaming. Pages render within a two-page buffer (unloaded beyond three) at at
   most 2× pixel density; unloading releases canvases and PDF.js page caches, and closing destroys
   the document worker.
-- **Desktop startup:** a native Qt starting overlay avoids a temporary HTML renderer; Chromium
+- **Desktop startup:** a native Qt starting outline avoids a temporary HTML renderer; Chromium
   disables the Back-Forward Cache and requests one renderer. With `VERSTEHEN_DEVTOOLS=1`, DevTools
   attach lazily on F12 and detach/dispose on close so no idle DevTools renderer stays alive.
   Offscreen shell checks cover startup, failures, DevTools, downloads, and link blocking; live
@@ -382,7 +551,8 @@ See [storage](architecture/store.md#learnharness-import-and-export).
 - **Desktop/backend memory & turn latency:** the desktop HTTP cache is capped at 8 MiB, unused
   browser services are disabled, and demo checks keep isolated profiles without HTTP caches. Linux
   desktop and Chromium children use bounded glibc heap defaults (`MALLOC_ARENA_MAX=4`, applied via
-  `mallopt` before `QApplication` as well as in the environment); backend Python/SQLite/MuPDF/native cleanup
+  `mallopt` before `QApplication` as well as in the environment, with `MALLOC_TRIM_THRESHOLD_` and
+  `MALLOC_MMAP_THRESHOLD_`); backend Python/SQLite/MuPDF/native cleanup
   runs every five minutes and right after `pdf`/`visual` jobs finish. The `mcp-servers` core plugin
   keeps stdio MCP server connections and discovered tool schemas warm across turns with a 15-minute
   idle timeout (reaping idle subprocesses and restarting on command/arg/env changes or plugin

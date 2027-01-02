@@ -22,6 +22,7 @@
 	let current = $state<SettingsStatus>();
 	const quizzing = $derived(current?.quizzing);
 	let limitText = $state<string>();
+	let idleText = $state<string>();
 	let saving = $state(false);
 	let error = $state<string | null>(null);
 
@@ -63,6 +64,18 @@
 					: { ...settings, compaction_limit: limit }
 			);
 		limitText = undefined;
+	}
+
+	async function commitLiveIdle() {
+		const value = idleText?.trim();
+		const minutes = Number(value);
+		idleText = undefined;
+		if (value && Number.isInteger(minutes) && minutes >= 0 && minutes <= 1440)
+			await save((settings) =>
+				settings.live_idle_minutes === minutes
+					? settings
+					: { ...settings, live_idle_minutes: minutes }
+			);
 	}
 
 	function saveFileAccess(update: (policy: FileAccess) => FileAccess) {
@@ -107,6 +120,29 @@
 		{saving}
 		onsave={saveFileAccess}
 	/>
+	<div class="mt-4 flex flex-wrap items-center justify-between gap-4 rounded-xl border bg-card p-4">
+		<div>
+			<label for="live-idle" class="text-sm font-medium">Live inactivity timeout</label>
+			<p id="live-idle-hint" class="text-sm text-muted-foreground">
+				Minutes without speech before Live hangs up. Enter 0 to keep the call open.
+			</p>
+		</div>
+		<Input
+			id="live-idle"
+			type="number"
+			min={0}
+			max={1440}
+			class="w-24"
+			aria-describedby="live-idle-hint"
+			disabled={current === undefined || saving}
+			value={idleText ?? String(current?.live_idle_minutes ?? 5)}
+			oninput={(event) => (idleText = event.currentTarget.value)}
+			onblur={() => void commitLiveIdle()}
+			onkeydown={(event) => {
+				if (event.key === 'Enter') event.currentTarget.blur();
+			}}
+		/>
+	</div>
 {/if}
 <div class="mt-4 flex flex-wrap items-center justify-between gap-4 rounded-xl border bg-card p-4">
 	<div>

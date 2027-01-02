@@ -8,7 +8,7 @@
 	const sidebar = useSidebar();
 	afterNavigate(() => sidebar.setOpenMobile(false));
 
-	/** Ctrl or Cmd+Shift+F opens the sidebar or the phone drawer, then the search field takes focus. */
+	/** Ctrl or Cmd+Shift+F shows the sidebar, the compact one included, or the phone drawer, then the search field takes focus. */
 	function focusSearch(event: KeyboardEvent) {
 		if (
 			!(event.ctrlKey || event.metaKey) ||
@@ -22,8 +22,7 @@
 		)
 			return;
 		event.preventDefault();
-		if (sidebar.isMobile) sidebar.setOpenMobile(true);
-		else sidebar.setOpen(true);
+		sidebar.show();
 		sidebarSearch.focus();
 	}
 </script>

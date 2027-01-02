@@ -2,7 +2,7 @@ import asyncio
 import hmac
 import os
 import shutil
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Coroutine, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import cast
@@ -63,6 +63,10 @@ def build_terminal_env() -> dict[str, str]:
     return env
 
 
+async def terminate_all(terminals: list[PtyProcess]) -> None:
+    await asyncio.gather(*(terminal.terminate() for terminal in terminals))
+
+
 @dataclass(frozen=True)
 class PaneTerminal:
     """What reconcile left running for one pane: its terminal, or why it has none."""
@@ -90,13 +94,37 @@ class TerminalService:
         self._max_scrollback_bytes = max_scrollback_bytes
         self._max_subscriber_bytes = max_subscriber_bytes
         self._code_agents = code_agents
+        self.api_port: int | None = None
         self._terminals: dict[str, PtyProcess] = {}
         self._launches: dict[str, CodeAgentLaunch] = {}
+        # Counts `close_open` calls: a reconcile begun before one must start nothing after it.
+        self._closings = 0
+
+    @property
+    def window_generation(self) -> int:
+        """Changes when the last window closes, invalidating pending layout requests."""
+        return self._closings
+
+    @property
+    def api_url(self) -> str | None:
+        """The app's loopback address, once it listens."""
+        return None if self.api_port is None else f"http://127.0.0.1:{self.api_port}"
 
     def set_api_port(self, port: int) -> None:
         """Tell the Code agents the port the app listens on, once it does."""
+        self.api_port = port
         if self._code_agents is not None:
             self._code_agents.api_port = port
+
+    def set_scrollback_lines(self, lines: int) -> None:
+        """Keep this many lines in open and new terminals; the byte cap grows with the lines."""
+        self._max_scrollback_lines = lines
+        self._max_scrollback_bytes = max(
+            DEFAULT_SCROLLBACK_BYTES,
+            DEFAULT_SCROLLBACK_BYTES * lines // DEFAULT_SCROLLBACK_LINES,
+        )
+        for terminal in self._terminals.values():
+            terminal.set_scrollback_limits(lines, self._max_scrollback_bytes)
 
     def available_agents(self) -> list[TerminalAgent]:
         return available_agents(which=self._which)
@@ -191,6 +219,7 @@ class TerminalService:
         """Make the session's terminals match `panes` (id, kind): close extras, open missing ones.
         A terminal that exited 0 is never restarted: the page closes its pane.
         """
+        begun = self._closings
         wanted = {pane_id for pane_id, _ in panes}
         if self._code_agents is not None:
             await self._code_agents.forget_other_panes(session_id, wanted)
@@ -212,6 +241,10 @@ class TerminalService:
                 try:
                     launch = await self._launch_for(session_id, pane_id, kind, folder)
                     try:
+                        if begun != self._closings:
+                            raise TerminalRefused(
+                                "The window closed before this terminal started."
+                            )
                         existing = self.open(
                             session_id,
                             kind,
@@ -283,8 +316,13 @@ class TerminalService:
         if terminals:
             await asyncio.gather(*(terminal.terminate() for terminal in terminals))
 
+    def close_open(self) -> Coroutine[None, None, None]:
+        """Forget the terminals open now and return their ending; later ones are left alone."""
+        self._closings += 1
+        terminals = list(self._terminals.values())
+        self._terminals.clear()
+        return terminate_all(terminals)
+
     async def close_all(self) -> None:
         while self._terminals:
-            terminals = list(self._terminals.values())
-            self._terminals.clear()
-            await asyncio.gather(*(terminal.terminate() for terminal in terminals))
+            await self.close_open()

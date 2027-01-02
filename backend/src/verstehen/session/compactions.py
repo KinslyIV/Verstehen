@@ -115,7 +115,9 @@ class CompactionService:
                 return None
             if not await self.provider_policy.admit("background", resolved.account):
                 return None
-            cut = compaction_cut_index(entries, model)
+            cut = compaction_cut_index(
+                entries, model, context_limit=resolved.context_limit
+            )
             previous = active_compaction(entries)
             start = kept_index(entries, previous)
             if start >= 0 and cut <= start:

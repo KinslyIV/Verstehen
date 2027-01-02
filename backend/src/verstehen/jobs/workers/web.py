@@ -15,6 +15,7 @@ from verstehen.jobs.contracts import is_web_source_url
 from verstehen.jobs.workers.common import run_cpu
 from verstehen.jobs.workers.pdf_ops import pdf_extract, pdf_info, pdf_search
 from verstehen.jobs.workers.search import SearchChoice, brave_search, tavily_search
+from verstehen.pdf.client import pdf_worker
 
 USER_AGENT = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36"
 PAGE_CAP = 5 * 1024 * 1024
@@ -288,7 +289,7 @@ async def web_fetch_pdf(
         )
         await run_cpu(path.write_bytes, response.content)
         try:
-            info = await run_cpu(pdf_info, path)
+            info = await pdf_worker.run(pdf_info, path)
         except Exception:
             path.unlink(missing_ok=True)
             raise ValueError("The download is not a readable PDF") from None
@@ -318,14 +319,18 @@ async def downloaded_pdf_tool(name: str, args: dict[str, Any], directory: Path) 
         return f"{name} failed: path must stay inside this job's download dir"
     try:
         if name == "pdf_info":
-            info = await run_cpu(pdf_info, path)
+            info = await pdf_worker.run(pdf_info, path)
             return {key: value for key, value in info.items() if key != "path"} | {
                 "size_class": size_class(info["page_count"])
             }
         if name == "pdf_extract":
-            return (await run_cpu(pdf_extract, path, str(args.get("pages", "all"))))[0]
+            return (
+                await pdf_worker.run(pdf_extract, path, str(args.get("pages", "all")))
+            )[0]
         return {
-            "hits": await run_cpu(pdf_search, path, str(args.get("query", "")), 3, True)
+            "hits": await pdf_worker.run(
+                pdf_search, path, str(args.get("query", "")), 3, True
+            )
         }
     except Exception as error:
         return f"{name} failed: {error}"

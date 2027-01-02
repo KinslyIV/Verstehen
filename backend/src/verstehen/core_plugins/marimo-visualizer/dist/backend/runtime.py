@@ -57,6 +57,8 @@ MAX_PACKAGES_PER_CALL = 8
 STARTUP_SECONDS = 25.0
 STOP_SECONDS = 5.0
 PROBE_SECONDS = 4.0
+# A server busy with a notebook answers late; replacing it breaks every page still loading.
+BUSY_SECONDS = 20.0
 SERVER_SCRIPT = Path(__file__).resolve().parent / "server" / "main.py"
 MATH_DIRECTORY = Path(__file__).resolve().parent / "math"
 
@@ -94,16 +96,21 @@ class Installer:
     command: tuple[str, ...]
 
 
-async def resolve_python_installer(
-    probe: Callable[[list[str]], Awaitable[bool]],
-) -> Installer | None:
-    """Prefer uv; otherwise a Python 3.10+ that can create venvs with pip."""
+def uv_commands() -> list[str]:
+    """Where uv may be: the usual install folders first, then whatever PATH finds."""
     candidates = [
         str(path)
         for path in (Path.home() / ".local/bin/uv", Path.home() / ".cargo/bin/uv")
         if path.exists()
     ]
-    for uv in [*candidates, "uv"]:
+    return [*candidates, "uv"]
+
+
+async def resolve_python_installer(
+    probe: Callable[[list[str]], Awaitable[bool]],
+) -> Installer | None:
+    """Prefer uv; otherwise a Python 3.10+ that can create venvs with pip."""
+    for uv in uv_commands():
         if await probe([uv, "--version"]):
             return Installer("uv", (uv,))
     check = (
@@ -143,8 +150,9 @@ def normalize_package_list(packages: list[str]) -> list[str]:
     return names
 
 
-def _free_port() -> int:
-    for port in (PREFERRED_PORT, 0):
+def free_port(preferred: int | None = None) -> int:
+    """A free loopback port: the preferred one (default: the lesson server's) if it is, else any."""
+    for port in (PREFERRED_PORT if preferred is None else preferred, 0):
         with socket.socket() as listener:
             listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             try:
@@ -158,7 +166,7 @@ def _free_port() -> int:
     raise RuntimeError("Failed to allocate a local port")
 
 
-def _kill_group(process: asyncio.subprocess.Process) -> None:
+def kill_group(process: asyncio.subprocess.Process) -> None:
     try:
         os.killpg(process.pid, signal.SIGKILL)
     except ProcessLookupError:
@@ -180,7 +188,30 @@ def _claim(data_dir: Path) -> int:
     return descriptor
 
 
-def _client() -> httpx.AsyncClient:
+PRIVATE_ROUTE = re.compile(r"/(r|n)/[0-9a-f]{16,}", re.IGNORECASE)
+
+
+class HidePrivateRoutes(logging.Filter):
+    """httpx logs every request URL at INFO; these carry private capabilities."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        record.msg = PRIVATE_ROUTE.sub(r"/\1/<hidden>", record.getMessage())
+        record.args = None
+        return True
+
+
+def hide_private_routes() -> None:
+    """Keep capability URLs out of the log; a reloaded plugin replaces its earlier filter."""
+    logger = logging.getLogger("httpx2")
+    for old in [f for f in logger.filters if type(f).__name__ == "HidePrivateRoutes"]:
+        logger.removeFilter(old)
+    logger.addFilter(HidePrivateRoutes())
+
+
+hide_private_routes()
+
+
+def local_client() -> httpx.AsyncClient:
     return httpx.AsyncClient(trust_env=False, follow_redirects=False)
 
 
@@ -215,6 +246,7 @@ class Runtime:
         self._launched_with: tuple[bool, int] | None = None
         self._last_verified = 0.0
         self._secret = secrets.token_hex(32)
+        self.before_environment_removed: Callable[[], Awaitable[None]] | None = None
 
         self._status: Status = {
             "phase": "idle",
@@ -241,6 +273,15 @@ class Runtime:
             and self._status["phase"] == "idle"
             and not self._uncertain_descendants
         )
+
+    @property
+    def lock_descriptor(self) -> int | None:
+        """The ownership lock that every child of this runtime inherits."""
+        return self._lock_descriptor
+
+    def note_uncertain_descendants(self) -> None:
+        """A child outside this runtime was killed by force, so release only after a restart."""
+        self._uncertain_descendants = True
 
     @property
     def _python(self) -> Path:
@@ -272,6 +313,20 @@ class Runtime:
                 lambda task: None if task.cancelled() else task.exception()
             )
         return await asyncio.shield(self._starting)
+
+    async def ensure_environment(self, settings: Settings) -> Path:
+        """Bootstrap the managed venv when it is missing, without starting its server."""
+        self._settings = dict(settings)
+
+        async def prepare() -> Status:
+            if not self._status["venvReady"]:
+                await self._bootstrap()
+                if self._server is None:
+                    self._publish(phase="idle")
+            return self.status
+
+        await self._queued(prepare)
+        return self._python
 
     async def restart(self, settings: Settings) -> Status:
         """Restart the server, adopting a staged environment if it starts successfully."""
@@ -328,6 +383,18 @@ class Runtime:
                 "durationMs": round((time.monotonic() - started) * 1000),
             }
 
+    async def end_session(self, session: str) -> None:
+        """Ends one notebook page's kernel now. A server that is not running has nothing to end."""
+        status = self.status
+        if status["phase"] != "ready" or not status["baseUrl"]:
+            return
+        async with local_client() as client:
+            await client.post(
+                f"{status['baseUrl']}/lh-api/end-session/{session}",
+                headers={"X-LH-Secret": self._secret},
+                timeout=10,
+            )
+
     async def suspend(self) -> None:
         """Stop the installer and server now, for when local Python trust is revoked."""
         self._epoch += 1
@@ -353,7 +420,7 @@ class Runtime:
     def _on_exit(self) -> None:
         for process in (self._server, self._installer):
             if process is not None:
-                _kill_group(process)
+                kill_group(process)
 
     def _publish(self, **patch: Any) -> Status:
         self._status.update(patch)
@@ -417,7 +484,7 @@ class Runtime:
         if self._server is not None and self._status["phase"] == "ready":
             if time.monotonic() - self._last_verified <= 10:
                 return self.status
-            health = await self._health(self._status["baseUrl"], 1.5)
+            health = await self._health(self._status["baseUrl"], BUSY_SECONDS)
             if health and self._server is not None:
                 return self.status
         if not self._status["venvReady"]:
@@ -464,7 +531,7 @@ class Runtime:
         finally:
             if not finished:
                 if probe:
-                    _kill_group(process)
+                    kill_group(process)
                 else:
                     self._force_stop(process)
                 await process.communicate()
@@ -476,7 +543,7 @@ class Runtime:
     def _force_stop(self, process: asyncio.subprocess.Process) -> None:
         # Detached descendants may outlive even a successful group kill.
         self._uncertain_descendants = True
-        _kill_group(process)
+        kill_group(process)
 
     async def _resolve_installer(self) -> Installer | None:
         return await resolve_python_installer(self._probe)
@@ -716,13 +783,17 @@ class Runtime:
             raise
         self._env = adopted
         self._publish(**(ready | {"pendingPackages": []}))
+        if self.before_environment_removed is not None:
+            await self.before_environment_removed()
         await self._remove_generation(previous.active)
         return self.status
 
     async def _health(self, base_url: str, timeout: float) -> dict[str, Any] | None:
         try:
-            async with _client() as client, asyncio.timeout(timeout):
-                response = await client.get(f"{base_url}/lh-api/health")
+            async with local_client() as client, asyncio.timeout(timeout):
+                response = await client.get(
+                    f"{base_url}/lh-api/health", timeout=timeout
+                )
             instance = hashlib.sha256(self._secret.encode()).hexdigest()
             if (
                 response.status_code == 200
@@ -744,7 +815,7 @@ class Runtime:
         if self._server is not None:
             await self._stop()
         self._check_alive()
-        port = _free_port()
+        port = free_port()
         self._require_permitted(promotion)
         capability = secrets.token_hex(32)
         base_url = f"http://{HOST}:{port}/r/{capability}"
@@ -892,7 +963,7 @@ class Runtime:
         status = await self.ensure_ready(settings)
         if self._closed or epoch != self._epoch:
             raise RuntimeError("Trusted local Python is disabled")
-        async with _client() as client, asyncio.timeout(timeout):
+        async with local_client() as client, asyncio.timeout(timeout):
             return await client.post(
                 f"{status['baseUrl']}/lh-api/{route}",
                 json={"code": code},

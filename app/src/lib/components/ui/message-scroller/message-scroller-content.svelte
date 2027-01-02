@@ -9,9 +9,11 @@
 	}: MessageScrollerPrimitive.ContentProps = $props();
 </script>
 
+<!-- The viewport recolors its scrollbar on every autoscroll; `scrollbar-color` inherits, so without
+     this reset each toggle restyles every row. -->
 <MessageScrollerPrimitive.Content
 	bind:ref
 	data-slot="message-scroller-content"
-	class={cn('flex h-max min-h-full flex-col gap-8', className)}
+	class={cn('flex h-max min-h-full [scrollbar-color:auto] flex-col gap-8', className)}
 	{...restProps}
 />

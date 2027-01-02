@@ -16,11 +16,12 @@ Backend, `backend/src/verstehen/graph/`:
 | `candidates.py` | BM25 candidate pages for the auditor |
 | `merge.py` | the canonical findings and audit-verdict models, deterministic merge, and chain simplification, committed with coverage or a notes checkpoint in one transaction |
 | `coverage.py` | which teacher prose (or, for a Code session, which conversation prose) is covered, fingerprints, batching |
-| `code_transcripts.py` | readers of Claude Code's, Codex's, and pi's transcript files: `TranscriptMessage` (learner and agent prose only; Codex `commentary` and `final_answer` are both agent prose; pi's ids are `<conversation>:<entry id>`, every branch in file order), `TranscriptUnreadable`, `read_history` (every history conversation whose file exists) |
+| `conversation_sources.py` | resolves graph message provenance against Code extraction history and returns matching prose with nearby messages |
+| `code_transcripts.py` | readers of Claude Code, Codex, pi and Oh My Pi transcript files. `read_history` combines embedded files with locally retained external prose for extraction and coverage |
 | `service.py` | `GraphService`: snapshot, node deletion, positions, render settings, source organization and deletion, costs |
 | `model.py`, `snapshot.py` | read-time merging (identity, aliases, chains), derived edges and implications, birth-session clusters, session index and birth-session formatters (`format_graph_sessions`, `format_graph_propositions`) |
 | `organization.py`, `deletion.py`, `positions.py` | folders and moves (including `set-folder-instructions`, see [session](session.md#data-and-events)), deletion modes, position sanitization |
-| `notes.py`, `pdf_markdown.py` | notes files and PDF-to-Markdown on PyMuPDF |
+| `notes.py`, `pdf_markdown.py`, `pdf/markdown.py` | notes files and PDF-to-Markdown in the PyMuPDF child |
 | `context.py` | the `graph-context` marker for a session started from picks |
 | `render_settings.py`, `costs.py`, `errors.py` | render settings sanitizer, cost summary, `GraphRefused` |
 
@@ -31,6 +32,7 @@ Frontend, `app/src/lib/graph/` and the `/graph` route:
 | `graph-page.svelte`, `controller.svelte.ts` | the page and its data: the snapshot and render settings load together, costs and status after the first paint; `graph-changed` refetches the snapshot and costs unless the page's own position save made it; `sessions-changed` retitles clusters from `GET /api/graph/titles`; `extractions-changed` refreshes the extraction status |
 | `canvas.ts`, `graph-canvas.svelte` | the TypeScript port of LH's Canvas 2D renderer with a d3-zoom camera; the live d3-force simulation is built on the first node press or physics change, and `pickNode` hit-tests without allocating; node and region labels wrap and ellipsize between whole graphemes (`Intl.Segmenter`), so emoji, flags, and accents never split |
 | `layout.ts`, `layout-settle.ts` | the d3-force layout and the page-side settle |
+| `node-card.svelte`, `code-source-dialog.svelte` | the concept detail card and its local Code source excerpts |
 | `chain-table*.ts/.svelte`, `source-*.svelte`, `source-*.ts`, `tree-*.ts` | the chains table, folders, drag moves (`source-drop.svelte.ts`, shared with the sidebar), the sidebar tree builder in `source-organization.ts`, keyboard navigation |
 | `graph-folder-filter.svelte`, `graph-folder-selection.svelte.ts`, `search.ts` | the folder filter: the funnel popover, its remembered choice, and the visibility ids that combine it with the node search |
 | `picks*.ts`, `node-picker.svelte` | the shared pick selection for starting a session. The graph toolbar wraps the selection and launch actions on narrow screens. |
@@ -64,11 +66,13 @@ Frontend, `app/src/lib/graph/` and the `/graph` route:
   Extract now treat a `code` session like a `teach` one, with its prose from `code_messages` (the conversation
   history of [terminal](terminal.md), read as a stream and hashed off the event loop: `LEARNER [id] …` and `AGENT [id] …` lines, thinking, tool calls, and tool
   results never read) and the Code sessions extraction prompt, which keeps only ideas explained to or by the learner. A
-  message is fingerprinted like a teacher message, so no coverage migration; a deleted transcript leaves its coverage
-  rows and shrinks the session's message counts, and an unreadable one is named in the coverage's `unreadable_reason`
+  message is fingerprinted like a teacher message. An external activation retains the prose locally,
+  even after the original file disappears. When the same conversation is in embedded history, a retained
+  message keeps the embedded message id and coverage fingerprint. A missing embedded file leaves
+  its coverage rows and any retained messages. An unreadable file is named in the coverage's `unreadable_reason`
   (not `failure_reason`, which stays a run's failure) whenever coverage is read. A recognised prose record that
   lacks a required field (Claude `uuid` or message content, a Codex message's role or content, a pi message's `id`, a prose block's
-  `text`, or a pi file whose first line is not a version 3 session header) makes the transcript unreadable, while Claude compaction summaries (`isCompactSummary`), CLI envelopes (`<command-name>` and the other
+  `text`, or a pi file whose first line is not a version 3 session header, ignoring Oh My Pi's leading title line) makes the transcript unreadable, while Claude compaction summaries (`isCompactSummary`), CLI envelopes (`<command-name>` and the other
   slash-command and local-command records, whole-record matches only), the two `[Request interrupted by user…]`
   markers, metadata, and non-prose blocks are skipped; a
   partial last record, even mid-character, is ignored. A Code `trigger` that arrives during a run is remembered and rechecked once when
@@ -77,6 +81,11 @@ Frontend, `app/src/lib/graph/` and the `/graph` route:
   session detail's `coverage` stays null). The graph names a Code session's source `Code · {folder name}`
   (snapshot titles, cluster labels, the session index, costs); the editable directory label stays the plain
   title. The snapshot counts `code_sessions` for the Graph-rendering-off summary.
+- **External Code provenance.** Generic and Oh My Pi messages use opaque graph message ids. When
+  an embedded and an external session share a conversation, either session can reuse coverage for
+  the matching messages from the other. A concept's embedded source can read those same
+  retained messages when the original file is unavailable. While an external conversation is paused,
+  both coverage and source lookup use its retained prose for any matching embedded history.
 - **A deleted session is never written.** `merge_findings` checks inside the graph transaction that a session
   source still exists (sync can delete it between audit and merge) and drops the write otherwise, for teaching
   and Code alike.
@@ -163,7 +172,7 @@ coverage check can also consider other graph concepts from the course folder.
 
 - **Coverage counts only teacher prose and delivered `send_to_user` text** (`teaching/prose.py`),
   the same selection side chat uses.
-- **PyMuPDF documents are not thread-safe.** PDF workers and notes imports share `teaching/pdf_lock.py`'s lock.
+- **PyMuPDF documents are not thread-safe.** PDF workers and notes imports share a child process that handles one operation at a time.
   Notes use PyMuPDF spans for text and spacing, consulting word positions for leading-space
   list indentation. Markdown may differ from LearnHarness in symbol spacing and column order.
 - **The `usage` table has no session foreign key** (notes sources use `src_…` ids); a trigger
@@ -184,7 +193,7 @@ The whole Lessons, Notes and Code sessions extraction prompts are editable in Se
 
 ## Learner-approved Chat graph writes
 
-`writing.py` contains pure ledger mutations; `proposals.py` validates cards, snapshots touched rows (and the chain ledger for chain additions) and builds readable previews. `proposal_tool.py` is offered only by Chat's turn setup, including Antigravity Chat. Code agents keep their four inspection tools. The duplicate check uses the existing candidate/auditor pipeline, foreground policy and worker admission, recording auditor usage against the Chat session before showing the card. Auditor failure produces a tool failure. Apply makes no model call.
+`writing.py` contains pure ledger mutations; `proposals.py` validates cards, snapshots touched rows (and the chain ledger for chain additions) and builds readable previews. `proposal_tool.py` is offered only by Chat's turn setup, including Antigravity Chat. Code agents stay read-only with their 8 inspection tools. The duplicate check uses the existing candidate/auditor pipeline, foreground policy and worker admission, recording auditor usage against the Chat session before showing the card. Auditor failure produces a tool failure. Apply makes no model call. Code history reads (`load_code_session_history` / `read_code_session_messages` / `read_searchable_code_messages` in `code_transcripts.py`) merge retained prose from both `external_code_messages` and `code_agent_messages` with unpaused disk fallbacks and cooperative cancellation checks, feeding extraction, coverage, source excerpts, `read_session`, and broad `grep_sessions`.
 
 New ideas and chains reuse the extraction merger's assertion constructors and get Chat-session provenance, without coverage or checkpoint rows. New chains are refused if they are duplicate/redundant or would simplify away existing reasoning. Edits update the identity row; exact repetitions of its old statement in aliases/link rows are replaced so it cannot survive as an alias. Merges retain the kept identity and append the moved assertions as its link rows, preserve provenance, rewrite chains, drop chains whose conclusion became one of their premises, collapse duplicate chains and remove stale positions. Delete uses `delete_node_traces`. Destructive previews list chains that disappear and say they cannot be undone.
 

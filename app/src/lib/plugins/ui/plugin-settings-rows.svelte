@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { Select } from '#lib/components/ui/select/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { Slider } from '#lib/components/ui/slider/index.js';
 	import type { SettingsRow, SettingsRowsProps } from '../types.js';
@@ -81,17 +82,13 @@
 						onchange={(event) => void change(row, event.currentTarget.value)}
 					/>
 				{:else if row.type === 'dropdown'}
-					<select
+					<Select
 						id="plugin-row-{row.key}"
-						class="h-9 rounded-md border bg-background px-2 text-sm"
 						value={row.value}
 						{disabled}
-						onchange={(event) => void change(row, event.currentTarget.value)}
-					>
-						{#each row.options as option (option.value)}
-							<option value={option.value}>{option.label}</option>
-						{/each}
-					</select>
+						onValueChange={(value) => void change(row, value)}
+						options={row.options}
+					/>
 				{:else if row.type === 'slider'}
 					<div class="flex w-56 items-center gap-3">
 						<Slider

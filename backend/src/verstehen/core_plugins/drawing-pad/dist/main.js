@@ -115,10 +115,10 @@ export function activate(ctx) {
 			</div>
 			<div class="dp-qr-wrap" data-qr></div>
 			<div class="dp-controls">
-				<label class="dp-field" data-host-wrap hidden>
+				<div class="dp-field" data-host-wrap hidden>
 					<span>Network address</span>
-					<select data-host></select>
-				</label>
+					<div data-host></div>
+				</div>
 				<div class="dp-url-row">
 					<input type="text" readonly data-url aria-label="Drawing pad URL" spellcheck="false" />
 					<button type="button" class="dp-btn" data-copy>Copy</button>
@@ -134,7 +134,15 @@ export function activate(ctx) {
 
 		const qrWrap = container.querySelector('[data-qr]');
 		const hostWrap = container.querySelector('[data-host-wrap]');
-		const hostSelect = container.querySelector('[data-host]');
+		const hostSelect = ctx.ui.mountSelect(container.querySelector('[data-host]'), {
+			'aria-label': 'Network address',
+			options: [],
+			value: '',
+			onValueChange(host) {
+				writeSavedHost(host);
+				void load(host);
+			}
+		}, { signal });
 		const urlInput = container.querySelector('[data-url]');
 		const copyBtn = container.querySelector('[data-copy]');
 		const rotateBtn = container.querySelector('[data-rotate]');
@@ -158,10 +166,10 @@ export function activate(ctx) {
 			qrWrap.innerHTML = state.qrSvg;
 			urlInput.value = state.url;
 			hostWrap.hidden = !state.hosts || state.hosts.length <= 1;
-			hostSelect.replaceChildren();
-			for (const host of state.hosts || []) {
-				hostSelect.add(new Option(host, host, host === state.host, host === state.host));
-			}
+			hostSelect.update({
+				options: (state.hosts || []).map((host) => ({ value: host, label: host })),
+				value: state.host
+			});
 			const message = overrideMessage || pinnedMessage;
 			if (message) {
 				setStatus(message);
@@ -196,11 +204,6 @@ export function activate(ctx) {
 				if (!signal.aborted) setStatus(error instanceof Error ? error.message : String(error), true);
 			}
 		}
-
-		hostSelect.addEventListener('change', () => {
-			writeSavedHost(hostSelect.value);
-			void load(hostSelect.value);
-		});
 
 		copyBtn.addEventListener('click', async () => {
 			if (!currentUrl) return;

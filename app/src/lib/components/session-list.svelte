@@ -1,9 +1,10 @@
 <script lang="ts">
+	import { ABORTED } from '#lib/abort.js';
 	import { onMount, tick } from 'svelte';
 	import { SvelteSet } from 'svelte/reactivity';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { page } from '$app/state';
+	import { navigating, page } from '$app/state';
 	import {
 		Archive,
 		ChevronRight,
@@ -26,6 +27,8 @@
 	} from '#lib/api/client.js';
 	import { clientMode } from '#lib/api/connection.js';
 	import { forgetCodeSession } from '#lib/code/live-terminals.svelte.js';
+	import { forgetDemoNotices } from '#lib/code/demos.svelte.js';
+	import { sidePanelNotices } from '#lib/layout/side-panel-notices.svelte.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as ContextMenu from '#lib/components/ui/context-menu/index.js';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
@@ -162,7 +165,7 @@
 	let creatingIn = $state<{ parentId: string | null } | null>(null);
 	let now = $state(new Date());
 	async function loadSyllabi() {
-		syllabusAbort?.abort();
+		syllabusAbort?.abort(ABORTED);
 		const abort = (syllabusAbort = new AbortController());
 		try {
 			const ids = await listSyllabi(abort.signal);
@@ -189,7 +192,7 @@
 			window.removeEventListener('storage', refreshSidebar);
 			rows.dispose();
 			folders.dispose();
-			syllabusAbort?.abort();
+			syllabusAbort?.abort(ABORTED);
 			window.removeEventListener('verstehen:session-list-changed', refreshList);
 			window.removeEventListener('verstehen:syllabus-changed', refreshSyllabi);
 			clearInterval(timer);
@@ -197,6 +200,8 @@
 	});
 	async function removed(id: string) {
 		forgetCodeSession(id);
+		forgetDemoNotices(id);
+		sidePanelNotices.forget(id);
 		deleteComposerDraft(sessionDraftKey(id));
 		markLeaving(id);
 		rows.removed(id);
@@ -309,6 +314,8 @@
 		const deletedIds = new Set(result.deleted_chat_ids);
 		for (const chatId of deletedIds) {
 			forgetCodeSession(chatId);
+			forgetDemoNotices(chatId);
+			sidePanelNotices.forget(chatId);
 			deleteComposerDraft(sessionDraftKey(chatId));
 			markLeaving(chatId);
 			rows.removed(chatId);
@@ -382,6 +389,7 @@
 	rowKey: string
 )}
 	{@const isActive = page.params.id === session.id}
+	{@const isPending = !isActive && navigating.to?.params?.id === session.id}
 	<ContextMenu.Root
 		onOpenChange={(open) => {
 			if (open) menuRow = rowKey;
@@ -392,7 +400,8 @@
 			class={cn(
 				'group/row relative block rounded-md transition-colors hover:bg-sidebar-accent/80',
 				walkedKey === rowKey && 'bg-sidebar-accent/70 ring-1 ring-sidebar-ring/50 ring-inset',
-				isActive && 'bg-sidebar-accent font-medium text-sidebar-accent-foreground'
+				isActive && 'bg-sidebar-accent font-medium text-sidebar-accent-foreground',
+				isPending && 'bg-sidebar-accent/70'
 			)}
 			data-testid={`sidebar-row-${rowKey}`}
 			data-sidebar-row-key={rowKey}
@@ -430,6 +439,7 @@
 				<div class="flex min-h-8 items-center coarse:min-h-11">
 					<a
 						href={resolve('/(lesson)/session/[id]', { id: session.id })}
+						data-sveltekit-preload-data="tap"
 						class={cn(
 							'flex min-w-0 flex-1 items-center gap-2 rounded-md py-1.5 pr-1 text-[13px] leading-5 coarse:min-h-11',
 							isActive
@@ -452,6 +462,15 @@
 						</span>
 						<span class="min-w-0 flex-1 truncate">{session.title}</span>
 						<span class="sr-only">{meta}</span>
+						{#if sidePanelNotices.hasRowDot(session.id)}
+							<span
+								role="img"
+								aria-label={sidePanelNotices.rowDotLabel(session.id)}
+								title={sidePanelNotices.rowDotLabel(session.id)}
+								data-testid="session-demo-dot"
+								class="size-1.5 shrink-0 rounded-full bg-primary"
+							></span>
+						{/if}
 						{#if busy}
 							<LoaderCircle
 								aria-hidden="true"
@@ -622,7 +641,7 @@
 					'h-full w-full min-w-0 bg-transparent pl-8 text-[13px] text-foreground outline-none placeholder:transition-colors coarse:text-base',
 					searchActive
 						? 'cursor-text placeholder:text-muted-foreground/70'
-						: 'cursor-pointer placeholder:text-muted-foreground group-hover/search:placeholder:text-foreground',
+						: 'cursor-pointer [--hint:var(--muted-foreground)] group-hover/search:[--hint:var(--foreground)] placeholder:text-(--hint)',
 					query ? 'pr-8 coarse:pr-11' : searchActive ? 'pr-2' : 'pr-20 coarse:pr-2'
 				)}
 				onfocus={() => (searchFocused = true)}

@@ -21,6 +21,7 @@ RESERVED_TOOL_NAMES = frozenset(
         "ls",
         "find",
         "grep",
+        "list_attached_files",
         "list_sessions",
         "list_propositions",
         "query_sessions",
@@ -40,5 +41,22 @@ RESERVED_TOOL_NAMES = frozenset(
         "read_folder_syllabus",
         "propose_syllabus",
         "mark_syllabus_block_done",
+    }
+)
+
+CODE_TOOL_NAMES = frozenset(
+    {
+        "show_demo",
+        "test_demo",
+        "list_sessions_and_folders",
+        "list_graph_nodes",
+        "read_graph_node",
+        "read_session",
+        "grep_sessions",
+        "read_folder_syllabus",
+        "get_current_session",
+        "list_attached_files",
+        "get_teaching_instructions",
+        "submit_conversation",
     }
 )

@@ -1,4 +1,5 @@
 import asyncio
+import json
 import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -16,7 +17,6 @@ from verstehen.jobs.contracts import PdfResult, ResearchResult
 from verstehen.providers.accounts import Account
 from verstehen.providers.resolve import ResolvedModel
 from verstehen.session.results import Refused
-from verstehen.session.turns import TurnInput, TurnState
 from verstehen.store.file_mappings import FileMapping, FileMappingsStore
 from verstehen.store.folder_files import FolderFilesStore
 from verstehen.store.jobs import (
@@ -38,6 +38,7 @@ from verstehen.store.settings import FileAccessSettings, ModelPick, ModelSlots, 
 from verstehen.store.sync import SyncChange, SyncStore
 from verstehen.teaching.files.access import SourceAccess, session_source_access
 from verstehen.teaching.files.read import save_attachment
+from verstehen.teaching.files.tools import file_tools
 
 
 async def sync(laptop) -> None:
@@ -1044,7 +1045,6 @@ def test_removing_and_recreating_mapping_prunes_context_for_direct_inherited_and
                 await sync(laptop)
 
                 server_files = SessionFilesStore(server.state.database)
-                server_turns = server.state.turn_service
                 roots_before = await server_files.roots(
                     session.id, include_portable=True
                 )
@@ -1052,27 +1052,30 @@ def test_removing_and_recreating_mapping_prunes_context_for_direct_inherited_and
                     f"mapped:{first_id}/nested/notes.md",
                     f"mapped:{first_id}/nested",
                 }
-                block_before = await server_turns.attached_files_block(session.id)
-                assert f"mapped:{first_id}/nested/notes.md" in block_before
-                assert f"mapped:{first_id}/nested" in block_before
 
-                # Simulate an already-active session on the server.
-                runtime = server.state.runtimes.get(session.id)
-                state = TurnState(
-                    session_id=session.id,
-                    runtime=runtime,
-                    input=TurnInput(type="text", text="continue"),
-                    role="teacher",
-                    first_appended_id="e-1",
-                )
-                await server_turns.sync_attached_files(state)
-                assert runtime.attached_files is not None
-                assert {
-                    item.path for item in runtime.attached_files.announced_roots
-                } == {
+                async def listed(app, session_id: str) -> list[str]:
+                    tool = next(
+                        tool
+                        for tool in file_tools(
+                            app.state.job_service.job_runner.settings_store,
+                            app.state.data_dir,
+                            accepts_images=False,
+                            session_files_store=SessionFilesStore(app.state.database),
+                            session_id=session_id,
+                        )
+                        if tool.name == "list_attached_files"
+                    )
+                    result = json.loads(await tool.function())
+                    return [item["path"] for item in result["files"]]
+
+                assert await listed(server, session.id) == [
                     f"mapped:{first_id}/nested/notes.md",
                     f"mapped:{first_id}/nested",
-                }
+                ]
+                assert await listed(laptop, session.id) == [
+                    str(laptop_root / "nested" / "notes.md"),
+                    str(laptop_root / "nested"),
+                ]
 
                 # Remove the mapping and continue the active session on the server.
                 assert (
@@ -1082,17 +1085,7 @@ def test_removing_and_recreating_mapping_prunes_context_for_direct_inherited_and
                 await sync(laptop)
 
                 assert await server_files.roots(session.id, include_portable=True) == []
-                assert await server_turns.attached_files_block(session.id) == ""
-                await server_turns.sync_attached_files(state)
-                assert runtime.attached_files.announced_roots == []
-                assert any(
-                    "Removed" in text and f"mapped:{first_id}/nested/notes.md" in text
-                    for _, _, text in runtime.attached_files.updates
-                )
-                assert any(
-                    "Removed" in text and f"mapped:{first_id}/nested" in text
-                    for _, _, text in runtime.attached_files.updates
-                )
+                assert await listed(server, session.id) == []
 
                 # Recreate the mapping: must advertise only the new ID, with no duplicate.
                 second = (await admin.post("/api/file-mappings", json=body)).json()
@@ -1108,16 +1101,8 @@ def test_removing_and_recreating_mapping_prunes_context_for_direct_inherited_and
                     f"mapped:{second_id}/nested/notes.md",
                     f"mapped:{second_id}/nested",
                 ]
-                block_after = await server_turns.attached_files_block(session.id)
-                assert first_id not in block_after
-                assert f"mapped:{second_id}/nested/notes.md" in block_after
-                assert f"mapped:{second_id}/nested" in block_after
-                await server_turns.sync_attached_files(state)
-                assert [
-                    item.path for item in runtime.attached_files.announced_roots
-                ] == [
-                    f"mapped:{second_id}/nested/notes.md",
-                    f"mapped:{second_id}/nested",
+                assert await listed(server, session.id) == [
+                    item.path for item in roots_after
                 ]
                 access = await session_source_access(
                     server.state.job_service.job_runner.settings_store,

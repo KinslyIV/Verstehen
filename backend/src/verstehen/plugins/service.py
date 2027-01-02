@@ -12,12 +12,16 @@ from pydantic import BaseModel, Field, JsonValue, TypeAdapter, ValidationError
 from pydantic_ai import Tool
 from pydantic_ai.toolsets import AbstractToolset, CombinedToolset, FunctionToolset
 
+from verstehen.plugins.code_tools import AdmittedCodePlugin, admit_code_plugin
 from verstehen.plugins.context import (
     AgentContribution,
     AgentName,
+    AppEvent,
     Cleanup,
+    ExistingSessions,
     PluginContext,
     PluginTurnContext,
+    ResolveCodeCall,
     Stopped,
     failure_text,
     own_cancellation,
@@ -31,8 +35,15 @@ from verstehen.plugins.manifest import (
     snapshot_package,
     validate_package,
 )
-from verstehen.plugins.toolsets import PluginToolset, PluginToolsets, PluginTurn
+from verstehen.plugins.reserved import CODE_TOOL_NAMES
+from verstehen.plugins.toolsets import (
+    SECTION_SEPARATOR,
+    PluginToolset,
+    PluginToolsets,
+    PluginTurn,
+)
 from verstehen.store.plugins import PluginsStateError, PluginsStore
+from verstehen.teaching.chat.dynamic_mcp import OfferedTool
 
 PluginStatus = Literal["disabled", "activating", "active", "invalid", "failed"]
 JSON = TypeAdapter(JsonValue)
@@ -76,6 +87,7 @@ class InstalledPlugin:
     files: dict[str, tuple[bytes, str]] | None = None
     restart: str | None = None
     turn_warnings: list[str] = field(default_factory=list)
+    code_warnings: list[str] = field(default_factory=list)
 
     @property
     def in_use(self) -> bool:
@@ -104,6 +116,10 @@ class PluginService:
         plugin_message: Callable[[str, str, JsonValue], None],
         *,
         core_plugins: Mapping[str, Path] | None = None,
+        resolve_code_call: ResolveCodeCall | None = None,
+        existing_sessions: ExistingSessions | None = None,
+        touch_activity: Callable[[], None] | None = None,
+        window_count: Callable[[], int] | None = None,
     ):
         self.plugins_store = plugins_store
         self.plugins_directory = plugins_directory
@@ -112,6 +128,10 @@ class PluginService:
         self.available = available
         self.plugins_changed = plugins_changed
         self.plugin_message = plugin_message
+        self.resolve_code_call = resolve_code_call
+        self.existing_sessions = existing_sessions
+        self.touch_activity = touch_activity
+        self.window_count = window_count
         self.plugins: dict[str, InstalledPlugin] = {}
         self.locks: dict[str, asyncio.Lock] = {}
         self.tasks: set[asyncio.Task[None]] = set()
@@ -181,6 +201,7 @@ class PluginService:
         warnings = [
             *([plugin.restart] if plugin.restart else []),
             *plugin.turn_warnings,
+            *plugin.code_warnings,
         ]
         if plugin.info.warnings != warnings:
             plugin.info.warnings = warnings
@@ -296,11 +317,18 @@ class PluginService:
 
     async def turn_settled(self, session_id: str) -> None:
         """Tell every running plugin's `turn-settled` observers; their failures are only logged."""
+        await self.notify("turn-settled", session_id)
+
+    async def session_deleted(self, session_id: str) -> None:
+        """Tell every running plugin's `session-deleted` observers; their failures are only logged."""
+        await self.notify("session-deleted", session_id)
+
+    async def notify(self, event: AppEvent, session_id: str) -> None:
         for plugin in list(self.plugins.values()):
             context = plugin.context
             if context is None or context.closed:
                 continue
-            for observer in list(context.observers.get("turn-settled", [])):
+            for observer in list(context.observers.get(event, [])):
                 if context.closed:
                     break
                 try:
@@ -313,11 +341,11 @@ class PluginService:
                     if own_cancellation():
                         raise
                     logger.exception(
-                        "Plugin %s turn-settled observer cancelled", plugin.info.id
+                        "Plugin %s %s observer cancelled", plugin.info.id, event
                     )
                 except Exception:
                     logger.exception(
-                        "Plugin %s turn-settled observer failed", plugin.info.id
+                        "Plugin %s %s observer failed", plugin.info.id, event
                     )
 
     async def toolset_for(
@@ -356,6 +384,44 @@ class PluginService:
         if plugin:
             plugin.turn_warnings = warnings
             self.sync_warnings(plugin)
+
+    def set_code_warnings(self, plugin_id: str, warnings: list[str]) -> None:
+        plugin = self.plugins.get(plugin_id)
+        if plugin:
+            plugin.code_warnings = warnings
+            self.sync_warnings(plugin)
+
+    def admitted_for_code(self, own: frozenset[str]) -> list[AdmittedCodePlugin]:
+        """The running plugins that offer the Code agents something, in id order, each whole or not at all.
+        `own` is what the asking server already offers; a plugin tool never takes one of those names.
+        """
+        taken = {*CODE_TOOL_NAMES, *own}
+        admitted: list[AdmittedCodePlugin] = []
+        for plugin_id in sorted(self.plugins):
+            context = self.plugins[plugin_id].context
+            if context is None or context.closed:
+                continue
+            chosen = [item for item in context.contributions if "code" in item.agents]
+            if not chosen:
+                continue
+            plugin = admit_code_plugin(
+                plugin_id, context, chosen, taken, self.set_code_warnings
+            )
+            if plugin:
+                admitted.append(plugin)
+        return admitted
+
+    async def code_tools(self, own: frozenset[str]) -> list[OfferedTool]:
+        """The tools running plugins offer the Code agents at this moment (what `tools/list` answers)."""
+        return [tool for plugin in self.admitted_for_code(own) for tool in plugin.tools]
+
+    def code_instructions(self) -> str:
+        """The prompt sections running plugins add to the Code agents, ready to follow the composed prompt."""
+        return "".join(
+            f"\n\n{SECTION_SEPARATOR}\n\n{text.strip()}"
+            for plugin in self.admitted_for_code(frozenset())
+            for text in plugin.instructions
+        )
 
     async def close(self) -> None:
         """End pending starts and stops, stop every running plugin, and forget the imported code."""
@@ -467,6 +533,10 @@ class PluginService:
                 self.plugins_directory / manifest.id / "data",
                 self.plugin_message,
                 asyncio.get_running_loop(),
+                resolve_code_call=self.resolve_code_call,
+                existing_sessions=self.existing_sessions,
+                touch_activity=self.touch_activity,
+                window_count=self.window_count,
             )
             context.on_late_cleanup = partial(
                 self.schedule_late_cleanup, plugin, context

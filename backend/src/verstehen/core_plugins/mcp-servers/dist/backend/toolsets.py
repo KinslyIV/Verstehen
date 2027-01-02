@@ -2,25 +2,37 @@ import asyncio
 import logging
 import re
 import shutil
+import tempfile
 from collections.abc import Sequence
 from contextlib import AsyncExitStack
 from dataclasses import dataclass, field, replace
 from hashlib import sha256
 from os.path import expanduser
-from typing import Any, Self
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, Self, TextIO
 
-from fastmcp.client.transports import StdioTransport
 from pydantic_ai import RunContext
 from pydantic_ai.exceptions import ModelRetry, ToolFailed
-from pydantic_ai.mcp import MCPToolset
 from pydantic_ai.toolsets import AbstractToolset, CombinedToolset, WrapperToolset
 from pydantic_ai.toolsets.abstract import ToolsetTool
 
 from .settings import AgentName, Command, Server, ServerSettings, ToolInfo
 
+if TYPE_CHECKING:
+    from pydantic_ai.mcp import MCPToolset
+
 logger = logging.getLogger(__name__)
 CONNECT_TIMEOUT = 10
 IDLE_TIMEOUT = 15 * 60
+STDERR_LIMIT = 4000
+
+
+class DiscoveryError(ValueError):
+    """MCP tool discovery failure carrying captured server stderr."""
+
+    def __init__(self, message: str, details: str = ""):
+        super().__init__(message)
+        self.details = details
 
 
 def command_key(command: Command) -> tuple[str, tuple[str, ...], tuple[tuple[str, str], ...]]:
@@ -31,27 +43,89 @@ def command_key(command: Command) -> tuple[str, tuple[str, ...], tuple[tuple[str
     )
 
 
-def make_toolset(command: Command) -> MCPToolset[None]:
+async def make_toolset(
+    command: Command, *, log_file: Path | TextIO | None = None
+) -> MCPToolset[None]:
     executable = expanduser(command.command.strip())
     if not (path := shutil.which(executable, path=command.env.get("PATH"))):
         raise ValueError(
             "Executable not found. Check the command or enter its full path."
         )
+    return await asyncio.to_thread(build_toolset, path, command, log_file)
+
+
+def build_toolset(
+    path: str, command: Command, log_file: Path | TextIO | None = None
+) -> MCPToolset[None]:
+    """The first call imports the MCP client for about 2 s: run it off the event loop."""
+    from fastmcp.client.transports import StdioTransport
+    from pydantic_ai.mcp import MCPToolset
+
     transport = StdioTransport(
-        command=path, args=command.args, env=command.env, keep_alive=False
+        command=path,
+        args=command.args,
+        env=command.env,
+        keep_alive=False,
+        log_file=log_file,
     )
     return MCPToolset(transport, init_timeout=CONNECT_TIMEOUT)
 
 
+def _unwrap_error(error: BaseException) -> BaseException:
+    while isinstance(error, BaseExceptionGroup) and error.exceptions:
+        error = error.exceptions[0]
+    return error
+
+
+def _read_stderr(path: Path) -> str:
+    if not path.exists():
+        return ""
+    text = path.read_text(encoding="utf-8", errors="replace").strip()
+    if len(text) > STDERR_LIMIT:
+        return "…\n" + text[-(STDERR_LIMIT - 2) :]
+    return text
+
+
+def _last_stderr_line(stderr: str) -> str:
+    for line in reversed(stderr.splitlines()):
+        stripped = line.strip()
+        if stripped:
+            return stripped
+    return ""
+
+
+def _discovery_error(error: Exception, stderr: str) -> DiscoveryError:
+    root = _unwrap_error(error)
+    last_line = _last_stderr_line(stderr)
+    if isinstance(error, TimeoutError) or isinstance(root, TimeoutError):
+        if last_line:
+            message = f"MCP server timed out after {CONNECT_TIMEOUT} seconds: {last_line}"
+        else:
+            message = (
+                f"MCP server timed out after {CONNECT_TIMEOUT} seconds without responding."
+            )
+        return DiscoveryError(message, stderr)
+    if last_line:
+        return DiscoveryError(last_line, stderr)
+    detail = str(root).strip()
+    if detail:
+        return DiscoveryError(detail, stderr)
+    return DiscoveryError(
+        "Could not list MCP tools. Check the arguments, environment, and whether the server uses stdio.",
+        stderr,
+    )
+
+
 async def discover_tools(command: Command) -> list[ToolInfo]:
-    toolset = make_toolset(command)
-    try:
-        async with asyncio.timeout(CONNECT_TIMEOUT):
-            tools = await toolset.list_tools()
-    except Exception as error:
-        raise ValueError(
-            "Could not list MCP tools. Check the arguments, environment, and whether the server uses stdio."
-        ) from error
+    with tempfile.TemporaryDirectory(prefix="verstehen-mcp-") as tmpdir:
+        log_path = Path(tmpdir) / "stderr.log"
+        toolset = await make_toolset(command, log_file=log_path)
+        try:
+            async with asyncio.timeout(CONNECT_TIMEOUT):
+                tools = await toolset.list_tools()
+        except Exception as error:
+            stderr = _read_stderr(log_path)
+            raise _discovery_error(error, stderr) from error
     return sorted(
         (
             ToolInfo(name=tool.name, description=tool.description or "")
@@ -155,7 +229,7 @@ class ServerPool:
                     await existing.close()
             stack = AsyncExitStack()
             try:
-                toolset = make_toolset(server)
+                toolset = await make_toolset(server)
                 async with asyncio.timeout(CONNECT_TIMEOUT):
                     await stack.enter_async_context(toolset)
             except Exception:

@@ -1,3 +1,4 @@
+import gc
 import json
 import os
 import selectors
@@ -9,10 +10,18 @@ from pathlib import Path
 
 import pytest
 
+from backend.tests.shell.process_support import stop_backend
+from verstehen.local import BACKEND_FLAG
+from verstehen.pdf import CHILD_FLAG
+
 HEAVY_MODULES = (
     "acp",
     "anthropic",
     "claude_agent_sdk",
+    "cryptography",
+    "fastmcp",
+    "mcp",
+    "mcp_types",
     "openai",
     "asyncssh",
     "playwright",
@@ -54,6 +63,88 @@ with TestClient(app) as client:
 
 loaded = [name for name in {HEAVY_MODULES!r} if name in sys.modules]
 assert not loaded, f"Heavy modules loaded at startup: {{loaded}}"
+"""
+    _run_python(code, tmp_path)
+
+
+def test_pdf_success_and_native_errors_do_not_import_mupdf_in_the_app(tmp_path: Path):
+    code = """
+import os
+import sys
+from pathlib import Path
+
+from verstehen.jobs.workers.pdf_ops import probe_pdf
+from verstehen.self_check import check_pymupdf
+
+assert check_pymupdf() == "one-page PDF created, opened, and rendered"
+malformed = Path(os.environ["VERSTEHEN_DATA_DIR"]) / "malformed.pdf"
+malformed.write_bytes(b"%PDF-1.6 broken")
+try:
+    probe_pdf(malformed)
+except RuntimeError as error:
+    assert "Failed to open stream" in str(error), error
+else:
+    raise AssertionError("Malformed PDF was accepted")
+
+assert "pymupdf" not in sys.modules
+"""
+    _run_python(code, tmp_path)
+
+
+def test_chatgpt_account_listing_defers_openai_import(tmp_path: Path):
+    code = """
+import sys
+from verstehen.providers.credentials import StoredAccount
+
+account = StoredAccount(
+    id="acc-1",
+    subject="sub-1",
+    client_id="client-1",
+    access_token="tok",
+    refresh_token="ref",
+    scope="openid chatgpt.tokens.use.direct",
+)
+assert account.plan_usage_reason() is None
+assert StoredAccount(
+    id="acc-2",
+    subject="sub-2",
+    client_id="client-1",
+    access_token="tok",
+    refresh_token="ref",
+    scope="openid",
+).plan_usage_reason() is not None
+assert "openai" not in sys.modules
+"""
+    _run_python(code, tmp_path)
+
+
+def test_enabling_mcp_servers_defers_the_mcp_client_until_a_connection(
+    tmp_path: Path,
+):
+    code = f"""
+import asyncio
+import sys
+from pathlib import Path
+
+from verstehen.plugins.core import CORE_PLUGINS
+from verstehen.plugins.service import PluginService
+from verstehen.store.plugins import PluginsStore
+
+async def scenario():
+    data = Path({str(tmp_path)!r})
+    service = PluginService(
+        PluginsStore(data), data / "plugins", "0.2.0", True,
+        lambda: None, lambda *_: None, core_plugins=CORE_PLUGINS,
+    )
+    await service.discover()
+    await service.set_enabled("mcp-servers", True)
+    await service.settled()
+    assert isinstance(await service.call("mcp-servers", "get_servers", None), dict)
+    await service.close()
+
+asyncio.run(scenario())
+loaded = [name for name in ("fastmcp", "pydantic_ai.mcp") if name in sys.modules]
+assert not loaded, f"Loaded at plugin activation: {{loaded}}"
 """
     _run_python(code, tmp_path)
 
@@ -177,19 +268,24 @@ def test_the_desktop_window_loads_heavy_modules_on_first_use(
         "VERSTEHEN_SPA_DIR": str(spa),
         "QT_QPA_PLATFORM": "offscreen",
         "QTWEBENGINE_CHROMIUM_FLAGS": "--disable-gpu --no-sandbox",
+        "VERSTEHEN_IDLE_MINUTES": "0.05",
     }
-    result = subprocess.run(
-        [sys.executable, str(probe), *HEAVY_MODULES],
-        env=env,
-        capture_output=True,
-        text=True,
-        timeout=60,
-        check=False,
-    )
+    try:
+        result = subprocess.run(
+            [sys.executable, str(probe), *HEAVY_MODULES],
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=False,
+        )
+    finally:
+        stop_backend(tmp_path / "data")
     assert result.returncode == 0, result.stderr
     assert json.loads(result.stdout.splitlines()[-1]) == {
         "qt_loaded": True,
         "heavy_at_startup": [],
+        "server_in_window": [],
         "rendered_png": True,
         "resvg_loaded_on_use": True,
     }
@@ -220,6 +316,63 @@ def test_the_packaged_desktop_refuses_server_mode_and_says_where_it_runs(
     assert "no server mode" in result.stderr
 
 
+def test_the_packaged_pdf_process_starts_without_the_app_modules():
+    packaging = Path(__file__).parents[2] / "packaging"
+    code = """
+import sys
+import entrypoint
+import verstehen.pdf.child
+print([name for name in ("pydantic", "aiosqlite", "PySide6") if name in sys.modules])
+"""
+    result = subprocess.run(
+        [sys.executable, "-c", code],
+        cwd=packaging,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=True,
+    )
+    assert result.stdout.strip() == "[]"
+
+
+def test_the_backend_process_starts_without_qt(tmp_path: Path):
+    packaging = Path(__file__).parents[2] / "packaging"
+    code = f"""
+import sys
+sys.path.insert(0, {str(packaging)!r})
+import entrypoint
+import verstehen.local.server
+import verstehen.app
+
+loaded = [name for name in sys.modules if name.startswith(("PySide6", "shiboken"))]
+assert not loaded, loaded
+"""
+    _run_python(code, tmp_path)
+
+
+@pytest.mark.parametrize(
+    ("first_argument", "blocked"),
+    [(BACKEND_FLAG, True), (CHILD_FLAG, True), ("desktop", False)],
+)
+def test_the_packaged_apps_hook_keeps_qt_out_of_its_child_processes(
+    first_argument: str, blocked: bool, tmp_path: Path
+):
+    hook = Path(__file__).parents[2] / "packaging" / "child_hook.py"
+    code = f"""
+import importlib, runpy, sys
+sys.argv = ["verstehen", {first_argument!r}]
+runpy.run_path({str(hook)!r})
+try:
+    importlib.import_module("PySide6.QtCore")  # what PyInstaller's own hook does
+except ImportError:
+    blocked = True
+else:
+    blocked = False
+assert blocked is {blocked}
+"""
+    _run_python(code, tmp_path)
+
+
 def test_the_desktop_app_loads_and_serves_without_playwright(tmp_path: Path):
     code = f"""
 import sys
@@ -235,8 +388,8 @@ from fastapi.testclient import TestClient
 from verstehen.app import create_app
 from verstehen.config import Settings
 import verstehen.desktop.demo_runner
-import verstehen.desktop.server
 import verstehen.desktop.shell
+import verstehen.local.server
 
 token = "test-token-" * 8
 settings = Settings(Path({str(tmp_path)!r}), desktop=True, token=token)
@@ -320,5 +473,48 @@ sys.modules["verstehen.cli"] = types.SimpleNamespace(main=seen.append)
 runpy.run_module("verstehen.desktop", run_name="__main__")
 (arguments,) = seen
 assert (arguments.command, arguments.self_check, arguments.port) == ("desktop", True, "0")
+"""
+    _run_python(code, tmp_path)
+
+
+def test_the_server_start_defers_the_function_model(tmp_path: Path):
+    code = """
+import sys
+import verstehen.app
+
+assert "pydantic_ai.models.function" not in sys.modules
+"""
+    _run_python(code, tmp_path)
+
+
+def test_the_collector_is_paused_while_the_app_loads_and_on_again_after_a_failure(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    from verstehen.local import server
+
+    seen = []
+
+    def broken_import(name: str) -> None:
+        seen.append((name, gc.isenabled()))
+        raise ImportError("broken")
+
+    monkeypatch.setattr(server.importlib, "import_module", broken_import)
+    with pytest.raises(ImportError):
+        server.load_app()
+    assert seen == [("verstehen.app", False)]
+    assert gc.isenabled()
+
+
+def test_the_desktop_starts_the_backend_before_it_imports_qt(tmp_path: Path):
+    code = """
+import sys
+import types
+from verstehen.desktop import backend_link, launch
+
+qt_loaded = []
+backend_link.BackendLink.begin = lambda self: qt_loaded.append("PySide6" in sys.modules)
+sys.modules["verstehen.desktop.shell"] = types.SimpleNamespace(run_desktop=lambda link: 0)
+assert launch.launch_desktop() == 0
+assert qt_loaded == [False]
 """
     _run_python(code, tmp_path)

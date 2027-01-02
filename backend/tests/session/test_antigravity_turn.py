@@ -478,9 +478,17 @@ def test_an_idle_conversation_is_closed(tmp_path: Path, fake_agy):
     async def scenario():
         async with running_app(tmp_path, fake_agy(), idle_seconds=0.2) as app:
             session_id = await new_chat(app)
-            await say(app, session_id, "SAY one")
             service = app.state.antigravity_service
-            conversation = service.conversations[session_id]
+            started = []
+            start = service.start
+
+            async def recording(*args, **kwargs):
+                started.append(await start(*args, **kwargs))
+                return started[-1]
+
+            service.start = recording
+            await say(app, session_id, "SAY one")
+            (conversation,) = started
             await eventually(lambda: asyncio.sleep(0, not service.conversations))
             assert conversation.agy.process is not None
             await asyncio.wait_for(conversation.agy.process.wait(), 5)

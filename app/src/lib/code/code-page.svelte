@@ -5,6 +5,7 @@
 </script>
 
 <script lang="ts">
+	import { ABORTED } from '#lib/abort.js';
 	import { onMount } from 'svelte';
 	import { Popover } from 'bits-ui';
 	import { Columns2, Plus, Rows2, Terminal, X } from '@lucide/svelte';
@@ -150,7 +151,7 @@
 	let restoreAbort: AbortController | undefined;
 
 	async function restore() {
-		restoreAbort?.abort();
+		restoreAbort?.abort(ABORTED);
 		const abort = new AbortController();
 		restoreAbort = abort;
 		restoreError = null;
@@ -204,7 +205,7 @@
 			unmountSession();
 			for (const name of events) window.removeEventListener(name, coverageEvent);
 			disposed = true;
-			restoreAbort?.abort();
+			restoreAbort?.abort(ABORTED);
 			panel?.setCodeControls?.(null);
 			panel?.setCodeFilesAvailable?.(false);
 		};

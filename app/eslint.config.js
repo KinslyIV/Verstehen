@@ -9,6 +9,21 @@ import ts from 'typescript-eslint';
 
 const gitignorePath = path.resolve(import.meta.dirname, '.gitignore');
 
+const bareAbort = {
+	selector: "CallExpression[callee.property.name='abort'][arguments.length=0]",
+	message:
+		"Pass ABORTED from '#lib/abort.js': abort() without a reason records the caller's stack, which pins its DOM."
+};
+
+const nativeSelect = {
+	selector: [
+		"SvelteElement[name.name='select']",
+		"CallExpression[callee.property.name='createElement'][arguments.0.value='select']",
+		"CallExpression[callee.property.value='createElement'][arguments.0.value='select']"
+	].join(', '),
+	message: 'Use #lib/components/ui/select/ in Svelte or ctx.ui.mountSelect in plugins.'
+};
+
 export default defineConfig(
 	includeIgnoreFile(gitignorePath),
 	globalIgnores(['android/']),
@@ -96,6 +111,10 @@ export default defineConfig(
 		}
 	},
 	{
+		files: ['src/lib/api/**/*.{ts,js,svelte}'],
+		rules: { 'no-restricted-syntax': ['error', bareAbort, nativeSelect] }
+	},
+	{
 		files: ['src/**/*.{ts,js,svelte}'],
 		ignores: ['src/lib/api/**'],
 		rules: {
@@ -108,6 +127,8 @@ export default defineConfig(
 			],
 			'no-restricted-syntax': [
 				'error',
+				bareAbort,
+				nativeSelect,
 				{
 					selector:
 						"MemberExpression[property.name='fetch'], MemberExpression[computed=true][property.value='fetch']",
@@ -120,11 +141,15 @@ export default defineConfig(
 		// Needs the app stylesheet so Tailwind layout applies in the browser test.
 		files: [
 			'src/lib/files/pdf-viewer.svelte.test.ts',
+			'src/lib/jobs/lesson-demo-docking.svelte.test.ts',
+			'src/lib/jobs/lesson-demos.svelte.test.ts',
+			'src/lib/plugins/plugin-panel.svelte.test.ts',
 			'src/lib/questions/answered-card.svelte.test.ts',
 			'src/lib/questions/dock-height.svelte.test.ts',
 			'src/lib/questions/question-layout.svelte.test.ts',
 			'src/lib/components/session-list.svelte.test.ts',
-			'src/lib/components/session-thread.svelte.test.ts'
+			'src/lib/components/session-thread.svelte.test.ts',
+			'src/lib/session/deferred-row.svelte.test.ts'
 		],
 		rules: { 'boundaries/dependencies': 'off' }
 	}

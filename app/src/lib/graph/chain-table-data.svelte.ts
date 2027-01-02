@@ -1,3 +1,4 @@
+import { ABORTED } from '#lib/abort.js';
 import {
 	deleteSources,
 	getGraph,
@@ -82,6 +83,6 @@ export class ChainTableData {
 	}
 
 	dispose(): void {
-		this.lifetime.abort();
+		this.lifetime.abort(ABORTED);
 	}
 }

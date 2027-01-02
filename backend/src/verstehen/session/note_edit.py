@@ -31,7 +31,7 @@ from verstehen.store.entries import EntriesStore
 from verstehen.store.folder_files import FolderFilesStore
 from verstehen.store.sessions import Session, SessionsStore
 from verstehen.store.usage import UsageStore
-from verstehen.teaching.compaction import COMPACTION_RESERVE_TOKENS, text_chars
+from verstehen.teaching.compaction import context_budget, text_chars
 
 MAX_INSTRUCTION_CHARS = 4_000
 MAX_SELECTION_CHARS = 50_000
@@ -206,7 +206,7 @@ class NoteEditService:
         messages = edit_messages(input)
         if resolved.context_limit is not None and request_tokens(
             instructions, messages
-        ) > max(1, resolved.context_limit - COMPACTION_RESERVE_TOKENS):
+        ) > context_budget(resolved.context_limit):
             return Refused(400, {"error": CONTEXT_ERROR})
         return self.stream(usage_owner, resolved, instructions, messages)
 
@@ -286,6 +286,10 @@ class NoteEditService:
             if error
             else NoteEditEvent(type="done", text=text)
         )
+
+    @property
+    def busy(self) -> bool:
+        return bool(self.tasks)
 
     async def close(self) -> None:
         tasks = list(self.tasks)

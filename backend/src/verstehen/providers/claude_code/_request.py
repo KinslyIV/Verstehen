@@ -71,27 +71,14 @@ def catalog(tools: list[ToolDefinition]) -> tuple[list[ToolDefinition], dict[str
     return catalog, names
 
 
-def tool_blocks(content: JsonValue) -> Iterator[dict[str, JsonValue]]:
-    if not isinstance(content, list):
-        return
-    for block in content:
-        if not isinstance(block, dict):
-            continue
-        kind = block.get("type")
-        if kind in ("tool_use", "tool_reference"):
-            yield block
-        elif kind in ("tool_addition", "tool_removal"):
-            yield from tool_blocks([block.get("tool")])
-        elif kind == "tool_result":
-            yield from tool_blocks(block.get("content"))
-
-
-def tool_name_key(block: dict[str, JsonValue]) -> str:
-    return (
-        "tool_name"
-        if block.get("type") == "tool_reference" and "tool_name" in block
-        else "name"
-    )
+def tool_uses(
+    messages: list[dict[str, JsonValue]],
+) -> Iterator[dict[str, JsonValue]]:
+    for message in messages:
+        content = message.get("content")
+        for block in content if isinstance(content, list) else []:
+            if isinstance(block, dict) and block.get("type") == "tool_use":
+                yield block
 
 
 def prepare(
@@ -119,10 +106,7 @@ def prepare(
             )
         )
     manifest, names = catalog(definitions)
-    historical: set[str] = set()
-    for message in messages:
-        for block in tool_blocks(message.get("content")):
-            historical.add(text_value(block.get(tool_name_key(block))))
+    historical = {text_value(block.get("name")) for block in tool_uses(messages)}
     _, all_names = catalog(
         [
             ToolDefinition(name=name)
@@ -130,14 +114,9 @@ def prepare(
         ]
     )
     forward = {original: alias for alias, original in all_names.items()}
-    for message in messages:
-        for block in tool_blocks(message.get("content")):
-            key = tool_name_key(block)
-            block[key] = forward[text_value(block.get(key))]
+    for block in tool_uses(messages):
+        block["name"] = forward[text_value(block.get("name"))]
     result: dict[str, JsonValue] = {**body, "messages": [*messages]}
-    choice = result.get("tool_choice")
-    if isinstance(choice, dict) and choice.get("type") == "tool":
-        choice["name"] = forward[text_value(choice.get("name"))]
     return result, manifest, names
 
 

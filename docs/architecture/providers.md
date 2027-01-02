@@ -1,6 +1,6 @@
 # Providers and models
 
-Owns where model calls go: accounts (Claude Code, Google Antigravity, Codex, and any number of ChatGPT accounts), the model
+Owns where model calls go: accounts (Claude Code, Google Antigravity, Codex, ChatGPT accounts, and desktop custom endpoints), the model
 catalog, the three slots and the role map, model resolution, background consent, per-call usage,
 and the fake model used by tests and verify flows.
 
@@ -19,12 +19,12 @@ Backend, `backend/src/verstehen/providers/`:
 | `catalog_store.py` | `AccountCatalog` and `ModelCatalogStore`: each account's last-known safe model list in `<data dir>/model-catalog.json` |
 | `service.py` | `ProviderService`: settings, the saved catalog read, the account refresh, the default Main pick |
 | `usage.py` | `UsageModel`: wraps every request, saves a `usage` row per call through `UsageStore` |
-| `claude_code/` | `ClaudeCodeAccountAdapter` and binary discovery (`binary.py`), plus the vendored `ClaudeCodeModel` (`model.py`, `_transport.py`, `_request.py`; see `VENDORED.md`) |
+| `claude_code/` | `ClaudeCodeAccountAdapter` and binary discovery (`binary.py`), plus `ClaudeCodeModel`, a plain Pydantic AI `Model` that never loads the `anthropic` SDK (`model.py`; `_messages.py`, `_response.py`, `_schema.py` for its history, reply and tool schemas) over the vendored transport (`_transport.py`, `_request.py`; see `VENDORED.md`) |
 | `chatgpt/` | `ChatGPTAccountAdapter` (with each account's model list cached for the process's lifetime), the lazily loaded provider/model wrappers (`client.py`: `AccountProvider`, `AccountModel`, `catalog_model`), the browser sign-in (`ChatGPTSignInService`), the credential source |
 | `antigravity/` | `AntigravityAccountAdapter` (account states, the catalog grouped from `agy`'s model list), `binary.py` (`agy` on `PATH` or `~/.local/bin`), `client.py` (`AgyProcess`: one `agy acp` process over ACP stdio, the only place that imports the `acp` package), `model.py` (`AntigravityModel`, requests without tools), `render.py` (history as a labelled transcript) |
 | `codex/` | `CodexAccountAdapter` & `CodexSignInService` (private `<data dir>/codex/` `CODEX_HOME`, single `codex` account, device-code sign-in, all three slots), `binary.py` (`codex` discovery and version states), `catalog.py` (patched `verstehen-models.json` with unpatched context limits), `client.py` (one multiplexed `codex app-server` process, generation-tracked restarts), `model.py` (`CodexModel`, stateful held-call model in Pydantic AI's normal loop), `conversations.py` (explicit session-owned thread pool), `render.py` (structured Responses items & fingerprints), `errors.py` |
-| `images.py` | `trim_images_to_budget` (30 MiB newest-first image budget, shared by ChatGPT and Codex) |
-| `credentials.py` | `CredentialsStore`: the private atomic `<data dir>/credentials.json` (0600) for ChatGPT tokens and search keys |
+| `images.py` | `trim_images_to_budget` (30 MiB newest-first image budget, shared by ChatGPT, Codex and custom endpoints) |
+| `credentials.py` | `CredentialsStore`: the private atomic `<data dir>/credentials.json` (0600) for ChatGPT tokens, custom endpoints and their keys, and search keys |
 | `search_keys.py` | Tavily and Brave key status and storage |
 | `fake.py` | `FakeAccountAdapter` and the scripted streaming model, enabled only by `VERSTEHEN_FAKE_MODEL_SCRIPT` |
 | `events.py` | `log_provider_event`, raw events to the log when `VERSTEHEN_PROVIDER_EVENTS=1` |
@@ -97,9 +97,11 @@ manual refresh), `components/settings-accounts.svelte`, `components/codex-accoun
   `sonnet`, `haiku`, `fable`, with versioned display names read from CLI init metadata (falling back
   to `Claude Opus` / `Claude Sonnet` / `Claude Haiku` / `Claude Fable`). The system prompt is only our instructions, and our code always passes the
   full lockdown options (including `permission_mode="default"` so a user's `defaultMode` cannot break sessions). Context limits come only from the CLI's runtime report. Version
-  detection accepts four-part and `claude`-prefixed versions. A refusal ends the stream with its
-  `stop_details` category and explanation, ahead of any later result or process error. The Claude
-  Code login is personal use only; Verstehen is never distributed with it.
+  detection accepts four-part and `claude`-prefixed versions. Claude accepts only `[a-zA-Z0-9_-]` in tool call ids, so `_messages.py` sends any other id (ChatGPT's and imported lessons' `call|item`) as a hash of it, the same for the call and its result; valid ids and the stored history are unchanged. A refusal ends the stream with its
+  `stop_details` category and explanation, ahead of any later result or process error. An `error`
+  event that cuts a reply short fails it with the provider's message, and a passed idle or total
+  deadline says which. The Claude Code login is personal use only; Verstehen is never distributed
+  with it.
 - **ChatGPT** uses Pydantic AI's `openai-chatgpt` provider: browser OAuth on the loopback port
   1455, one pending sign-in at a time, five-minute expiry. Models come from the account's
   `/v1/models`. The adapter accepts visible `models` entries and the public API's `data` list,
@@ -174,6 +176,15 @@ manual refresh), `components/settings-accounts.svelte`, `components/codex-accoun
   already appeared (while letting non-streamed background calls retry invisibly). Fake-script mode
   exposes Codex only when `VERSTEHEN_CODEX_COMMAND` is set; offline pytest blocks host `codex`
   discovery via `no_real_codex`.
+- **Live voice** uses the signed-in Codex account independently of the lesson model.
+  `codex/live.py` starts a separate ephemeral thread with no Verstehen tools, no web search
+  and no Codex startup context. The experimental V3 `thread/realtime/start` call carries a WebRTC
+  offer, voice instructions and redacted lesson and Side Chat context. On 0.180.0, client-managed
+  handoffs suppress the internal Codex turn's output. Codex still routes the delegation to that
+  turn, which can consume allowance. Verstehen handles the delegation once in Side Chat.
+  `appendText` with developer role carries quiet updates and `appendSpeech` returns the consultation
+  to the voice model. The app-server protocol exposes no dedicated Live usage report. Cleanup stops
+  realtime, interrupts pending work and unsubscribes. See [Live voice](sidechat.md#live-voice).
 - **Context limit:** the runtime report, then Pydantic AI's model data, else unknown. The user never
   enters it.
 
@@ -184,6 +195,42 @@ manual refresh), `components/settings-accounts.svelte`, `components/codex-accoun
 - Tables: `usage`, one row per billed call, keyed by an app-generated request id.
 - File: `model-catalog.json` (0600, atomic) holds the saved catalog; it syncs nowhere.
 - Credentials: `credentials.json` only; never in SQLite, never returned unmasked.
+
+## Custom endpoints
+
+`providers/custom/` adapts each saved endpoint to a separate `custom:<uuid>` account. The
+desktop `/api/accounts/custom` routes edit a private atomic record in `credentials.json`
+containing the address, optional key, typed model IDs, discovery snapshot, model selection, and
+corrections.
+The settings component receives only the key's presence. The routes refuse server mode.
+Requests use direct HTTP connections and omit OpenAI environment headers.
+
+Adding or saving probes `GET <base>/models` with a 15-second, 8 MiB, 10,000-row limit.
+Authentication failures, redirects, and limit violations prevent saving. Other failures
+can fall back to typed IDs and, at the same address, the last discovery snapshot. A list
+without any context size is completed from `GET <base>/models?client_version=1`, the
+Codex-format list where CLIProxyAPI reports sizes; its failure is ignored. A change
+of address drops the saved key and corrections. Corrections can be saved offline.
+
+New endpoints with at most ten models enable every model. Larger lists enable only typed IDs.
+A saved record with an absent or null selection enables all models, including ones discovered on
+later edits at the same address. Explicit selections keep IDs still listed and enable newly typed
+IDs. Changing the address applies the new-endpoint defaults.
+
+Enabled models appear in Main, Cheap, and Vision menus. Existing picks can use any listed model,
+and every model is unpriced. Context comes from a
+correction, reported metadata, or the 8,192 default. Small contexts reserve at most half
+for compaction. Thinking support comes from reported metadata or a correction. Dispatch uses
+a conservative Chat Completions profile and identifies responses by a stored reasoning identity and model. Editing the address rotates
+the reasoning identity while keeping saved picks. There is one background
+consent switch and no native web search. Changes invalidate the endpoint's catalog entry and
+the UI coalesces background refreshes and reuses other providers' caches.
+Dispatch always resolves against the current endpoint record. Settings uses a
+searchable checklist with All and Enabled views and up to 100 matching rows. Clicking a model
+opens its context and thinking settings, and unsaved context corrections survive filtering,
+collapsing, and changing the enabled selection. Selection changes appear immediately and save
+serially per endpoint, continuing after the learner leaves Accounts. If a save fails, the open
+checklist restores the last confirmed selection.
 
 ## Traps found in M1–M9
 
@@ -199,7 +246,8 @@ manual refresh), `components/settings-accounts.svelte`, `components/codex-accoun
 - **Claude Code has no native web search through the adapter.** With the search engine set to
   Native, Claude Code research uses Tavily, then Brave; an explicitly chosen keyed engine is used
   as chosen.
-- **Fake-script mode exposes only the fake adapter**, so offline runs never probe the host CLI.
+- **Fake-script mode exposes the fake and desktop custom adapters**, with Antigravity and Codex
+  available only when explicitly configured for the run.
 - **ChatGPT reasoning needs its Responses item id and encrypted signature** to be replayed as
   reasoning. Both are saved and resent only to the same provider and model ([session](session.md)).
 - **The real sign-in and Claude Code discovery were never checked on the laptop.** Open; see the

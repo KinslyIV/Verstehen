@@ -1,7 +1,10 @@
 """Serves marimo's and the math renderers' files, with CDN URLs pointed at local copies."""
 
 import os
+import secrets
 import sys
+from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 
 from starlette.staticfiles import StaticFiles
@@ -73,3 +76,31 @@ class SharedStatic(StaticFiles):
             "public, max-age=31536000, immutable" if public else "no-store"
         )
         return response
+
+
+@dataclass(frozen=True)
+class PageAssets:
+    """Where a notebook page finds marimo's and the math files; the tag is new on every run."""
+
+    asset_root: str
+    math_root: str
+    marimo_files: Callable[[bool], SharedStatic]
+    math_files: Callable[[bool], SharedStatic]
+
+
+def page_assets(math_dir, scratch):
+    """The files a notebook page loads; `scratch` is where the patched scripts are written."""
+    import marimo
+
+    tag = f"{marimo.__version__}-{secrets.token_hex(6)}"
+    asset_root, math_root = f"/lh-assets/marimo-{tag}", f"/lh-assets/math-{tag}"
+    static_dir = Path(marimo.__file__).parent / "_static"
+    replaced = localized_scripts(static_dir, scratch, math_root)
+
+    def marimo_files(immutable):
+        return SharedStatic(static_dir, immutable=immutable, replaced=replaced)
+
+    def math_files(immutable):
+        return SharedStatic(math_dir, immutable=immutable, check_dir=False)
+
+    return PageAssets(asset_root, math_root, marimo_files, math_files)

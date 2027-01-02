@@ -1,3 +1,5 @@
+import { ABORTED } from '#lib/abort.js';
+import { scheduleCleanup } from '#lib/layout/idle-cleanup.js';
 import {
 	ApiError,
 	askSideChat,
@@ -19,6 +21,7 @@ import { isLeaving } from '#lib/session/leaving-sessions.js';
 import { ComposerImages } from '#lib/session/composer-images.svelte.js';
 import { unsentLoss, type Unsent } from '#lib/session/revert-losses.js';
 import { changedSince, joinTexts, type FieldWork } from '#lib/session/restored-input.js';
+import { LiveVoice } from './live-voice.svelte.js';
 import { canRetry, hasHistory } from './thread.js';
 
 interface Connection {
@@ -57,11 +60,15 @@ export class SideChatFeed {
 	offCurrent = $derived.by(() => this.segmentId !== undefined && this.segmentId !== this.current());
 	canClose = $derived(this.openSegment !== undefined || this.pendingQuote !== undefined);
 	canRetryAnswer = $derived(!this.answering && canRetry(this.messages));
+	/** The live voice conversation; it ends with the feed. */
+	readonly voice: LiveVoice;
 	private imageDrafts: Record<string, ComposerImages> = {};
 	private threadsLoaded = false;
 	/** Thread id → the question being sent there; it is not saved as a draft meanwhile. */
 	private sending = $state.raw<Record<string, string>>({});
-	private shareSaves: Record<string, { confirmed: boolean; wanted: boolean }> = {};
+	private shareSaves = $state.raw<
+		Record<string, { confirmed: boolean; wanted: boolean; settled: Promise<void> }>
+	>({});
 	private connection?: Connection;
 	private lifetime = new AbortController();
 	private revision = 0;
@@ -82,6 +89,7 @@ export class SideChatFeed {
 		private working: () => string,
 		saved?: SideDrafts
 	) {
+		this.voice = new LiveVoice(sessionId, () => this.reloadAfterLive());
 		for (const [threadId, { text, images, share }] of Object.entries(saved?.threads ?? {})) {
 			this.drafts = { ...this.drafts, [threadId]: text };
 			if (share !== undefined) this.pendingShare = { ...this.pendingShare, [threadId]: share };
@@ -162,7 +170,10 @@ export class SideChatFeed {
 
 	setShareWithTutor(value: boolean): void {
 		if (this.thread) void this.saveShare(this.thread.id, value);
-		else if (this.threadId) this.pendingShare = { ...this.pendingShare, [this.threadId]: value };
+		else if (this.threadId && this.segmentId) {
+			this.voice.setShare(this.segmentId, value);
+			this.pendingShare = { ...this.pendingShare, [this.threadId]: value };
+		}
 	}
 
 	/** Send the draft with the viewed thread's attached images (or `explicitImages`); the draft and
@@ -197,6 +208,33 @@ export class SideChatFeed {
 		return asked;
 	}
 
+	get canStartLive(): boolean {
+		const segment = this.current();
+		return (
+			segment !== null &&
+			!this.shareSaves[this.threadIdFor(segment)] &&
+			this.voice.status === 'idle'
+		);
+	}
+
+	startLive(): Promise<void> {
+		const segmentId = this.current();
+		if (!segmentId || !this.canStartLive) return Promise.resolve();
+		const threadId = this.threadIdFor(segmentId);
+		const shareWithTutor =
+			this.threads.find((thread) => thread.id === threadId)?.share_with_tutor ??
+			this.pendingShare[threadId] ??
+			true;
+		return this.voice.start({
+			segmentId,
+			shareWithTutor,
+			shares: Object.fromEntries(
+				Object.entries(this.pendingShare).map(([id, value]) => [id.slice('side_'.length), value])
+			),
+			pendingShares: () => Object.values(this.shareSaves).map((save) => save.settled)
+		});
+	}
+
 	retry(): Promise<boolean> {
 		return this.ask('', true);
 	}
@@ -217,7 +255,7 @@ export class SideChatFeed {
 				? previous.requestId
 				: `ask_${crypto.randomUUID().replaceAll('-', '')}`;
 		this.uncertain = { segment, text, quote, imageKey, requestId };
-		this.connection?.controller.abort();
+		this.connection?.controller.abort(ABORTED);
 		this.connection = undefined;
 		this.revision++;
 		this.errors = withoutKey(this.errors, threadId);
@@ -337,7 +375,7 @@ export class SideChatFeed {
 			throw error;
 		}
 		if (this.connection?.threadId === threadId) {
-			this.connection.controller.abort();
+			this.connection.controller.abort(ABORTED);
 			this.connection = undefined;
 		}
 		this.uncertain = undefined;
@@ -347,6 +385,13 @@ export class SideChatFeed {
 		this.restoreReverted();
 		await this.refresh();
 		return null;
+	}
+
+	/** A saved call makes its thread, so the unsaved thread's Send to main choice is spent. */
+	private async reloadAfterLive(): Promise<void> {
+		await this.refresh();
+		for (const { anchor } of this.threads)
+			this.pendingShare = withoutKey(this.pendingShare, `side_${anchor.entry_id}`);
 	}
 
 	private workIn(threadId: string): FieldWork {
@@ -414,8 +459,9 @@ export class SideChatFeed {
 	}
 
 	dispose(): void {
-		this.lifetime.abort();
-		this.connection?.controller.abort();
+		this.lifetime.abort(ABORTED);
+		this.voice.dispose();
+		this.connection?.controller.abort(ABORTED);
 		for (const draft of Object.values(this.imageDrafts)) draft.clear();
 		this.imageDrafts = {};
 	}
@@ -439,6 +485,11 @@ export class SideChatFeed {
 	private async saveShare(threadId: string, value: boolean): Promise<void> {
 		this.pendingShare = withoutKey(this.pendingShare, threadId);
 		this.errors = withoutKey(this.errors, threadId);
+		const segment = this.threads.find((thread) => thread.id === threadId)?.anchor.entry_id;
+		if (segment && this.voice.setShare(segment, value)) {
+			this.showShare(threadId, value);
+			return;
+		}
 		const existing = this.shareSaves[threadId];
 		if (existing) {
 			existing.wanted = value;
@@ -446,8 +497,9 @@ export class SideChatFeed {
 			return;
 		}
 		const confirmed = this.threads.find((known) => known.id === threadId)?.share_with_tutor ?? true;
-		const save = { confirmed, wanted: value };
-		this.shareSaves[threadId] = save;
+		const { promise: settled, resolve } = Promise.withResolvers<void>();
+		const save = { confirmed, wanted: value, settled };
+		this.shareSaves = { ...this.shareSaves, [threadId]: save };
 		this.showShare(threadId, value);
 		try {
 			while (save.wanted !== save.confirmed) {
@@ -460,13 +512,15 @@ export class SideChatFeed {
 					if (this.lifetime.signal.aborted) return;
 					if (save.wanted === target) {
 						this.showShare(threadId, save.confirmed);
+						if (segment) this.voice.setShare(segment, save.confirmed);
 						this.fail(threadId, error);
 						return;
 					}
 				}
 			}
 		} finally {
-			delete this.shareSaves[threadId];
+			this.shareSaves = withoutKey(this.shareSaves, threadId);
+			resolve();
 		}
 	}
 
@@ -487,14 +541,14 @@ export class SideChatFeed {
 	private attachViewed(): void {
 		if (this.threadId && this.threadId in this.live) this.attach(this.threadId);
 		else if (this.connection && this.connection.threadId !== this.threadId) {
-			this.connection.controller.abort();
+			this.connection.controller.abort(ABORTED);
 			this.connection = undefined;
 		}
 	}
 
 	private attach(threadId: string): void {
 		if (this.connection?.threadId === threadId) return;
-		this.connection?.controller.abort();
+		this.connection?.controller.abort(ABORTED);
 		const connection = { threadId, controller: new AbortController() };
 		this.connection = connection;
 		void this.consume(connection);
@@ -508,7 +562,7 @@ export class SideChatFeed {
 		try {
 			while (!terminal && !controller.signal.aborted) {
 				const run = new AbortController();
-				const stopRun = () => run.abort();
+				const stopRun = () => run.abort(ABORTED);
 				const stopOnResume = live.onResume(stopRun);
 				controller.signal.addEventListener('abort', stopRun);
 				try {
@@ -557,6 +611,7 @@ export class SideChatFeed {
 		} else if (event.type === 'done') {
 			this.live = withoutKey(this.live, threadId);
 			this.errors = withoutKey(this.errors, threadId);
+			scheduleCleanup();
 		} else if (event.type === 'error') {
 			this.live = withoutKey(this.live, threadId);
 			this.errors = { ...this.errors, [threadId]: event.error ?? 'The side answer failed.' };
