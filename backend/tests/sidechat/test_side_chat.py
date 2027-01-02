@@ -882,14 +882,18 @@ def test_oversized_lesson_is_refused_and_unknown_context_limit_skips_check(
     asyncio.run(scenario())
 
 
-def test_helper_has_no_tools_uses_session_model_and_side_question_script_role(
+def test_helper_has_lesson_tools_and_uses_the_session_model_and_side_question_role(
     tmp_path: Path,
 ):
     async def scenario():
         seen = []
 
         async def stream(messages: list[ModelMessage], info: AgentInfo):
-            assert info.function_tools == [] and info.output_tools == []
+            assert {tool.name for tool in info.function_tools} == {
+                "read_lesson",
+                "read_side_history",
+            }
+            assert info.output_tools == []
             assert info.model_request_parameters.native_tools == []
             assert script_role.get() == "sideQuestion"
             assert info.model_request_parameters.thinking == "medium"

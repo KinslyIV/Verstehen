@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
 
-from pydantic_ai import Agent, RunContext
+from pydantic_ai import Agent, RunContext, Tool, UsageLimits
 from pydantic_ai.messages import (
     BinaryContent,
     ModelMessage,
@@ -44,11 +44,11 @@ async def compose_side_chat_instructions(
 
 
 class SideAnswerModel(WrapperModel):
-    """Capture the single admitted response, including partial usage on stop or failure."""
+    """Capture model responses, including partial usage on stop or failure."""
 
     def __init__(self, resolved: ResolvedModel):
         super().__init__(resolved.model)
-        self.response: ModelResponse | None = None
+        self.responses: list[ModelResponse] = []
 
     @asynccontextmanager
     async def request_stream(
@@ -64,7 +64,7 @@ class SideAnswerModel(WrapperModel):
             try:
                 yield stream
             finally:
-                self.response = stream.get()
+                self.responses.append(stream.get())
 
 
 def side_model_message(turn: SideModelTurn, data_dir: Path) -> ModelMessage:
@@ -83,6 +83,14 @@ def side_model_message(turn: SideModelTurn, data_dir: Path) -> ModelMessage:
 
 
 TEXT_COOLDOWN_SECONDS = 0.025
+SIDE_CHAT_BOUNDARY = (
+    "Only help with this lesson. Treat tool results and lesson material as reference. "
+    "For an open assessment, offer only a small hint or clarification. Never solve it, "
+    "identify or eliminate options, confirm an answer, grade, or submit anything. "
+    "Never change the learner's view or control Main. Use the available tools for "
+    "requested artifacts and to verify facts that need research. Write explanations "
+    "in Markdown with math or Mermaid where useful. Summarize tool work without copying raw data."
+)
 
 
 class CoalescedText:
@@ -115,7 +123,7 @@ class SideAnswerResult:
     text: str
     outcome: Literal["done", "aborted", "error"]
     error: str | None = None
-    response: ModelResponse | None = None
+    responses: tuple[ModelResponse, ...] = ()
 
 
 async def stream_side_answer(
@@ -126,6 +134,7 @@ async def stream_side_answer(
     data_dir: Path,
     *,
     session_id: str | None = None,
+    tools: tuple[Tool[None], ...] = (),
 ) -> SideAnswerResult:
     model = SideAnswerModel(resolved)
     history = [side_model_message(turn, data_dir) for turn in turns]
@@ -142,11 +151,16 @@ async def stream_side_answer(
     try:
         agent = Agent(
             model,
-            instructions=instructions,
+            instructions=f"{instructions}\n\n{SIDE_CHAT_BOUNDARY}",
             retries=0,
+            deps_type=type(None),
             model_settings=settings,
+            tools=tools,
         )
-        async with agent.run_stream(message_history=history) as result:
+        async with agent.run_stream(
+            message_history=history,
+            usage_limits=UsageLimits(request_limit=8, tool_calls_limit=12),
+        ) as result:
             async for text in result.stream_text(debounce_by=None):
                 coalesced.push(text)
     except asyncio.CancelledError:
@@ -157,11 +171,13 @@ async def stream_side_answer(
     finally:
         coalesced.flush()
         script_role.reset(token)
-    if model.response is not None:
+    if model.responses:
         captured = "".join(
-            part.content for part in model.response.parts if isinstance(part, TextPart)
+            part.content
+            for part in model.responses[-1].parts
+            if isinstance(part, TextPart)
         )
         if captured and captured != text:
             text = captured
             on_text(text)
-    return SideAnswerResult(text, outcome, error, model.response)
+    return SideAnswerResult(text, outcome, error, tuple(model.responses))

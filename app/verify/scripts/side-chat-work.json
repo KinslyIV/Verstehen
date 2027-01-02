@@ -1,0 +1,56 @@
+[
+	{
+		"role": "teacher",
+		"tool_calls": [
+			{
+				"name": "plan_init",
+				"arguments": {
+					"mermaid": "graph TD\nchanges[Compare two changes] --> slope[Read the slope]"
+				}
+			}
+		]
+	},
+	{
+		"role": "teacher",
+		"text": "A slope compares the change in height to the change in position.",
+		"tool_calls": [
+			{
+				"name": "quiz",
+				"arguments": {
+					"type": "predict",
+					"nodeId": "changes",
+					"question": "What feature of a slope graph shows the rate of change?",
+					"options": [{ "label": "The rise divided by the run" }, { "label": "The y-intercept" }],
+					"correctAnswer": "The rise divided by the run",
+					"explanation": "The slope compares the two changes."
+				}
+			}
+		]
+	},
+	{
+		"role": "sideQuestion",
+		"tool_calls": [
+			{
+				"name": "build_demo",
+				"arguments": {
+					"title": "Explore two changes",
+					"brief": "Show two anonymized quantities changing together as a learner moves one slider. Leave the lesson's question unanswered."
+				}
+			}
+		]
+	},
+	{ "role": "sideQuestion", "text": "Move the slider and observe how the two quantities change." },
+	{
+		"role": "demoBuilder",
+		"tool_calls": [
+			{
+				"name": "write_demo",
+				"arguments": {
+					"html": "<!doctype html><html lang=\"en\"><title>Explore two changes</title><body style=\"font: 16px system-ui; padding: 18px\"><h2>Explore two changes</h2><label>Position <input type=\"range\" min=\"1\" max=\"10\" value=\"3\" id=\"slider\"></label><p>Quantity A: <output id=\"a\">3</output></p><p>Quantity B: <output id=\"b\">6</output></p><script>const slider = document.querySelector('#slider'); slider.oninput = () => { document.querySelector('#a').value = slider.value; document.querySelector('#b').value = 2 * slider.value; };</script></body></html>"
+				}
+			}
+		]
+	},
+	{ "role": "demoBuilder", "tool_calls": [{ "name": "run_demo", "arguments": {} }] },
+	{ "role": "demoBuilder", "text": "The slider changes both quantities." }
+]

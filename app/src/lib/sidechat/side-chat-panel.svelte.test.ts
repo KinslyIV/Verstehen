@@ -470,7 +470,7 @@ test('live_explains_codex_usage_and_saving_before_it_starts', async () => {
 	await expect
 		.element(screen.getByTestId('side-live-hint'))
 		.toHaveTextContent(
-			'Live counts toward your Codex limit, even when muted. The transcript is saved to this side chat.'
+			"Live counts toward your Codex limit, even when muted. Speech is saved to each step's side chat."
 		);
 	await expect.element(screen.getByTestId('side-live-start')).toBeEnabled();
 });
@@ -484,10 +484,9 @@ test('live_sends_the_segment_and_the_unsaved_send_to_main_choice_with_the_offer'
 		{ type: 'offer', sdp: 'local-offer', segmentId: 'b', shareWithTutor: false }
 	]);
 	await expect.element(screen.getByTestId('side-live-status')).toHaveTextContent('Listening');
-	await expect.element(screen.getByTestId('side-share-toggle')).toBeDisabled();
-	await expect.element(screen.getByRole('button', { name: 'Send side question' })).toBeDisabled();
-	expect(await feed.ask('typed while live')).toBe(false);
-	expect(api.askSideChat).not.toHaveBeenCalled();
+	await expect.element(screen.getByTestId('side-share-toggle')).toBeEnabled();
+	feed.setDraft('typed while live');
+	await expect.element(screen.getByRole('button', { name: 'Send side question' })).toBeEnabled();
 });
 
 test('live_shows_captions_and_mute_and_hang_up_reload_the_saved_side_chat', async () => {
@@ -519,41 +518,24 @@ test('live_shows_captions_and_mute_and_hang_up_reload_the_saved_side_chat', asyn
 	await expect.element(screen.getByTestId('side-share-toggle')).toBeEnabled();
 });
 
-test('live_is_not_offered_off_the_current_step_or_while_a_side_answer_runs', async () => {
+test('live_can_start_for_the_current_step_while_viewing_an_older_thread', async () => {
 	const feed = feedFor([thread('a', [user('Earlier')]), thread('b')]);
-	const screen = await render(SideChatPanel, { feed });
 	feed.open('a');
-	await expect.element(screen.getByTestId('side-live-start')).toBeDisabled();
-	feed.goToCurrentStep();
-	await expect.element(screen.getByTestId('side-live-start')).toBeEnabled();
-	feed.live = { side_b: '' };
-	await expect.element(screen.getByTestId('side-live-start')).toBeDisabled();
+	const { socket } = await startLive(feed);
+	expect(socket.sent[0]).toMatchObject({ type: 'offer', segmentId: 'b' });
 });
 
-test('changing_the_segment_hangs_up_a_live_call', async () => {
+test('changing_steps_and_unmounting_the_panel_keep_the_call', async () => {
 	const feed = feedFor([thread('a', [user('Earlier')]), thread('b')]);
-	const { socket } = await startLive(feed);
-	feed.open('a');
-
-	await expect.poll(() => socket.sent.at(-1)).toEqual({ type: 'stop' });
-	expect(FakePeer.instances[0]!.closed).toBe(true);
-	socket.receive({ type: 'closed' });
-	await expect.poll(() => feed.voice.status).toBe('idle');
-});
-
-test('the_lesson_moving_to_a_new_segment_hangs_up_a_call_that_follows_the_current_step', async () => {
-	const feed = feedFor();
-	const { socket } = await startLive(feed);
-	current = 'c';
-
-	await expect.poll(() => socket.sent.at(-1)).toEqual({ type: 'stop' });
-});
-
-test('closing_the_panel_ends_a_live_call', async () => {
-	const feed = feedFor();
 	const { screen, socket } = await startLive(feed);
+	feed.open('a');
+	current = 'c';
+	await settle();
 	await screen.unmount();
-
+	expect(socket.sent).toHaveLength(1);
+	expect(feed.voice.status).toBe('live');
+	expect(FakePeer.instances[0]!.closed).toBe(false);
+	feed.dispose();
 	expect(socket.sent.at(-1)).toEqual({ type: 'stop' });
 	expect(FakePeer.instances[0]!.closed).toBe(true);
 });
@@ -570,16 +552,6 @@ test('a_saved_live_call_spends_the_unsaved_threads_send_to_main_choice', async (
 
 	await expect.poll(() => feed.pendingShare).toEqual({});
 	expect(feed.shareWithTutor).toBe(false);
-});
-
-test('advancing_the_lesson_ends_a_call_even_when_the_old_step_is_pinned', async () => {
-	const feed = feedFor([thread('b')]);
-	feed.open('b');
-	const { socket } = await startLive(feed);
-	current = 'c';
-	await expect.poll(() => socket.sent.at(-1)).toEqual({ type: 'stop' });
-	expect(FakePeer.instances[0]!.closed).toBe(true);
-	socket.receive({ type: 'closed' });
 });
 
 test('live_waits_for_the_confirmed_sharing_choice', async () => {

@@ -38,8 +38,20 @@ class ShowFolder(Message):
     path: str
 
 
+class InspectLesson(Message):
+    method: Literal["inspect-lesson"] = "inspect-lesson"
+    session_id: str
+    screenshot: bool = False
+
+
 Call = Annotated[
-    DemoRun | PickFolder | PickFiles | OpenNote | CreateNote | ShowFolder,
+    DemoRun
+    | PickFolder
+    | PickFiles
+    | OpenNote
+    | CreateNote
+    | ShowFolder
+    | InspectLesson,
     Field(discriminator="method"),
 ]
 

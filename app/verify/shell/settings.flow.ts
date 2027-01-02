@@ -123,6 +123,11 @@ test('settings', async ({ page, request }) => {
 	await limit.fill('64000');
 	await limit.press('Enter');
 	await expect.poll(async () => (await saved()).compaction_limit).toBe(64_000);
+	const liveIdle = page.getByRole('spinbutton', { name: 'Live inactivity timeout' });
+	await expect(liveIdle).toHaveValue('5');
+	await liveIdle.fill('0');
+	await liveIdle.press('Enter');
+	await expect.poll(async () => (await saved()).live_idle_minutes).toBe(0);
 	const row = page.getByTestId('file-access-row');
 	const restrict = row.getByRole('switch', { name: 'Restrict to listed folders' });
 	await restrict.click();
@@ -137,6 +142,7 @@ test('settings', async ({ page, request }) => {
 		'true'
 	);
 	await expect(limit).toHaveValue('64000');
+	await expect(liveIdle).toHaveValue('0');
 	await expect(restrict).toHaveAttribute('aria-checked', 'true');
 	await expect(row.getByText('~/Notes', { exact: true })).toBeVisible();
 	await limit.fill('');

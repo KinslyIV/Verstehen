@@ -269,6 +269,7 @@ class Settings(BaseModel):
     quizzing: Quizzing = Field(default_factory=lambda: "choice")
     file_access: FileAccessSettings = Field(default_factory=FileAccessSettings)
     compaction_limit: CompactionLimit = None
+    live_idle_minutes: int = Field(default_factory=lambda: 5, ge=0, le=1440)
 
     @field_validator("math_symbols", mode="after")
     @classmethod

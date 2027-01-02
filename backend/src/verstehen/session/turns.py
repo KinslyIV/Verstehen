@@ -82,7 +82,7 @@ from verstehen.store.entries import (
     UserImage,
 )
 from verstehen.store.graph import GraphStore
-from verstehen.store.jobs import JobRecord
+from verstehen.store.jobs import JobRecord, side_job_question
 from verstehen.store.model_identity import ModelIdentity
 from verstehen.store.rewinds import RemovedContent, RewindsStore, unused_id
 from verstehen.store.session_files import SessionFilesStore
@@ -738,7 +738,6 @@ class TurnService:
         prepared_entries = before_compaction
         while True:
             resolved_role = state.role
-            threads = await self.side_threads(state.session_id)
             async with state.runtime.lock:
                 if state.runtime.deleted:
                     return Refused(404, {"error": "Not found"})
@@ -770,6 +769,7 @@ class TurnService:
                         await self.save_without_turn(state, appends)
                         return None
                 if state.role == resolved_role:
+                    threads = await self.side_threads(state.session_id)
                     with_side = await self.side_appends(state, appends, threads)
                     if isinstance(with_side, Refused):
                         return with_side
@@ -797,8 +797,11 @@ class TurnService:
         waiting = [
             job
             for job in jobs
-            if job.status == "running"
-            or (job.delivery and job.delivery.status == "pending")
+            if side_job_question(job.tool_call_id) is None
+            and (
+                job.status == "running"
+                or (job.delivery and job.delivery.status == "pending")
+            )
         ]
         if waiting:
             instructions += (

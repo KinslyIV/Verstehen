@@ -145,6 +145,7 @@ async def serve(control: Control, lock: int, previous_port: int) -> None:
     fastapi: FastAPI = app
     fastapi.state.touch_activity = activity.touch
     fastapi.state.window_count = lambda: windows.count
+    fastapi.state.inspect_lesson = windows.inspect_lesson
     app.add_exception_handler(WindowError, window_failure)
     app.add_middleware(ActivityMiddleware, activity=activity)
     loop = asyncio.get_running_loop()

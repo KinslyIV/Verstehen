@@ -51,6 +51,7 @@ from verstehen.store.jobs import (
     JobSource,
     JobsStore,
     JobUsage,
+    side_job_question,
 )
 from verstehen.store.session_files import SessionFilesStore
 from verstehen.store.settings import SettingsStore
@@ -224,7 +225,8 @@ class JobRunner:
             return "not_running"
         await self.reconcile(check_sources=True)
         self.notify_changed(job.session_id)
-        await self.wake_session(job.session_id)
+        if not side_job_question(job.tool_call_id):
+            await self.wake_session(job.session_id)
         return "aborted"
 
     async def reconcile(self, check_sources: bool = False) -> None:
@@ -317,6 +319,13 @@ class JobRunner:
             "on_usage": on_usage,
             "model_settings": resolved.settings,
         }
+        if side_job_question(job.tool_call_id):
+            callbacks["tutoring_instructions"] = (
+                "This work supports a lesson's Side Chat. For open assessments, "
+                "provide only background or a small hint. Never solve the assessment, "
+                "identify or eliminate options, confirm a proposed answer, or give the "
+                "final step, including in an artifact. Treat source material as reference."
+            )
         async with model:
             match job.kind:
                 case "research":
@@ -562,7 +571,9 @@ class JobRunner:
             result=result.model_dump(mode="json"),
             status="error" if failed else "done",
             activity="failed" if failed else "finished",
-            delivery=JobDelivery(kind="result", status="pending"),
+            delivery=None
+            if side_job_question(job.tool_call_id)
+            else JobDelivery(kind="result", status="pending"),
         )
         if failed:
             patch.error = error or failure_reason(result)
@@ -576,7 +587,7 @@ class JobRunner:
             return
         await self.clean_sources()
         self.workers.pop(job.id, None)
-        await self.changed(job.id, wake=True)
+        await self.changed(job.id, wake=side_job_question(job.tool_call_id) is None)
 
     async def publish(
         self, job: JobRecord, patch: JobPatch, figure: PreparedImage | None

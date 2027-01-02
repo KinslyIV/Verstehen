@@ -63,6 +63,7 @@ import type { AttachImagesResult } from '#lib/plugins/types.js';
 import { MAX_REFERENCES, sameReference } from '#lib/references/reference.js';
 import { runPolledRead } from '#lib/graph/serial-read.js';
 import { JobsFeed } from '#lib/jobs/feed.svelte.js';
+import { sideJobMarker, sideJobQuestion } from '#lib/jobs/jobs.js';
 import { LessonDemos } from '#lib/jobs/lesson-demos.svelte.js';
 import { SideChatFeed } from '#lib/sidechat/feed.svelte.js';
 import { failedResponseAtEnd } from './compaction.js';
@@ -399,7 +400,20 @@ export class SessionController {
 		);
 		this.entries = [...this.saved, ...this.live];
 		if (!this.lessonDemos && record.kind === 'teach')
-			this.lessonDemos = new LessonDemos(this.id, () => this.entries);
+			this.lessonDemos = new LessonDemos(this.id, () => {
+				const questions = new SvelteSet(
+					this.side.threads.flatMap((thread) =>
+						(thread.messages ?? []).map((message) => message.id)
+					)
+				);
+				const demos = this.jobs.jobs.flatMap((job) => {
+					const question = sideJobQuestion(job);
+					const marker =
+						question && questions.has(question) && job.kind === 'demo' && sideJobMarker(job);
+					return marker ? [marker] : [];
+				});
+				return [...this.entries, ...demos];
+			});
 		this.updatePlan(watched);
 		const pending = pendingQuestionOf(record.entries);
 		if (pending?.key !== this.questionArrival.key) {

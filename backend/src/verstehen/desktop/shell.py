@@ -49,6 +49,7 @@ from verstehen.desktop.folder_picker import (
     DesktopFolderPicker,
     DesktopNotePicker,
 )
+from verstehen.desktop.lesson_view import DesktopLessonView
 from verstehen.desktop.links import navigation_for
 from verstehen.desktop.native_host import NativeHost
 from verstehen.desktop.pages import failure_page, server_stopped_page, stopped_page
@@ -291,7 +292,11 @@ class DesktopShell(QObject):
         self.file_picker = DesktopFilePicker(self.view)
         self.note_picker = DesktopNotePicker(self.view)
         native_host = NativeHost(
-            self.demo_runner, self.folder_picker, self.file_picker, self.note_picker
+            self.demo_runner,
+            self.folder_picker,
+            self.file_picker,
+            self.note_picker,
+            DesktopLessonView(self.view),
         )
         self.backend_link = BackendLink(native_host, on_lost=self.server_exited.emit)
         self.page = ShellPage(self.profile, self)

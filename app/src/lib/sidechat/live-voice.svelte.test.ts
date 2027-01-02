@@ -49,7 +49,6 @@ test('starting_asks_for_echo_cancelled_audio_and_sends_one_offer_on_the_session_
 	expect(voice.status).toBe('connecting');
 	socket.open();
 	expect(socket.sent).toEqual([{ type: 'offer', sdp: 'local-offer', ...call }]);
-	expect(voice.segmentId).toBe('seg-1');
 });
 
 test('the_answer_is_applied_and_the_call_goes_live_once_connected', async () => {

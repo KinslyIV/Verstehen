@@ -41,8 +41,6 @@ export class LiveVoice {
 	muted = $state(false);
 	captions = $state.raw<LiveCaption[]>([]);
 	error = $state<string>();
-	/** The segment whose side chat the running call saves to. */
-	segmentId = $state<string>();
 	private call?: Call;
 	private nextCaption = 0;
 
@@ -56,7 +54,6 @@ export class LiveVoice {
 		const call: Call = { audio: new Audio() };
 		this.call = call;
 		this.status = 'connecting';
-		this.segmentId = options.segmentId;
 		this.error = undefined;
 		this.captions = [];
 		this.muted = false;
@@ -93,6 +90,12 @@ export class LiveVoice {
 	toggleMute(): void {
 		this.muted = !this.muted;
 		for (const track of this.call?.stream?.getAudioTracks() ?? []) track.enabled = !this.muted;
+	}
+
+	setShare(segmentId: string, shareWithTutor: boolean): void {
+		const socket = this.call?.socket;
+		if (socket?.readyState === WebSocket.OPEN)
+			socket.send(JSON.stringify({ type: 'share', segmentId, shareWithTutor }));
 	}
 
 	/** Stops the microphone and audio at once, then waits briefly for the server to save the
@@ -232,7 +235,6 @@ export class LiveVoice {
 		window.removeEventListener('pagehide', this.dispose);
 		closeSocket(call);
 		this.call = undefined;
-		this.segmentId = undefined;
 		this.status = 'idle';
 	}
 }

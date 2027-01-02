@@ -1,6 +1,6 @@
 # Side chat
 
-Owns side questions: a learner asks a tool-less helper about a teaching segment without
+Owns side questions: a learner asks a helper about a teaching segment without
 interrupting the lesson, and each new exchange is later delivered to the teacher once, as a
 hidden marker.
 
@@ -15,7 +15,8 @@ Backend, `backend/src/verstehen/sidechat/`:
 | `service.py` | `SideChatService`: list, ask, answer (streamed like a turn), stream and reattach, stop, retry, `snapshot` for delivery, shutdown |
 | `segments.py` | segments computed on the server: each assistant entry's segment, the boundary entry points, the current segment |
 | `lesson.py` | the redacted lesson document the helper reads (open-question keys hidden, answered questions shown) |
-| `helper.py` | the helper's instructions and streamed answer |
+| `helper.py` | the helper's instructions and streamed answer with tools |
+| `live.py` | bounded lesson and Side Chat context for a voice call |
 | `delivery.py` | the delivery ledger, marker texts and suffixes, and the budget check (`side_context_fits`) |
 | `inputs.py`, `turns.py` | request validation and clipping (UTF-16 limits), helper model turns |
 
@@ -31,20 +32,45 @@ table cell).
 
 ## Live voice
 
-In desktop Side chat, Live starts a voice conversation for the current teaching segment.
-The learner grants microphone access, can mute the microphone, and hangs up to save the
-transcript. Muting keeps the call connected and may keep consuming the Codex allowance.
-The helper reads a snapshot of recent lesson text, limited to about 12,000 UTF-16 units.
-It uses the same redaction as typed side chat, including open questions and practice problems.
+In a desktop lesson, **Ctrl+Shift+L** starts or ends Live. Side Chat has the start button,
+captions and mute. The header shows the call even with the panel closed. It stays connected across
+steps and panel changes. Leaving the lesson, rewinding or deleting it ends the call. In Settings →
+Lesson, **Live inactivity timeout** defaults to five minutes without captions. Zero disables it
+for future calls. Muting keeps the call connected and can consume the Codex allowance.
 
-The browser owns the WebRTC peer and plays incoming audio. The backend receives signaling
-and captions. On hangup, disconnect or provider failure it saves completed, nonblank speech
-in order, in one transaction, without audio or partial captions. A crash before saving can
-lose the call. A deleted or rewound anchor cannot receive new messages. New threads use the
-learner's sharing switch, on by default. Existing threads keep their setting. A private call cannot start in a shared thread. If the thread
-becomes shared during a private call, Verstehen refuses to save the private transcript and warns
-the learner. Shared exchanges
-reach the teacher once on the next eligible turn. Voice never submits a card or starts a lesson turn.
+The browser owns the WebRTC peer. Codex app-server 0.180.0 provides V3 signaling and captions.
+The backend sends bounded recent redacted Main text plus the current Side Chat and a few older
+exchanges at startup. Developer-role text appends refresh lesson context quietly. Codex Live
+can answer directly. A delegated request uses the lesson's selected Side Chat model, appears as a
+consultation in that step, and returns a short speakable update after it settles. Delegation IDs
+are deduplicated. Distinct consultations are queued at their originating step while Side Chat
+answers. Client-managed handoffs suppress the restricted backing Codex turn's automatic
+output. Codex can still run that backing turn and consume additional allowance. App-server
+exposes no separate Live usage report, so Verstehen leaves Live usage unmeasured.
+
+Completed captions are saved before being published to the window. An utterance keeps the
+step where its caption began, and a reply follows its learner utterance across a step boundary.
+The store keeps completed text, without audio or partial captions. While Main works between
+steps, speech remains with the previous step. The sharing switch governs forwarding to Main.
+Recalled private history can surface in a later shared answer. Voice gives hints on open
+assessments. The learner submits answers and controls their own view.
+
+## Helper tools
+
+Typed Side Chat and Live consultations use the same tools. The helper can query redacted lesson
+blocks and page backward through Side Chat, even across unshared threads. In the requesting
+desktop window it can read visible lesson text and selection or inspect a screenshot of Verstehen.
+The screenshot is held in memory and routed to the selected Vision model when the selected
+Side Chat model's catalog entry does not support image input. The PDF reader uses the saved
+open PDF tab within lesson attachments and
+starts from its saved page. No volatile UI material is sent at startup.
+
+Research, figures, demos, and PDF briefs use the existing workers. Side Chat shows work next to
+its originating question. Stop ends the helper and cancels its active workers. The helper can list
+and revise its figures and demos. Tested demos use the existing Demos tab, which the learner
+opens. Main receives conversation and short completed activity descriptions under the thread's
+sharing choice. Full worker payloads stay out of Main's context. Long Live speech is shortened for
+delivery while the full text stays in Side Chat.
 
 ## How it works
 
@@ -82,8 +108,8 @@ reach the teacher once on the next eligible turn. Voice never submits a card or 
   being answered gets 409. Stop keeps the partial text.
 - **The ask waits for a running compaction** (injected `wait_for_compaction`), so the lesson document
   never reads a half-written cut.
-- **Side answers are foreground requests** on the session's model. An admitted answer that got a
-  model response writes one `usage` row with role `sideQuestion`.
+- **Side answers are foreground requests** on the session's model. Each admitted model response
+  has a `usage` row with role `sideQuestion`.
 - **Settings → Prompts → Side Chat** edits Base and Style through the shared override service.
   The helper reads the active fragments for each ask under `prompt_edit_lock`. Voice, Accuracy, and
   Formatting appear under Shared with Side Chat listed among their users. Style adapts depth

@@ -178,11 +178,13 @@ manual refresh), `components/settings-accounts.svelte`, `components/codex-accoun
   discovery via `no_real_codex`.
 - **Live voice** uses the signed-in Codex account independently of the lesson model.
   `codex/live.py` starts a separate ephemeral thread with no Verstehen tools, no web search
-  and no startup context. The experimental V3 `thread/realtime/start` call carries a WebRTC
-  offer, voice instructions and redacted lesson text. Codex may delegate internally to its
-  own text model within that thread. The browser receives the SDP answer and captions.
-  Ten minutes without caption activity ends the call. Cleanup stops realtime, interrupts
-  pending work and unsubscribes. Voice availability depends on the CLI and account.
+  and no Codex startup context. The experimental V3 `thread/realtime/start` call carries a WebRTC
+  offer, voice instructions and redacted lesson and Side Chat context. On 0.180.0, client-managed
+  handoffs suppress the internal Codex turn's output. Codex still routes the delegation to that
+  turn, which can consume allowance. Verstehen handles the delegation once in Side Chat.
+  `appendText` with developer role carries quiet updates and `appendSpeech` returns the consultation
+  to the voice model. The app-server protocol exposes no dedicated Live usage report. Cleanup stops
+  realtime, interrupts pending work and unsubscribes. See [Live voice](sidechat.md#live-voice).
 - **Context limit:** the runtime report, then Pydantic AI's model data, else unknown. The user never
   enters it.
 

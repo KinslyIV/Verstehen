@@ -162,7 +162,8 @@ are known gaps until a milestone ports them or a decision records the difference
   sequentially on Pixal to avoid this contention.
 
 - **Side chat checks under load (2026-12-31).** During Live voice verification,
-  `side-chat-share` reached the 30-second flow limit before checking delivery markers.
+  `side-chat-share` reached the 30-second flow limit during its reloads. Draft persistence
+  and deferred delivery now run in separate tests with the same assertions and timeout.
   `touching_a_mermaid_diagram_quotes_its_fenced_source` timed out waiting for lazy
   diagram rendering. The diagram appeared in the failure screenshot. The same test timed out
   during custom endpoint verification while the scoped pytest run was active, alongside a

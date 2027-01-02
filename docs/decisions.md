@@ -14,6 +14,16 @@ constraint. A new decision replaces the one it contradicts. History lives in git
 Orchestrator decisions made during implementation wait here, each with what was decided, the
 alternative, and the consequence, until the user reviews them at the end of the milestone.
 
+**Live integration ([plan](plans/live-integration.md)).**
+
+- Distinct handoffs wait for the in-flight consultation and keep their originating step.
+  Running them concurrently would contend for the same Side Chat thread.
+- An on-demand screenshot uses the selected Side Chat model's catalog capability to choose
+  direct image input or the Vision slot. A runtime profile check would allow the provider to
+  pick the route but can disagree with the capability Verstehen shows for the selected model.
+- The open-assessment tutoring instruction also goes to Side Chat workers. Relying on the
+  caller's task wording alone would let a generated artifact bypass that instruction.
+
 **Demo testing ([plan](plans/demo-testing.md)).** Choices made where the plan was silent:
 
 - After a restart, `test_demo` with no document, or with `before` and `after`, starts from the saved
@@ -1130,8 +1140,16 @@ stale grade.
 ### Side chat
 
 - **Live voice on desktop.** LearnHarness at the pinned revision has typed side chat.
-  Verstehen also saves completed speech as text in the current side chat. The teacher
-  receives shared messages on its next eligible turn. No audio is saved.
+  Verstehen has one Codex V3 voice call across teaching steps, with caption-based idle hangup
+  and per-step transcripts. Completed speech is stored as text. The teacher receives shared
+  messages on its next eligible turn. Long Live deliveries keep the start and end of the
+  exchange and a notice that the full transcript is in Side Chat.
+
+- **Side Chat tools.** Both typed requests and Live consultations can use lesson-scoped history,
+  desktop view inspection and existing workers. Recall can include private threads. Sharing
+  controls what reaches Main. Results belong to the side question, with tested interactive
+  demos also available in Demos. Main receives concise activity descriptions alongside shared
+  conversation. The helper can neither control the view nor submit or grade learner answers.
 
 - **Answer depth follows the question.** LearnHarness defaults to one or two sentences. Use a short
   definition for notation and allow comparisons, diagrams and worked examples when necessary.

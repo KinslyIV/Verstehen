@@ -15,6 +15,7 @@ from verstehen.local.messages import (
     CreateNote,
     DemoRun,
     Failure,
+    InspectLesson,
     OpenNote,
     PickFiles,
     PickFolder,
@@ -152,6 +153,17 @@ class Windows:
 
     async def file_picker(self) -> list[str]:
         return PATHS.validate_python(await self.call(PickFiles()))
+
+    async def inspect_lesson(self, session_id: str, screenshot: bool) -> str | None:
+        link = self._links.get(requesting_window.get() or "")
+        if link is None:
+            return None
+        async with asyncio.timeout(5):
+            return OPTIONAL_PATH.validate_python(
+                await link.call(
+                    InspectLesson(session_id=session_id, screenshot=screenshot)
+                )
+            )
 
 
 class WindowNotePicker:

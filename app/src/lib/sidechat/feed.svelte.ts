@@ -167,6 +167,7 @@ export class SideChatFeed {
 	}
 
 	setShareWithTutor(value: boolean): void {
+		if (this.segmentId) this.voice.setShare(this.segmentId, value);
 		if (this.thread) void this.saveShare(this.thread.id, value);
 		else if (this.threadId) this.pendingShare = { ...this.pendingShare, [this.threadId]: value };
 	}
@@ -175,7 +176,7 @@ export class SideChatFeed {
 	 * images are cleared only once the question is saved.
 	 */
 	async send(explicitImages?: UserImage[]): Promise<boolean> {
-		if (this.answering || this.voice.status !== 'idle') return false;
+		if (this.answering) return false;
 		const sentFrom = this.threadId;
 		const text = this.draft;
 		const target = this.images;
@@ -203,21 +204,24 @@ export class SideChatFeed {
 		return asked;
 	}
 
-	/** Live talks about the current step only, and never alongside a typed answer. */
 	get canStartLive(): boolean {
+		const segment = this.current();
 		return (
-			this.segmentId !== undefined &&
-			!this.offCurrent &&
-			!this.shareSaves[this.threadId ?? ''] &&
-			!this.answering &&
+			segment !== null &&
+			!this.shareSaves[this.threadIdFor(segment)] &&
 			this.voice.status === 'idle'
 		);
 	}
 
 	startLive(): Promise<void> {
-		const { segmentId } = this;
+		const segmentId = this.current();
 		if (!segmentId || !this.canStartLive) return Promise.resolve();
-		return this.voice.start({ segmentId, shareWithTutor: this.shareWithTutor });
+		const threadId = this.threadIdFor(segmentId);
+		const shareWithTutor =
+			this.threads.find((thread) => thread.id === threadId)?.share_with_tutor ??
+			this.pendingShare[threadId] ??
+			true;
+		return this.voice.start({ segmentId, shareWithTutor });
 	}
 
 	retry(): Promise<boolean> {
@@ -227,7 +231,7 @@ export class SideChatFeed {
 	async ask(text: string, retry = false, images: UserImage[] = []): Promise<boolean> {
 		const segment = this.segmentId;
 		const threadId = this.threadId;
-		if (!segment || !threadId || this.answering || this.voice.status !== 'idle') return false;
+		if (!segment || !threadId || this.answering) return false;
 		if (!text.trim() && !retry && images.length === 0) return false;
 		const quote = this.pendingQuote;
 		const imageKey = images.map((image) => image.sha256).join();

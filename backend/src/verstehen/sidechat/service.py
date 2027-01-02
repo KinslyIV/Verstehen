@@ -5,10 +5,11 @@ from contextlib import nullcontext
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import List, Literal
+from typing import Annotated, List, Literal
 from uuid import uuid4
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
+from pydantic_ai import Tool
 
 from verstehen.providers.events import log_provider_event
 from verstehen.providers.policy import ProviderPolicy
@@ -24,14 +25,21 @@ from verstehen.sidechat.helper import (
     compose_side_chat_instructions,
     stream_side_answer,
 )
-from verstehen.sidechat.inputs import SideAskInput
-from verstehen.sidechat.lesson import side_chat_lesson_delta, side_chat_lesson_document
+from verstehen.sidechat.inputs import SideAskInput, clip
+from verstehen.sidechat.lesson import (
+    side_chat_lesson_blocks,
+    side_chat_lesson_delta,
+    side_chat_lesson_document,
+)
 from verstehen.sidechat.live import (
     LIVE_BEING_REVERTED,
     LIVE_NO_LESSON,
     LIVE_NO_SEGMENT,
+    LIVE_REWOUND,
     LiveLesson,
+    live_context_bytes,
     live_lesson_context,
+    recent_side_context,
 )
 from verstehen.sidechat.segments import segment_anchor, side_segment_id
 from verstehen.sidechat.turns import (
@@ -40,7 +48,8 @@ from verstehen.sidechat.turns import (
     side_chat_model_turns,
     side_chat_turn_extra,
 )
-from verstehen.store.entries import EntriesStore, Entry
+from verstehen.store.entries import EntriesStore, Entry, Transcript
+from verstehen.store.jobs import JobsStore, side_job_question
 from verstehen.store.sessions import SessionsStore
 from verstehen.store.settings import SettingsStore
 from verstehen.store.side_chats import (
@@ -162,6 +171,8 @@ class SideChatService:
         provider_events: bool = False,
         prompt_edit_lock: asyncio.Lock | None = None,
         images_lock: asyncio.Lock | None = None,
+        job_tools: Callable[[str, str, bool], tuple[Tool[None], ...]] | None = None,
+        jobs_store: JobsStore | None = None,
     ):
         self.images_lock = images_lock or asyncio.Lock()
         self.sessions_store = sessions_store
@@ -176,9 +187,12 @@ class SideChatService:
         self.session_lock = session_lock
         self.provider_events = provider_events
         self.prompt_edit_lock = prompt_edit_lock or asyncio.Lock()
+        self.job_tools = job_tools
+        self.jobs_store = jobs_store
         self.runs: dict[tuple[str, str], SideRun] = {}
         self.snapshots: dict[tuple[str, str], SideLessonSnapshot] = {}
         self.reservations: dict[str, SideReservation] = {}
+        self.live_revisions: dict[str, int] = {}
         self.closing = False
 
     def prepare_snapshot(
@@ -276,19 +290,128 @@ class SideChatService:
         async with self.session_lock(session_id):
             if self.closing or await self.sessions_store.get(session_id) is None:
                 raise ValueError(LIVE_NO_LESSON)
+            if session_id in self.reservations:
+                raise ValueError(LIVE_BEING_REVERTED)
             entries = await self.entries_store.list(session_id)
-        segment = side_segment_id(entries)
-        if segment is None:
-            raise ValueError(LIVE_NO_SEGMENT)
-        if not share_with_tutor:
-            existing = await self.side_chats_store.for_segment(session_id, segment)
-            if existing and existing.share_with_tutor:
-                raise ValueError(
-                    "This side chat is shared. Turn off Send to main before starting a private call."
-                )
-        return LiveLesson(
-            session_id, segment_anchor(entries, segment), live_lesson_context(entries)
+            segment = side_segment_id(entries)
+            if segment is None:
+                raise ValueError(LIVE_NO_SEGMENT)
+            if not share_with_tutor:
+                existing = await self.side_chats_store.for_segment(session_id, segment)
+                if existing and existing.share_with_tutor:
+                    raise ValueError(
+                        "This side chat is shared. Turn off Send to main before starting a private call."
+                    )
+            return LiveLesson(
+                session_id,
+                segment_anchor(entries, segment),
+                live_lesson_context(entries),
+                self.live_revisions.setdefault(session_id, 0),
+            )
+
+    async def live_position(
+        self, previous: LiveLesson, cache: Transcript | None = None
+    ) -> LiveLesson:
+        """Refresh the call's lesson snapshot, keeping its step while Main writes."""
+        async with self.session_lock(previous.session_id):
+            if previous.revision != self.live_revisions.get(previous.session_id, 0):
+                raise ValueError(LIVE_REWOUND)
+            known = cache.entries if cache else None
+            entries = await self.entries_store.list(previous.session_id, reuse=cache)
+            if not self.closing and entries is known:
+                return previous
+            if self.closing or not any(
+                entry.entry_id == previous.anchor.entry_id for entry in entries
+            ):
+                raise ValueError(LIVE_NO_LESSON)
+            segment = side_segment_id(entries) or previous.anchor.entry_id
+            anchor = (
+                previous.anchor
+                if segment == previous.anchor.entry_id
+                else segment_anchor(entries, segment)
+            )
+            return LiveLesson(
+                previous.session_id,
+                anchor,
+                live_lesson_context(entries),
+                previous.revision,
+            )
+
+    async def live_start_context(self, lesson: LiveLesson) -> str:
+        threads = await self.side_chats_store.list(lesson.session_id)
+        side = recent_side_context(threads, lesson.anchor.entry_id)
+        return "\n\n".join(
+            filter(
+                None,
+                (
+                    live_context_bytes(lesson.context, 14000),
+                    live_context_bytes(side, 11000),
+                ),
+            )
         )
+
+    def tools(
+        self, session_id: str, question_id: str, accepts_images: bool
+    ) -> tuple[Tool[None], ...]:
+        async def read_side_history(
+            search: Annotated[str, Field(max_length=250)] = "",
+            before: str = "",
+        ) -> str:
+            """Read up to eight earlier Side Chat messages in this lesson, including private threads."""
+            async with self.session_lock(session_id):
+                threads = await self.side_chats_store.list(session_id)
+                messages = sorted(
+                    (
+                        message
+                        for thread in threads
+                        if not self.reserved(session_id, thread)
+                        for message in thread.messages
+                    ),
+                    key=lambda message: message.created_at,
+                )
+            if before:
+                index = next(
+                    (i for i, message in enumerate(messages) if message.id == before),
+                    None,
+                )
+                if index is None:
+                    return "That history cursor is no longer available."
+                messages = messages[:index]
+            matches = [
+                message
+                for message in messages
+                if message.id != question_id
+                and search.casefold() in message.text.casefold()
+            ][-8:]
+            return (
+                "\n\n".join(
+                    f"[{message.id}] {message.role}: {clip(message.text, 750)}"
+                    for message in matches
+                )
+                or "No matching Side Chat messages."
+            )
+
+        async def read_lesson(
+            search: Annotated[str, Field(max_length=250)] = "",
+        ) -> str:
+            """Read recent or matching visible lesson passages with open answer keys removed."""
+            async with self.session_lock(session_id):
+                entries = await self.entries_store.list(session_id)
+            blocks = side_chat_lesson_blocks(entries, include_earlier=True)
+            matches = [
+                block for block in blocks if search.casefold() in block.casefold()
+            ][-8:]
+            return (
+                "\n\n".join(clip(block, 750) for block in matches)
+                or "No matching lesson passages."
+            )
+
+        jobs = (
+            self.job_tools(session_id, question_id, accepts_images)
+            if self.job_tools
+            else ()
+        )
+        return (Tool(read_side_history), Tool(read_lesson), *jobs)
 
     async def save_live(
         self,
@@ -296,16 +419,21 @@ class SideChatService:
         turns: List[tuple[Literal["user", "assistant"], str]],
         *,
         share_with_tutor: bool = True,
+        use_saved_sharing: bool = False,
     ) -> None:
         """Save completed speech without changing the existing thread’s sharing setting.
         The tutor gets shared exchanges once, with its next turn; a deleted or rewound lesson raises ValueError."""
         session_id = lesson.session_id
         exchanges = [
-            SideExchange(role=role, text=text) for role, text in turns if text.strip()
+            SideExchange(role=role, text=text, model="codex-live")
+            for role, text in turns
+            if text.strip()
         ]
         if not exchanges:
             return
         async with self.session_lock(session_id):
+            if lesson.revision != self.live_revisions.get(session_id, 0):
+                raise ValueError(LIVE_REWOUND)
             entries = [] if self.closing else await self.entries_store.list(session_id)
             if (
                 not any(
@@ -323,7 +451,11 @@ class SideChatService:
                 anchor=lesson.anchor,
                 share_with_tutor=share_with_tutor,
             )
-            if thread.share_with_tutor and not share_with_tutor:
+            if (
+                thread.share_with_tutor
+                and not share_with_tutor
+                and not use_saved_sharing
+            ):
                 raise ValueError(
                     "Sharing changed during Live. The private transcript was not saved."
                 )
@@ -335,7 +467,11 @@ class SideChatService:
             self.announce(session_id)
 
     async def ask(
-        self, session_id: str, input: SideAskInput
+        self,
+        session_id: str,
+        input: SideAskInput,
+        *,
+        live_revision: int | None = None,
     ) -> SideThread | SideChatRefused:
         await self.before_ask(session_id)
         session = await self.sessions_store.get(session_id)
@@ -355,6 +491,10 @@ class SideChatService:
         async with self.session_lock(session_id):
             if self.closing or await self.sessions_store.get(session_id) is None:
                 return SideChatRefused(404, {"error": "Unknown chat"})
+            if live_revision is not None and live_revision != self.live_revisions.get(
+                session_id, 0
+            ):
+                return SideChatRefused(409, {"error": LIVE_REWOUND})
             entries = await self.entries_store.list(session_id)
             target = None
             if input.thread_id:
@@ -480,6 +620,15 @@ class SideChatService:
                             run.update,
                             self.data_dir,
                             session_id=session_id,
+                            tools=self.tools(
+                                session_id,
+                                next(
+                                    message.id
+                                    for message in reversed(thread.messages)
+                                    if message.role == "user"
+                                ),
+                                resolved.accepts_images,
+                            ),
                         )
                     else:
                         result = SideAnswerResult(
@@ -497,15 +646,17 @@ class SideChatService:
                 model=run.model,
                 request_id=run.request_id,
             )
-            usage = (
-                usage_record(
-                    run.answer_id, session_id, "sideQuestion", resolved, result.response
+            usage = []
+            for index, response in enumerate(result.responses):
+                request_id = (
+                    run.answer_id if index == 0 else f"{run.answer_id}#{index + 1}"
                 )
-                if result.response is not None
-                else None
-            )
-            if result.response is not None:
-                log_provider_event(self.provider_events, result.response)
+                usage.append(
+                    usage_record(
+                        request_id, session_id, "sideQuestion", resolved, response
+                    )
+                )
+                log_provider_event(self.provider_events, response)
             async with self.session_lock(session_id):
                 if await self.sessions_store.get(session_id) is None:
                     run.publish(
@@ -561,25 +712,49 @@ class SideChatService:
                 run.subscribers.discard(queue)
 
     async def snapshot(self, session_id: str) -> List[SideThread]:
-        async with self.session_lock(session_id):
-            threads = [
-                thread
-                for thread in await self.side_chats_store.list(session_id)
-                if not self.reserved(session_id, thread)
-            ]
-            for thread in threads:
-                if run := self.runs.get((session_id, thread.id)):
+        threads = [
+            thread
+            for thread in await self.side_chats_store.list(session_id)
+            if not self.reserved(session_id, thread)
+        ]
+        if self.jobs_store:
+            owners = {
+                message.id: thread for thread in threads for message in thread.messages
+            }
+            for job in await self.jobs_store.list(session_id):
+                if (
+                    (owner := side_job_question(job.tool_call_id))
+                    and (thread := owners.get(owner))
+                    and job.status != "running"
+                ):
+                    label = {
+                        "research": "Web research",
+                        "demo": "Demo builder",
+                        "visual": "Figure maker",
+                        "pdf": "PDF reader",
+                    }[job.kind]
                     thread.messages.append(
                         SideExchange(
-                            id=run.answer_id,
+                            id=f"activity_{job.id}",
                             role="assistant",
-                            text=run.text,
-                            model=run.model,
-                            pending=True,
-                            created_at=run.updated_at,
+                            text=f"{label} {job.activity}.",
+                            model="side-activity",
+                            created_at=job.updated_at,
                         )
                     )
-            return threads
+        for thread in threads:
+            if run := self.runs.get((session_id, thread.id)):
+                thread.messages.append(
+                    SideExchange(
+                        id=run.answer_id,
+                        role="assistant",
+                        text=run.text,
+                        model=run.model,
+                        pending=True,
+                        created_at=run.updated_at,
+                    )
+                )
+        return threads
 
     def stop(self, session_id: str, thread_id: str) -> bool:
         run = self.runs.get((session_id, thread_id))
@@ -600,6 +775,8 @@ class SideChatService:
         """Keep questions out of these threads, and the threads out of tutor updates, until released.
         Hold the session lock."""
         self.reservations[session_id] = reservation
+        if session_id in self.live_revisions:
+            self.live_revisions[session_id] += 1
 
     def release(self, session_id: str) -> None:
         self.reservations.pop(session_id, None)

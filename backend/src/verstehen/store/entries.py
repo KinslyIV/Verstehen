@@ -326,7 +326,7 @@ async def insert_entry(connection: Connection, session_id: str, entry: Entry) ->
 
 @dataclass
 class Transcript:
-    """One session's history, reused only during preparation of one turn."""
+    """One operation's cached read of a session's history."""
 
     version: tuple[int, int] | None = None
     entries: list[Entry] = field(default_factory=list)

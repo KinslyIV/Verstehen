@@ -4,6 +4,7 @@ from typing import Literal
 
 from pydantic import ValidationError
 
+from verstehen.sidechat.inputs import clip
 from verstehen.store.entries import Entry, MarkerEntry, image_count_note
 from verstehen.store.model_identity import ModelIdentity
 from verstehen.store.rewinds import RemovedContent, unused_id
@@ -12,6 +13,7 @@ from verstehen.teaching.compaction import (
     context_budget,
     effective_limit,
     projected_context_tokens,
+    text_chars,
 )
 
 SIDE_CONTEXT_BUDGET_ERROR = "New side-chat exchanges exceed the selected model's context budget. The tutor paused before sending this request. Completed work and all pending side exchanges have been kept. Retry to let normal compaction free older lesson history, or select a model with a larger context window."
@@ -92,6 +94,22 @@ def update_kind(
     )
 
 
+def is_live_exchange(message: SideExchange) -> bool:
+    return message.model == "codex-live" or (
+        message.request_id or message.id
+    ).startswith("live_")
+
+
+def compact_live_delivery(text: str, limit: int) -> str:
+    if text_chars(text) <= limit:
+        return text
+    front, back = limit * 2 // 3, limit // 3
+    tail = text.encode("utf-16-le", errors="surrogatepass")[-back * 2 :].decode(
+        "utf-16-le", errors="ignore"
+    )
+    return f"{clip(text, front, ellipsis=False)}\n[Middle omitted. The full transcript is in Side Chat.]\n{tail}"
+
+
 def side_conversation_entries(
     entries: Sequence[Entry],
     threads: Sequence[SideThread],
@@ -125,6 +143,8 @@ def side_conversation_entries(
             and f"{thread.id}:{old.id}" not in removed.side_exchanges
         )
     changes.sort(key=lambda change: change[1].created_at)
+    live_count = sum(is_live_exchange(message) for _, message, _ in changes)
+    live_limit = max(240, min(2200, 8000 // max(1, live_count)))
     markers = []
     for thread_id, message, previous in changes:
         revision = revisions.get(thread_id, 0) + 1
@@ -148,8 +168,21 @@ def side_conversation_entries(
             )
         )
         attached = image_count_note(len(message.images)) if previous is None else ""
-        body = "\n".join(filter(None, [text, attached]))
-        label = "Learner" if message.role == "user" else "Helper"
+        visible = (
+            compact_live_delivery(text, live_limit)
+            if is_live_exchange(message)
+            else text
+        )
+        body = "\n".join(filter(None, [visible, attached]))
+        label = (
+            "Side Chat activity"
+            if message.model == "side-activity"
+            else "Consultation requested through Live"
+            if message.role == "user" and message.id.startswith("live_")
+            else "Learner"
+            if message.role == "user"
+            else "Helper"
+        )
         kind = update_kind(message, previous, extends)
         status = update_status(message, previous)
         update = message.model_dump(mode="json") | {"text": text, "append": extends}

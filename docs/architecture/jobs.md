@@ -4,6 +4,12 @@ Owns the four background workers (`research`, `pdf`, `visual`, `demo`), the job 
 dispatch to delivery, and how a finished result reaches the teacher: injected into a running
 turn, carried by the answer turn, or by a wake turn of an idle session.
 
+Side Chat can use the same research, PDF, visual and demo workers. A Side Chat job carries its
+originating question in the tool call ID, and its result is shown with that question and in
+Demos when applicable. It has no Main delivery marker or wake. Stopping the helper cancels its
+active workers. Main can receive a brief activity description through shared Side Chat delivery.
+Side Chat workers get the same tutoring boundary for open assessments as their caller.
+
 LearnHarness spec: [subagents and background work](../learnharness/subagents-and-background-work.md).
 
 ## Code map

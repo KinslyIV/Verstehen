@@ -3,7 +3,7 @@
 import asyncio
 import logging
 import threading
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from concurrent.futures import Future
 from typing import TYPE_CHECKING
 
@@ -16,6 +16,7 @@ from verstehen.local.messages import (
     CreateNote,
     DemoRun,
     Failure,
+    InspectLesson,
     OpenNote,
     PickFiles,
     PickFolder,
@@ -40,11 +41,13 @@ class NativeHost:
         folder_picker: FolderPicker,
         file_picker: FilePicker,
         note_picker: NotePicker,
+        inspect_lesson: Callable[[str, bool], Awaitable[str | None]] | None = None,
     ) -> None:
         self._demo_runner = demo_runner
         self._folder_picker = folder_picker
         self._file_picker = file_picker
         self._note_picker = note_picker
+        self._inspect_lesson = inspect_lesson
         self._loop = asyncio.new_event_loop()
         threading.Thread(target=self._loop.run_forever, daemon=True).start()
 
@@ -85,3 +88,7 @@ class NativeHost:
                 return await self._note_picker.create()
             case ShowFolder():
                 return await self._note_picker.show_folder(call.path)
+            case InspectLesson():
+                if self._inspect_lesson:
+                    return await self._inspect_lesson(call.session_id, call.screenshot)
+                return None

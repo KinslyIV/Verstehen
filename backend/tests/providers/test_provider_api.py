@@ -77,6 +77,7 @@ def test_catalog_has_no_fake_account_without_script_and_settings_have_defaults(
             "search_engine": "native",
             "file_access": {"restricted": False, "folders": []},
             "compaction_limit": None,
+            "live_idle_minutes": 5,
         }
         assert client.post("/api/models/refresh").status_code == 204
         saved = client.get("/api/models").json()
@@ -224,6 +225,7 @@ def test_settings_writes_validate_catalog_vision_and_whole_fields(tmp_path: Path
             "search_engine": "native",
             "file_access": {"restricted": False, "folders": []},
             "compaction_limit": None,
+            "live_idle_minutes": 5,
         }
 
 

@@ -205,7 +205,7 @@ class SideChatsStore:
         session_id: str,
         thread: SideThread,
         exchange: SideExchange | None,
-        usage: UsageRecord | None = None,
+        usage: Sequence[UsageRecord] = (),
     ) -> None:
         await self.append_many(
             session_id, thread, [] if exchange is None else [exchange], usage
@@ -216,7 +216,7 @@ class SideChatsStore:
         session_id: str,
         thread: SideThread,
         exchanges: Sequence[SideExchange],
-        usage: UsageRecord | None = None,
+        usage: Sequence[UsageRecord] = (),
     ) -> None:
         """Save the thread if new and the exchanges in order, all in one transaction."""
         async with self.database.transaction() as connection:
@@ -249,7 +249,8 @@ class SideChatsStore:
                         },
                     )
                     dirty = True
-            if usage is not None and await record_usage(connection, usage):
-                dirty = True
+            for record in usage:
+                if await record_usage(connection, record):
+                    dirty = True
             if dirty:
                 self.database.mark_sync_dirty()

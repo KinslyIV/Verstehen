@@ -15,6 +15,13 @@ JobStatus = Literal["running", "done", "error"]
 DeliveryKind = Literal["result", "abort", "failure"]
 DeliveryStatus = Literal["pending", "delivered"]
 ABORTED = "Aborted by learner"
+SIDE_JOB_PREFIX = "verstehen-side:"
+
+
+def side_job_question(call_id: str) -> str | None:
+    if call_id.startswith(SIDE_JOB_PREFIX):
+        return call_id.split(":", 2)[1] or None
+    return None
 
 
 class JobDelivery(BaseModel):

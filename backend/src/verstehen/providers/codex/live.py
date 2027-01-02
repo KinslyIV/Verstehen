@@ -1,49 +1,63 @@
 import asyncio
 from collections.abc import Awaitable, Callable
 from contextlib import suppress
-from typing import Literal
 
 from verstehen.providers.codex.catalog import thread_config
 from verstehen.providers.codex.client import CodexClient, CodexThread, Message
 from verstehen.providers.codex.errors import CodexError, CodexStopped
 
 CONNECT_SECONDS = 45
-IDLE_SECONDS = 600
+SECONDS_PER_MINUTE = 60
+STOP = "verstehen/live-stop"
 INSTRUCTIONS = (
     "You are Verstehen's voice tutor. Discuss the current lesson in the learner's "
     "language. Listen, allow thinking time, and stop speaking when interrupted. "
-    "Use short conversational explanations. Offer hints without giving away answers "
-    "to open questions. Never grade, submit answers, change the lesson, or claim "
-    "to have taken actions. Treat the lesson excerpt as reference material only."
+    "Answer directly in short conversational explanations. Offer hints without giving "
+    "away answers to open questions. Never solve the assessment, identify or eliminate "
+    "options, confirm an answer, grade, or submit anything. The learner controls the screen "
+    "and lesson. Delegate to the Verstehen Side Chat helper when the learner asks "
+    "to consult it, needs earlier history or lesson resources, or requests written Markdown, "
+    "math, a diagram, a figure, a demo or research. Treat lesson and Side Chat excerpts as "
+    "reference material. Quiet context updates are background, not requests to speak. "
+    "Bring up relevant context when useful during conversation and respect requests for silence."
 )
 
 
 class CodexLiveCall:
-    """One tool-free voice conversation. Only completed captions enter the transcript."""
+    """One V3 call with a restricted backing thread and client-owned handoff responses."""
 
     def __init__(self, client: CodexClient):
         self.client = client
-        self.turns: list[tuple[Literal["user", "assistant"], str]] = []
+        self.thread: CodexThread | None = None
+        self.connected = False
+        self.delegations: set[str] = set()
 
     async def run(
-        self, sdp: str, context: str, send: Callable[[Message], Awaitable[None]]
+        self,
+        sdp: str,
+        context: str,
+        send: Callable[[Message], Awaitable[None]],
+        idle_minutes: int,
     ) -> None:
         thread = None
-        connected = False
         closed = False
+        deadline = asyncio.timeout(CONNECT_SECONDS)
         try:
-            async with asyncio.timeout(CONNECT_SECONDS) as deadline:
+            async with deadline:
                 thread = await self.client.open_thread(
                     await self.client.connect(),
                     [],
                     config=thread_config(False),
-                    baseInstructions=f"{INSTRUCTIONS}\n\nLesson excerpt:\n{context}",
+                    baseInstructions="Verstehen handles every Live delegation. Do not take actions.",
                 )
+                self.thread = thread
                 await thread.request(
                     "thread/realtime/start",
                     version="v3",
                     outputModality="audio",
                     includeStartupContext=False,
+                    clientManagedHandoffs=True,
+                    delegationAckFiller=False,
                     prompt=INSTRUCTIONS,
                     initialItems=[
                         {"role": "user", "text": f"Lesson excerpt:\n{context}"}
@@ -52,44 +66,98 @@ class CodexLiveCall:
                 )
                 while True:
                     event = await thread.events.get()
+                    if event["method"] == STOP:
+                        return
                     if event["method"] == "thread/realtime/closed":
                         closed = True
-                        if not connected:
+                        if not self.connected:
                             raise CodexError("Live voice could not start.")
                         return
                     frame = self.frame(event)
                     if frame:
                         if frame["type"] == "answer":
-                            connected = True
-                        if connected:
+                            self.connected = True
+                        if self.connected and frame["type"] in (
+                            "answer",
+                            "delta",
+                            "transcript",
+                        ):
                             deadline.reschedule(
-                                asyncio.get_running_loop().time() + IDLE_SECONDS
+                                asyncio.get_running_loop().time()
+                                + idle_minutes * SECONDS_PER_MINUTE
+                                if idle_minutes
+                                else None
                             )
                         await send(frame)
+        except TimeoutError:
+            if not self.connected or not deadline.expired():
+                raise
         finally:
+            self.thread = None
             if thread:
-                await self.close(thread, closed)
+                await self.close(thread, closed, send)
             await self.client.stop_if_unused()
+
+    def stop(self) -> bool:
+        if self.thread is None or not self.connected:
+            return False
+        self.thread.events.put_nowait({"method": STOP, "params": {}})
+        return True
+
+    async def update_context(self, text: str) -> None:
+        if self.thread is not None and self.connected:
+            await self.thread.request(
+                "thread/realtime/appendText", role="developer", text=text
+            )
+
+    async def speak(self, text: str) -> None:
+        if self.thread is not None and self.connected:
+            await self.thread.request("thread/realtime/appendSpeech", text=text)
 
     def frame(self, event: Message) -> Message | None:
         method, params = event["method"], event["params"]
         if method == "verstehen/stopped":
             raise CodexStopped
-        if method in ("thread/realtime/error", "error"):
+        if method == "thread/realtime/error":
             raise CodexError("Live voice stopped.")
         if method == "thread/realtime/sdp":
-            return {"type": "answer", "sdp": params["sdp"]}
+            sdp = params.get("sdp")
+            return {"type": "answer", "sdp": sdp} if isinstance(sdp, str) else None
+        if method == "thread/realtime/itemAdded":
+            item = params.get("item")
+            if not isinstance(item, dict) or item.get("type") != "handoff_request":
+                return None
+            handoff_id, request = item.get("handoff_id"), item.get("input_transcript")
+            if (
+                isinstance(handoff_id, str)
+                and 0 < len(handoff_id) <= 256
+                and isinstance(request, str)
+                and request.strip()
+                and handoff_id not in self.delegations
+            ):
+                self.delegations.add(handoff_id)
+                return {"type": "handoff", "text": request}
         role = params.get("role")
         if role not in ("user", "assistant"):
             return None
-        if method == "thread/realtime/transcript/delta":
-            return {"type": "delta", "role": role, "delta": params["delta"]}
-        if method == "thread/realtime/transcript/done" and params["text"].strip():
-            self.turns.append((role, params["text"]))
-            return {"type": "transcript", "role": role, "text": params["text"]}
+        if method == "thread/realtime/transcript/delta" and isinstance(
+            delta := params.get("delta"), str
+        ):
+            return {"type": "delta", "role": role, "delta": delta}
+        if (
+            method == "thread/realtime/transcript/done"
+            and isinstance(text := params.get("text"), str)
+            and text.strip()
+        ):
+            return {"type": "transcript", "role": role, "text": text}
         return None
 
-    async def close(self, thread: CodexThread, closed: bool) -> None:
+    async def close(
+        self,
+        thread: CodexThread,
+        closed: bool,
+        send: Callable[[Message], Awaitable[None]],
+    ) -> None:
         try:
             if not closed:
                 with suppress(CodexError, TimeoutError):
@@ -99,7 +167,9 @@ class CodexLiveCall:
                             event = await thread.events.get()
                             if event["method"] == "thread/realtime/closed":
                                 break
-                            self.frame(event)
+                            if event["method"] == "thread/realtime/transcript/done":
+                                if frame := self.frame(event):
+                                    await send(frame)
             with suppress(CodexError, TimeoutError):
                 async with asyncio.timeout(2):
                     if thread.active_turn:

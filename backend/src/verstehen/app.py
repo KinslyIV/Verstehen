@@ -124,6 +124,7 @@ from verstehen.session.rewind import RewindService
 from verstehen.session.runtime import RuntimeRegistry
 from verstehen.session.sessions import SessionService, prune_stale_unreferenced_images
 from verstehen.session.settings_proposals import SettingsProposalService
+from verstehen.session.side_jobs import side_job_tools
 from verstehen.session.stations import StationService
 from verstehen.session.stats import StatsService
 from verstehen.session.syllabi import SyllabusService
@@ -392,10 +393,11 @@ def create_app(
                 if task := runtimes.get(session_id).compaction:
                     await asyncio.shield(task)
 
+            side_chats_store = SideChatsStore(database)
             state.side_chat_service = side_chat_service = SideChatService(
                 sessions_store,
                 entries_store,
-                SideChatsStore(database),
+                side_chats_store,
                 settings_store,
                 resolver_service,
                 provider_policy,
@@ -408,6 +410,13 @@ def create_app(
                 settings.provider_events,
                 prompt_edit_lock,
                 images_lock,
+                partial(
+                    side_job_tools,
+                    job_runner,
+                    side_chats_store,
+                    inspect_lesson=getattr(state, "inspect_lesson", None),
+                ),
+                job_runner.jobs_store,
             )
 
             state.note_edit_service = note_edit_service = NoteEditService(

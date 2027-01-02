@@ -367,10 +367,12 @@ def _render_lesson_slice(
     return blocks
 
 
-def side_chat_lesson_blocks(entries: Sequence[Entry]) -> list[str]:
+def side_chat_lesson_blocks(
+    entries: Sequence[Entry], *, include_earlier: bool = False
+) -> list[str]:
     """The redacted lesson as ordered Markdown blocks: open answer keys hidden, answered questions shown."""
     blocks = []
-    start = kept_index(entries, active_compaction(entries))
+    start = -1 if include_earlier else kept_index(entries, active_compaction(entries))
     if start >= 0:
         blocks.append(
             "### Earlier session history\n\nEarlier history is omitted after compaction; its private summary is not supplied to the helper."
