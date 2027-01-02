@@ -3,6 +3,7 @@
 import json
 import os
 import signal
+import subprocess
 import sys
 import time
 from collections.abc import Callable
@@ -92,14 +93,18 @@ class Notebook(BaseHTTPRequestHandler):
         </script>""")
 
 
-def renderer_pids(parent: str = "self") -> set[int]:
+def renderer_pids() -> set[int]:
+    """Find this shell's renderers even on kernels without /proc/<pid>/task/<tid>/children."""
+    processes = subprocess.check_output(["ps", "-eo", "pid=,ppid="], text=True)
+    children: dict[int, list[int]] = {}
+    for line in processes.splitlines():
+        pid, parent = map(int, line.split())
+        children.setdefault(parent, []).append(pid)
+
     pids = set()
-    for children in Path(f"/proc/{parent}/task").glob("*/children"):
-        try:
-            child_ids = children.read_text().split()
-        except FileNotFoundError:
-            continue
-        for pid in child_ids:
+    pending = [os.getpid()]
+    while pending:
+        for pid in children.get(pending.pop(), []):
             try:
                 args = (
                     Path(f"/proc/{pid}/cmdline")
@@ -109,14 +114,10 @@ def renderer_pids(parent: str = "self") -> set[int]:
                 )
             except FileNotFoundError:
                 continue
-            if (
-                args
-                and args[0].endswith(b"QtWebEngineProcess")
-                and b"--type=renderer" in args
-            ):
-                pids.add(int(pid))
-            elif b"--type=zygote" in args:
-                pids.update(renderer_pids(pid))
+            if b"--type=zygote" in args:
+                pending.append(pid)
+            elif b"--type=renderer" in args:
+                pids.add(pid)
     return pids
 
 

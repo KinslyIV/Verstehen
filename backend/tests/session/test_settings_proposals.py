@@ -576,10 +576,10 @@ def test_mcp_discovery_failure_saves_nothing(tmp_path: Path):
         assert isinstance(outcome, ProposalOutcome)
         for item in outcome.items:
             assert item.status == "failed"
-            assert item.error and "Could not list MCP tools" in item.error
+            assert item.error == "Missing server configuration"
         assert await lesson.servers() == before
 
-    broken = ["-c", "raise SystemExit(1)"]
+    broken = ["-c", "raise SystemExit('Missing server configuration')"]
     run(tmp_path, [add_server(args=broken), edit_server(args=broken)], check)
 
 
