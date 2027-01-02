@@ -60,7 +60,7 @@ sidebar gets a dot until the learner has seen its Demos tab (the same flag as th
 4. **No window open:** the demo is saved as unchecked and the tool returns a private local URL for
    the browser. A small wrapper page holds the demo in a sandboxed frame, so it cannot act as the
    app, and asks a small status route every 10 seconds. Every request restarts the idle timer, so the
-   backend stays up while the page is open and for 15 minutes after. A new served copy (each has
+   backend stays up while the page is open and for a minute after (longer if kept running). A new served copy (each has
    its own revision) reloads the page; a deleted demo or one that never passed removes the frame and
    says so. The check runs when a window
    next opens. The URL is stable: it works again once an agent call or the app starts the backend,
@@ -71,7 +71,7 @@ sidebar gets a dot until the learner has seen its Demos tab (the same flag as th
 6. **Project server:** one per project, started on first use with `uv run --with marimo==<pinned>`,
    with the project on the import path. It never syncs or changes the project's venv. An open notebook
    keeps it and the backend running. It stops 15 minutes after the last one closes, and with the
-   plugin, trust, or the backend.
+   plugin, trust, or the backend (which, not kept running, idles out a minute after its last use).
 7. **No venv or no `uv`:** use the plugin's venv, with its approved packages, and say so in the tab.
 8. **Notebook check:** the layout rules become warnings in Code sessions, and the run limit rises from
    12 to 60 seconds because imports such as torch are slow.
@@ -109,7 +109,7 @@ Step 2's second half refines the plan above where a live server differs from a s
   (`ctx.window_open()`). A page already open in an outside browser keeps its revision until it is refreshed.
 - **Server life.** An open notebook, in the app or outside it (an idle websocket counts), keeps the
   server and, through `ctx.keep_alive()`, the backend running; the server stops 15 minutes after the
-  last one closes, and at once when trust is turned off, the plugin is disabled or the backend stops.
+  last one closes (sooner if the backend, not kept running, idles out first), and at once when trust is turned off, the plugin is disabled or the backend stops.
 - **Project environment.** `uv run --no-project --python <project>/.venv/bin/python --with marimo==<pinned>`
   from the project folder: nothing in the project's venv, lock file or `pyproject.toml` changes. A project
   with no working `.venv` (or no `uv`) uses the plugin's own venv and the tab says so.

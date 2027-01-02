@@ -169,6 +169,15 @@ class CodexConversationPool:
         ]
         await close_all([self.conversations.pop(item) for item in retired])
 
+    async def close_unheld(self) -> None:
+        """Drop the threads no question waits on; their next request starts a new one."""
+        unheld = [
+            conversation_id
+            for conversation_id, conversation in self.conversations.items()
+            if not conversation.held
+        ]
+        await close_all([self.conversations.pop(item) for item in unheld])
+
     async def close(self) -> None:
         conversations = list(self.conversations.values())
         self.conversations.clear()

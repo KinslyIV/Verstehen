@@ -28,7 +28,7 @@ class Settings:
     server_invocation_id: str | None = None
     server_deployment_id: str | None = None
     spa_dir: Path | None = None
-    idle_seconds: float = 900
+    idle_seconds: float = 60
 
 
 def code_token(settings: Settings) -> str | None:
@@ -97,7 +97,7 @@ def load_settings(
     if not 0 <= resolved_port <= 65535:
         raise ValueError("VERSTEHEN_PORT must be between 0 and 65535.")
     try:
-        idle_minutes = float(os.environ.get("VERSTEHEN_IDLE_MINUTES", "15"))
+        idle_minutes = float(os.environ.get("VERSTEHEN_IDLE_MINUTES", "1"))
         if not 0 < idle_minutes < float("inf"):
             raise ValueError
     except ValueError:

@@ -6,3 +6,8 @@ Exec=verstehen
 Icon=verstehen
 Terminal=false
 Categories=Education;
+Actions=Quit;
+
+[Desktop Action Quit]
+Name=Quit Verstehen
+Exec=verstehen quit --notify

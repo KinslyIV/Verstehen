@@ -89,6 +89,27 @@ def test_a_queued_idle_close_cannot_remove_a_claimed_conversation():
     asyncio.run(scenario())
 
 
+def test_releasing_idle_processes_spares_the_one_a_turn_is_using():
+    import asyncio
+    from unittest.mock import AsyncMock, Mock
+
+    async def scenario():
+        idle, running = conversation([]), conversation([])
+        kills = {}
+        for name, existing in (("idle", idle), ("running", running)):
+            existing.agy.close = AsyncMock()
+            existing.agy.kill = kills[name] = Mock()
+        service = AntigravityService()
+        service.conversations = {"idle": idle, "running": running}
+        service.keep("idle", idle)
+        await service.release_idle()
+        assert service.conversations == {"running": running}
+        kills["idle"].assert_called_once()
+        kills["running"].assert_not_called()
+
+    asyncio.run(scenario())
+
+
 def test_default_idle_timeout_is_fifteen_minutes():
     assert IDLE_SECONDS == 900.0
     assert AntigravityService().idle_seconds == 900.0

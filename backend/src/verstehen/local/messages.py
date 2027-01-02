@@ -44,6 +44,19 @@ class InspectLesson(Message):
     screenshot: bool = False
 
 
+class RaiseWindow(Message):
+    """Show the window in front; `activation_token` lets a Wayland compositor allow it."""
+
+    method: Literal["raise-window"] = "raise-window"
+    activation_token: str | None = None
+
+
+class CloseWindow(Message):
+    """Close the window as its close button does. Answers False if unsaved notes keep it."""
+
+    method: Literal["close-window"] = "close-window"
+
+
 Call = Annotated[
     DemoRun
     | PickFolder
@@ -51,7 +64,9 @@ Call = Annotated[
     | OpenNote
     | CreateNote
     | ShowFolder
-    | InspectLesson,
+    | InspectLesson
+    | RaiseWindow
+    | CloseWindow,
     Field(discriminator="method"),
 ]
 
@@ -69,6 +84,13 @@ class Stop(Message):
     """Asks a backend from another build to shut down, which it may refuse with `kept`."""
 
     type: Literal["stop"] = "stop"
+
+
+class Quit(Message):
+    """Asks the backend to close its windows and stop; unfinished work refuses it unless forced."""
+
+    type: Literal["quit"] = "quit"
+    force: bool = False
 
 
 class Response(Message):
@@ -108,6 +130,11 @@ class Kept(Message):
     type: Literal["kept"] = "kept"
 
 
+class QuitRefused(Message):
+    type: Literal["quit-refused"] = "quit-refused"
+    reason: str
+
+
 class StartFailed(Message):
     type: Literal["start-failed"] = "start-failed"
     reason: str
@@ -124,8 +151,8 @@ class Cancel(Message):
     id: int
 
 
-ToBackend = Hello | Stop | Response | Failure | Cancelled
-FromBackend = Welcome | StartFailed | Kept | Request | Cancel
+ToBackend = Hello | Stop | Quit | Response | Failure | Cancelled
+FromBackend = Welcome | StartFailed | Kept | QuitRefused | Request | Cancel
 
 TO_BACKEND: TypeAdapter[ToBackend] = TypeAdapter(
     Annotated[ToBackend, Field(discriminator="type")]

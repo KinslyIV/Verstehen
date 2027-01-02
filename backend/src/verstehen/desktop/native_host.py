@@ -5,7 +5,7 @@ import logging
 import threading
 from collections.abc import Awaitable, Callable
 from concurrent.futures import Future
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Protocol
 
 from pydantic import BaseModel
 from pydantic_core import to_jsonable_python
@@ -13,6 +13,7 @@ from pydantic_core import to_jsonable_python
 from verstehen.local.messages import (
     Call,
     Cancelled,
+    CloseWindow,
     CreateNote,
     DemoRun,
     Failure,
@@ -20,6 +21,7 @@ from verstehen.local.messages import (
     OpenNote,
     PickFiles,
     PickFolder,
+    RaiseWindow,
     Request,
     Response,
     ShowFolder,
@@ -32,6 +34,13 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
+class WindowActions(Protocol):
+    """The window itself, as the backend's tray acts on it."""
+
+    async def bring_forward(self, activation_token: str | None) -> None: ...
+    async def close(self) -> bool: ...
+
+
 class NativeHost:
     """Answers requests on an event loop thread that lives as long as the window."""
 
@@ -41,12 +50,14 @@ class NativeHost:
         folder_picker: FolderPicker,
         file_picker: FilePicker,
         note_picker: NotePicker,
+        window: WindowActions,
         inspect_lesson: Callable[[str, bool], Awaitable[str | None]] | None = None,
     ) -> None:
         self._demo_runner = demo_runner
         self._folder_picker = folder_picker
         self._file_picker = file_picker
         self._note_picker = note_picker
+        self._window = window
         self._inspect_lesson = inspect_lesson
         self._loop = asyncio.new_event_loop()
         threading.Thread(target=self._loop.run_forever, daemon=True).start()
@@ -92,3 +103,7 @@ class NativeHost:
                 if self._inspect_lesson:
                     return await self._inspect_lesson(call.session_id, call.screenshot)
                 return None
+            case RaiseWindow():
+                return await self._window.bring_forward(call.activation_token)
+            case CloseWindow():
+                return await self._window.close()

@@ -113,6 +113,9 @@ class Windows:
     def count(self) -> int:
         return len(self._links)
 
+    def links(self) -> list[WindowLink]:
+        return list(self._links.values())
+
     def attach(self, link: WindowLink) -> None:
         self._links[link.id] = link
         self.on_attach()

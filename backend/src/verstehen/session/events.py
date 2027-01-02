@@ -53,6 +53,7 @@ class Notification(BaseModel):
         "sync-status-changed",
         "plugins-changed",
         "plugin-message",
+        "background-changed",
     ]
     session_id: str = ""
     folder_id: str | None = None

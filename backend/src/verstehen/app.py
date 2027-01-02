@@ -26,6 +26,7 @@ from verstehen.api.access import (
 )
 from verstehen.api.auth import PairingCodeManager
 from verstehen.api.auth import router as auth_router
+from verstehen.api.background import router as background_router
 from verstehen.api.chatgpt import router as chatgpt_router
 from verstehen.api.claude_code import router as claude_code_router
 from verstehen.api.code import router as code_router
@@ -85,7 +86,7 @@ from verstehen.jobs.workers.browser import (
 )
 from verstehen.jobs.workers.headless import DemoRunner, DemoRunResult
 from verstehen.lh_transfer.service import TransferService
-from verstehen.memory import trim_memory
+from verstehen.memory import release_memory, trim_memory
 from verstehen.pdf.client import pdf_worker
 from verstehen.plugins.context import CodeCall
 from verstehen.plugins.core import CORE_PLUGINS
@@ -266,7 +267,9 @@ def create_app(
             state.session_files_store = session_files_store = SessionFilesStore(
                 database
             )
-            settings_store = SettingsStore(database, default_restricted=settings.server)
+            state.settings_store = settings_store = SettingsStore(
+                database, default_restricted=settings.server
+            )
             session_notes_store = SessionNotesStore(database)
             state.notes_collection = notes_collection = NotesCollection(
                 settings_store, session_notes_store, settings.data_dir
@@ -924,17 +927,27 @@ def create_app(
             shutdown.push_async_callback(code_mcp.close)
             shutdown.push_async_callback(antigravity_mcp.close)
             await plugin_service.discover()
-            # Work that must finish before an idle backend may stop.
-            state.busy = lambda: (
-                runtimes.busy
-                or job_runner.busy
-                or extraction_service.busy
-                or side_chat_service.busy
-                or note_edit_service.busy
-                or syllabus_service.busy
-                or title_service.busy
-                or server_install_service.busy
+            # Work that must finish before an idle backend may stop, as the learner is told it.
+            work = (
+                ("a reply", runtimes),
+                ("a background job", job_runner),
+                ("graph extraction", extraction_service),
+                ("a side chat answer", side_chat_service),
+                ("a note edit", note_edit_service),
+                ("a syllabus update", syllabus_service),
+                ("a session title", title_service),
+                ("a server install", server_install_service),
             )
+            state.unfinished = lambda: [label for label, owner in work if owner.busy]
+            state.busy = lambda: bool(state.unfinished())
+
+            async def release_idle_memory() -> None:
+                """Close what reopens by itself; only for when nothing is using the app."""
+                await codex_adapter.release_idle()
+                await antigravity_service.release_idle()
+                await release_memory(database)
+
+            state.release_idle_memory = release_idle_memory
             yield
 
     app = FastAPI(lifespan=lifespan)
@@ -950,6 +963,8 @@ def create_app(
     app.state.folder_picker = folder_picker
     app.state.file_picker = file_picker
     app.state.note_picker = note_picker
+    # The desktop's shared backend sets this; no other mode can outlive its windows.
+    app.state.background = None
 
     @app.exception_handler(ApiRefusal)
     async def api_refusal(_request: Request, error: ApiRefusal) -> JSONResponse:
@@ -1052,6 +1067,7 @@ def create_app(
         )
 
     app.include_router(auth_router)
+    app.include_router(background_router)
     app.include_router(sync_router)
     app.include_router(file_mappings_router)
     app.include_router(sync_status_router)

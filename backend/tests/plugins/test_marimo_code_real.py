@@ -388,6 +388,9 @@ def test_turning_trust_off_ends_a_child_a_notebook_started_with_redirected_strea
                 assert len(found) == 2 and all(process_alive(pid) for pid in found[1:])
                 await servers.stop_all()
             assert server.process.returncode == 73
+            async with asyncio.timeout(5):
+                while any(process_alive(pid) for pid in found):
+                    await asyncio.sleep(0.02)
             return found
 
     found = asyncio.run(scenario())

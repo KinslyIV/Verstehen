@@ -7,6 +7,7 @@ import * as api from '#lib/api/client.js';
 import { stashOpening } from '#lib/session/opening.js';
 import { COMPOSER_DRAFTS_STORAGE_KEY } from '#lib/session/composer-drafts.js';
 import SessionThread from './session-thread.svelte';
+import { ScrollView } from './ui/message-scroller/scroll-view.js';
 import SessionThreadHost from './fixtures/session-thread-host.svelte';
 const backListeners = vi.hoisted(() => new Set<(event: { canGoBack: boolean }) => void>());
 vi.mock('@capacitor/core', async (original) => ({
@@ -1272,11 +1273,14 @@ async function measured() {
 	}
 }
 
-/** The furthest `element` strays from where it is, watched until filled and for a while after. */
-async function drift(element: Element) {
-	const top = topOf(element);
+/** The furthest the reading position strays while rows fill and settle. */
+async function drift(position: () => number, sample?: () => void) {
+	const top = position();
 	let worst = 0;
-	const watch = () => (worst = Math.max(worst, Math.abs(topOf(element) - top)));
+	const watch = () => {
+		worst = Math.max(worst, Math.abs(position() - top));
+		sample?.();
+	};
 	for (let frame = 0; frame < 600 && waiting(); frame++) {
 		await paintedFrames(1);
 		watch();
@@ -1294,6 +1298,116 @@ const press = (screen: Awaited<ReturnType<typeof renderScrolling>>) =>
 const clickTick = (number: number) =>
 	document.querySelector<HTMLElement>(`[aria-label="You: Question number ${number}."]`)!.click();
 
+async function openLongChat() {
+	const entries = exchanges(20);
+	for (const [index, entry] of entries.entries()) {
+		if (entry.kind === 'assistant' && index % 4 === 1 && index < 28) {
+			entry.parts = [
+				{ type: 'text', text: Array(24).fill('A separate tall paragraph.').join('\n\n') }
+			];
+		}
+	}
+	vi.mocked(api.getSession).mockResolvedValue({ ...teachSession(entries), kind: 'chat' });
+	const target = document.createElement('div');
+	target.style.cssText = 'display:flex;flex-direction:column;height:600px';
+	document.body.append(target);
+	return render(SessionThread, { target, props: { id: 'one' } });
+}
+
+function bottomGap() {
+	const viewport = conversation();
+	const content = viewport.querySelector('[data-slot=message-scroller-content]')!;
+	return Math.abs(content.getBoundingClientRect().bottom - viewport.getBoundingClientRect().bottom);
+}
+
+function dockReserve() {
+	const lesson = document.querySelector<HTMLElement>('section[aria-label="Lesson"]')!;
+	return Number.parseFloat(lesson.style.getPropertyValue('--dock-reserve'));
+}
+
+test('opening_at_the_bottom_holds_the_last_row_through_filling_and_measuring', async () => {
+	await openLongChat();
+	const viewport = conversation();
+	const row = rowOf('a20');
+	expect(waiting()).toBeGreaterThan(0);
+	let flashes = 0;
+	const observer = new MutationObserver((records) => {
+		flashes += records.filter((record) => record.oldValue === null).length;
+	});
+	observer.observe(viewport, { attributeFilter: ['data-autoscrolling'], attributeOldValue: true });
+	const expectPinned = () => expect(bottomGap()).toBeLessThanOrEqual(0.5);
+	try {
+		expectPinned();
+		expect(await drift(() => topOf(row) + dockReserve(), expectPinned)).toBeLessThan(1);
+		expect(dockReserve()).toBeGreaterThan(0);
+		expect(waiting()).toBe(0);
+		expect(flashes).toBe(0);
+		expect(viewport.hasAttribute('data-autoscrolling')).toBe(false);
+	} finally {
+		observer.disconnect();
+	}
+});
+
+test('growing_the_composer_during_measurement_pins_only_a_transcript_already_at_the_bottom', async () => {
+	const idle = vi.spyOn(window, 'requestIdleCallback').mockReturnValue(-1);
+	try {
+		const screen = await openLongChat();
+		await expect.poll(() => idle.mock.calls.length).toBeGreaterThan(0);
+		expect(waiting()).toBe(0);
+		expect(bottomGap()).toBeLessThanOrEqual(0.5);
+		const composer = screen.getByRole('textbox', { name: 'What do you want to learn?' });
+		const before = dockReserve();
+		await composer.fill(Array(5).fill('A line in the draft.').join('\n'));
+		await expect.poll(dockReserve).toBeGreaterThan(before);
+		expect(bottomGap()).toBeLessThanOrEqual(0.5);
+
+		const viewport = conversation();
+		viewport.scrollTop -= 240;
+		await paintedFrames(4);
+		const readingTop = viewport.scrollTop;
+		const grown = dockReserve();
+		await composer.fill(Array(8).fill('A line in the draft.').join('\n'));
+		await expect.poll(dockReserve).toBeGreaterThan(grown);
+		expect(viewport.scrollTop).toBe(readingTop);
+		expect(bottomGap()).toBeGreaterThan(200);
+	} finally {
+		idle.mockRestore();
+	}
+});
+
+test('scroll_to_bottom_finishes_smoothly_before_pending_rows_are_measured', async () => {
+	const idle = vi.spyOn(window, 'requestIdleCallback').mockReturnValue(-1);
+	const keepingView = vi.spyOn(ScrollView.prototype, 'keepingView');
+	try {
+		const screen = await openLongChat();
+		await expect.poll(() => idle.mock.calls.length).toBeGreaterThan(0);
+		expect(waiting()).toBe(0);
+		const viewport = conversation();
+		viewport.scrollTop -= 1500;
+		const button = screen.getByRole('button', { name: 'Scroll to bottom' });
+		await expect.element(button).toHaveAttribute('data-active', 'true');
+		await paintedFrames(12);
+		const start = viewport.scrollTop;
+		const [measure] = idle.mock.lastCall!;
+		idle.mockRestore();
+		keepingView.mockClear();
+
+		(button.element() as HTMLElement).click();
+		measure({ didTimeout: false, timeRemaining: () => 50 });
+		expect(keepingView).not.toHaveBeenCalled();
+		await paintedFrames(2);
+		expect(bottomGap()).toBeGreaterThan(0.5);
+		await expect.poll(() => viewport.scrollTop).toBeGreaterThan(start);
+		await expect.poll(bottomGap).toBeLessThanOrEqual(0.5);
+		await expect.poll(() => keepingView.mock.calls.length).toBeGreaterThan(0);
+		await measured();
+		expect(bottomGap()).toBeLessThanOrEqual(0.5);
+	} finally {
+		idle.mockRestore();
+		keepingView.mockRestore();
+	}
+});
+
 test('the_reading_position_holds_during_a_press_and_the_fill_after_it', async () => {
 	const screen = await atTop(exchanges(60));
 	expect(conversation().scrollTop).toBe(0);
@@ -1302,7 +1416,7 @@ test('the_reading_position_holds_during_a_press_and_the_fill_after_it', async ()
 	expect(Math.abs(topOf(rowOf('u41')) - top)).toBeLessThan(1);
 	expect(rowOf('a40').hasAttribute('data-waiting')).toBe(false);
 	expect(rowOf('u21').hasAttribute('data-waiting')).toBe(true);
-	expect(await drift(rowOf('u41'))).toBeLessThan(1);
+	expect(await drift(() => topOf(rowOf('u41')))).toBeLessThan(1);
 	expect(waiting()).toBe(0);
 });
 
@@ -1313,7 +1427,7 @@ test('a_press_while_still_filling_keeps_the_reading_position_and_fills_everythin
 	expect(waiting()).toBeGreaterThan(0);
 	press(screen);
 	expect(Math.abs(topOf(rowOf('u71')) - top)).toBeLessThan(1);
-	expect(await drift(rowOf('u71'))).toBeLessThan(1);
+	expect(await drift(() => topOf(rowOf('u71')))).toBeLessThan(1);
 	expect(waiting()).toBe(0);
 	expect(rowOf('u31').textContent).toContain('Question number 31.');
 });
@@ -1326,7 +1440,7 @@ test('a_jump_shows_the_target_without_filling_the_rows_between_first', async () 
 	expect(rowOf('u5').textContent).toContain('Question number 5.');
 	expect(Math.abs(fromTop('u5'))).toBeLessThan(40);
 	expect(rowOf('a25').hasAttribute('data-waiting')).toBe(true);
-	expect(await drift(rowOf('u5'))).toBeLessThan(1);
+	expect(await drift(() => topOf(rowOf('u5')))).toBeLessThan(1);
 	expect(waiting()).toBe(0);
 	expect(rowOf('a25').textContent).toContain('Reply number 25.');
 });
@@ -1347,7 +1461,7 @@ test('a_second_jump_while_filling_shows_its_target_at_once', async () => {
 	expect(rowOf('u40').textContent).toContain('Question number 40.');
 	expect(Math.abs(fromTop('u40'))).toBeLessThan(40);
 	expect(rowOf('a20').hasAttribute('data-waiting')).toBe(true);
-	expect(await drift(rowOf('u40'))).toBeLessThan(1);
+	expect(await drift(() => topOf(rowOf('u40')))).toBeLessThan(1);
 	expect(waiting()).toBe(0);
 });
 

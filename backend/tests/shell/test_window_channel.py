@@ -1,6 +1,7 @@
 import asyncio
 import json
 import socket
+from collections.abc import Callable
 
 import pytest
 
@@ -30,6 +31,18 @@ class Window:
         self.closing = False
         self.answers_wait = False
         self.inspections: list[tuple[str, bool]] = []
+        # The window's answers to the tray: what raised it, and what a close does.
+        self.raised: list[str | None] = []
+        self.keeps_open = False
+        self.on_close: Callable[[], None] = lambda: None
+
+    async def bring_forward(self, activation_token: str | None) -> None:
+        self.raised.append(activation_token)
+
+    async def close(self) -> bool:
+        if not self.keeps_open:
+            self.on_close()
+        return not self.keeps_open
 
     async def demo_runner(
         self,
@@ -79,6 +92,7 @@ def connect(window: Window, windows: Windows, name: str = "one") -> Channel:
         window.demo_runner,
         window.pick_folder,
         window.pick_files,
+        window,
         window,
         window.inspect_lesson,
     )

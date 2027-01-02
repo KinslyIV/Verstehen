@@ -970,6 +970,7 @@
 	</Sidebar.Root>
 	<main
 		bind:this={workspace}
+		data-app-frame
 		class="flex min-w-0 flex-1 flex-col"
 		data-inspect-lesson={watched && inSession && !isCodeSession && !settingsOverlay.open
 			? (shownMainTab ?? shownPhoneTab ?? (panelOpen ? `lesson with ${shownTab}` : 'lesson'))

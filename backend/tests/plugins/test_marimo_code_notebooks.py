@@ -405,7 +405,7 @@ def test_the_browser_link_is_given_only_while_no_window_is_open(
         assert "No Verstehen window is open" in closed
         [token] = link.values()
         assert f"http://127.0.0.2:1/n/{token}/" in closed
-        assert len(token) == 64 and "15 minutes" in closed
+        assert len(token) == 64 and "about a minute" in closed
         plugin.window["count"] = 1
         opened = await plugin.show("orbits.py")
         assert "http://" not in opened and "No Verstehen window" not in opened

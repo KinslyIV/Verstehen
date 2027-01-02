@@ -14,6 +14,8 @@ from verstehen.local.messages import (
     TO_BACKEND,
     Hello,
     Kept,
+    Quit,
+    QuitRefused,
     StartFailed,
     Stop,
     ToBackend,
@@ -59,6 +61,8 @@ class Peer:
                 self._control.hello(self, message)
             case Stop():
                 self._control.on_stop_request(self)
+            case Quit():
+                self._control.on_quit_request(self, message.force)
             case _:
                 if self.window:
                     self.window.received(message)
@@ -84,6 +88,11 @@ class Control:
             Kept()
         )
         self.on_last_window_gone: Callable[[], object] = lambda: None
+        self.on_quit_request: Callable[[Peer, bool], object] = lambda peer, force: (
+            peer.channel.send(QuitRefused(reason="Verstehen is still starting."))
+        )
+        # The environment of the window that attached last, for a window opened later.
+        self.window_environment: dict[str, str] | None = None
         self._lock = threading.RLock()
         self._port: int | None = None
         self._failure: str | None = None
@@ -112,8 +121,10 @@ class Control:
                 return
             peer.role = message.role
             if message.role == "window" and peer.window is None:
-                if not self.windows.count and message.environment is not None:
-                    adopt_environment(message.environment)
+                if message.environment is not None:
+                    self.window_environment = message.environment
+                    if not self.windows.count:
+                        adopt_environment(message.environment)
                 peer.window = WindowLink(secrets.token_hex(16), peer.channel.send)
                 self.windows.attach(peer.window)
                 logger.info("A window attached")
