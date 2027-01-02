@@ -253,8 +253,9 @@ cards in a preview dialog and displays source selection only when restart needs 
   while the learner scrolls. Scrolling never mounts or empties a row. Filling and idle drawing
   share a scroll guard that holds the reading row or pins the viewport to the bottom before paint.
   Native anchoring is off during each correction, and the resulting scroll events leave the
-  learner's scroll pause alone. The guard owns bottom pinning during background layout, so a
-  fractional scroll offset cannot trigger the scroller's follow animation. Live reply following
+  learner's scroll pause alone. A dock reserve change during background layout pins the transcript
+  if it was already at the bottom. Smooth jumps from the minimap and **Scroll to bottom** pause
+  background work on click and refresh the pause as the viewport moves. Live reply following
   still runs during a turn. Idle drawing and memory cleanup run after filling. Rows older than those
   first 12 are `aria-live="off"`, so a screen reader hears new replies as the history fills in.
 - **Older messages** (experiment): `session-thread.svelte` shows the entries from `shownStart`

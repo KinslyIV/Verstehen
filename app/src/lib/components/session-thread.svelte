@@ -247,11 +247,20 @@
 	let revertId = $state<string>();
 	// The scroll guard owns bottom pinning during background layout.
 	let measuring = $state(false);
+	const followBottom = $derived(
+		controller.isPractice ||
+			controller.isChat ||
+			controller.questionCalls.length > 0 ||
+			cards.size > 0 ||
+			phase !== 'probe'
+	);
+	const autoScroll = $derived((controller.busy || (!fill.filling && !measuring)) && followBottom);
 	let previousHeight = 0;
 	let previousContentHeight = 0;
 	let dockHeight = $state(0);
 	let reserve = $state(0);
 	let reservedFor: string | undefined;
+	let pinAfterReserve = false;
 	let folderNotice = $state<string | null>(null);
 	const dockOwner = $derived(pending?.key ?? controller.activeProblem?.toolCallId);
 	const manuallyCollapsed = $derived(dockOwner !== undefined && collapsedFor === dockOwner);
@@ -289,13 +298,30 @@
 	});
 
 	/** The transcript's bottom reserve: the dock's tallest height while one question or problem owns it. */
-	$effect(() => {
+	$effect.pre(() => {
 		const height = dockHeight;
 		const owner = dockOwner;
 		untrack(() => {
-			reserve = owner && owner === reservedFor ? Math.max(reserve, height) : height;
+			const next = owner && owner === reservedFor ? Math.max(reserve, height) : height;
+			if (
+				next !== reserve &&
+				viewport &&
+				followBottom &&
+				!autoScroll &&
+				scrollView.atBottom(viewport)
+			) {
+				pinAfterReserve = true;
+			}
+			reserve = next;
 			reservedFor = owner;
 		});
+	});
+
+	$effect(() => {
+		void reserve;
+		if (!pinAfterReserve) return;
+		pinAfterReserve = false;
+		if (viewport) scrollView.pinToBottom(viewport);
 	});
 
 	$effect(() => {
@@ -607,14 +633,7 @@
 				onwrapup={() => void controller.sendWrapUp()}
 			/>
 		{/if}
-		<Scroller.Provider
-			autoScroll={(controller.busy || (!fill.filling && !measuring)) &&
-				(controller.isPractice ||
-					controller.isChat ||
-					controller.questionCalls.length > 0 ||
-					cards.size > 0 ||
-					phase !== 'probe')}
-		>
+		<Scroller.Provider {autoScroll}>
 			<Scroller.Root>
 				<Scroller.Viewport
 					bind:ref={viewport}
@@ -881,9 +900,17 @@
 							</p>{/if}
 					</Scroller.Content>
 				</Scroller.Viewport>
-				<TurnMinimap {ticks} reveal={(id) => (prepareJump(id) ? 'auto' : 'smooth')} />
+				<TurnMinimap
+					{ticks}
+					reveal={(id) => {
+						if (prepareJump(id)) return 'auto';
+						scrollView.noteScrollIntent();
+						return 'smooth';
+					}}
+				/>
 				<Scroller.Button
 					aria-label="Scroll to bottom"
+					onclick={() => scrollView.noteScrollIntent()}
 					variant="outline"
 					size="icon"
 					class={cn(

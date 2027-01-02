@@ -23,15 +23,33 @@ export class ScrollView {
 		const corrected =
 			this.correction?.viewport === viewport && this.correction.top === viewport.scrollTop;
 		this.correction = undefined;
-		if (!corrected && !viewport.hasAttribute('data-autoscrolling')) this.noteScrollIntent();
+		if (!corrected && (!viewport.hasAttribute('data-autoscrolling') || !this.atBottom(viewport))) {
+			this.noteScrollIntent();
+		}
 		return corrected;
+	}
+
+	atBottom(viewport: HTMLElement): boolean {
+		// Scroll extents are whole pixels, but the scroll offset can be fractional.
+		return maxScrollTop(viewport) - viewport.scrollTop <= 1;
+	}
+
+	pinToBottom(viewport: HTMLElement): void {
+		const before = viewport.scrollTop;
+		const overflowAnchor = viewport.style.overflowAnchor;
+		viewport.style.overflowAnchor = 'none';
+		try {
+			viewport.scrollTop = viewport.scrollHeight;
+			if (viewport.scrollTop !== before) this.correction = { viewport, top: viewport.scrollTop };
+		} finally {
+			viewport.style.overflowAnchor = overflowAnchor;
+		}
 	}
 
 	/** Keeps the bottom or reading row in place before native anchoring resumes. */
 	keepingView(viewport: HTMLElement, anchor: HTMLElement | undefined, change: () => void): void {
 		const before = viewport.scrollTop;
-		// The DOM reports whole-pixel scroll extents and potentially fractional scroll offsets.
-		const atBottom = maxScrollTop(viewport) - before <= 1;
+		const atBottom = this.atBottom(viewport);
 		const now = anchor?.getBoundingClientRect().top;
 		// Reuse the reading position so subpixel rounding cannot accumulate across batches.
 		const top =

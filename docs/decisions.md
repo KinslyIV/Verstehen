@@ -1485,8 +1485,8 @@ stale grade.
   demo in a dialog without remounting its iframe, so its state survives.
 - **Off-screen transcript rows are `content-visibility` placeholders** so a long lesson opens
   fast. Once every row has content, unmeasured off-screen rows are drawn nearest the viewport
-  first in idle batches that hold the reading position and pause during scrolling. LH renders
-  every row.
+  first in idle batches that hold the reading position and pause during scrolling, including
+  smooth navigation. LH renders every row.
 - **Opening a lesson renders its newest 12 rows' content first** and older rows' content a few
   milliseconds' worth per painted frame, pausing while the learner scrolls, so the lesson's end
   shows in well under half the time; those 12 rows skip the placeholder so the lesson opens pinned

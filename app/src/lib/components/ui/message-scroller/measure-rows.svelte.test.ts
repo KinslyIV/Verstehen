@@ -75,3 +75,21 @@ test('idle_measurement_waits_while_the_learner_scrolls_and_then_resumes', async 
 		viewport.remove();
 	}
 });
+
+test('a_smooth_scroll_in_flight_pauses_measurement_even_while_autoscrolling', async () => {
+	const { viewport, view, noteScroll, order, observer } = await setup();
+	viewport.setAttribute('data-autoscrolling', '');
+	noteScroll();
+	expect(view.scrollPause).toBe(0);
+	viewport.scrollTop -= 5;
+	noteScroll();
+	const stop = measureRows(viewport, view);
+	try {
+		expect(view.scrollPause).toBeGreaterThan(0);
+		await expect.poll(() => order.length).toBe(8);
+	} finally {
+		stop();
+		observer.disconnect();
+		viewport.remove();
+	}
+});
