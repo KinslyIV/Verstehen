@@ -94,31 +94,23 @@ class Notebook(BaseHTTPRequestHandler):
 
 
 def renderer_pids() -> set[int]:
-    """Find this shell's renderers even on kernels without /proc/<pid>/task/<tid>/children."""
-    processes = subprocess.check_output(["ps", "-eo", "pid=,ppid="], text=True)
-    children: dict[int, list[int]] = {}
-    for line in processes.splitlines():
-        pid, parent = map(int, line.split())
-        children.setdefault(parent, []).append(pid)
+    """Each active Chromium renderer owns a Compositor thread, including cross-site frames."""
+    threads = subprocess.check_output(["ps", "-eLo", "pid=,ppid=,comm="], text=True)
+    children: dict[int, set[int]] = {}
+    renderers = set()
+    for line in threads.splitlines():
+        pid, parent, name = line.split(maxsplit=2)
+        children.setdefault(int(parent), set()).add(int(pid))
+        if name == "Compositor":
+            renderers.add(int(pid))
 
-    pids = set()
+    descendants = set()
     pending = [os.getpid()]
     while pending:
-        for pid in children.get(pending.pop(), []):
-            try:
-                args = (
-                    Path(f"/proc/{pid}/cmdline")
-                    .read_bytes()
-                    .replace(b"\0", b" ")
-                    .split()
-                )
-            except FileNotFoundError:
-                continue
-            if b"--type=zygote" in args:
-                pending.append(pid)
-            elif b"--type=renderer" in args:
-                pids.add(pid)
-    return pids
+        for child in children.get(pending.pop(), set()):
+            descendants.add(child)
+            pending.append(child)
+    return renderers & descendants
 
 
 def isolation(window: Window) -> dict[str, object]:
@@ -315,10 +307,11 @@ def client_restarts(window: Window) -> dict[str, object]:
     first = shell.backend_link.pid
     assert first is not None
     os.kill(first, signal.SIGKILL)
-    window.until(lambda: page.server_stopped)
+    window.until(lambda: page.server_stopped and page.url().scheme() == "data")
+    loads = window.loads
     client = connect_backend()
     window.until(lambda: window.starts == 2, START_TIMEOUT_SECONDS)
-    window.until(lambda: page.url().toString() == before)
+    window.until(lambda: window.loads > loads and page.url().toString() == before)
     window.until(lambda: window.evaluate_once("window.health ?? 0"))
     return {
         "reconnected_to_the_clients": shell.backend_link.pid == client.pid,
