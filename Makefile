@@ -23,6 +23,7 @@ check-backend:
 	uv run --project backend pyrefly check --config pyrefly.toml --search-path $(MARIMO_PLUGIN_DIST) $(MARIMO_PLUGIN_DIST)/backend/*.py
 	cd backend && uv run lint-imports
 	uv run --project backend python tools/check_comments.py
+	uv run --project backend python tools/check_native_selects.py
 	uv run --project backend python tools/check_migrations.py
 	uv run --project backend python tools/check_feature_map.py
 	uv run --project backend python tools/test_areas.py --check

@@ -40,7 +40,7 @@ Frontend, `app/src/lib/plugins/` (plus the lesson layout, graph page, and Settin
 | `load-module.ts` | the one dynamic `import()` of a plugin's `main.js` |
 | `panels.ts`, `panel-tabs.svelte.ts`, `plugin-panel.svelte` | a panel's tab value (`plugin:<plugin id>:<panel id>`), the tabs the plugins offer a session kind, and the mount point of a panel's tab |
 | `plugin-view.svelte`, `plugin-actions.svelte`, `plugin-settings-page.svelte`, `plugin-icon.svelte` | a view's mount point, placed actions per surface, a plugin's settings page, and the one place trusted SVG is rendered |
-| `ui/widgets.svelte.ts`, `ui/plugin-*.svelte` | `pluginUi`: `mountButton`, `mountBadge`, `mountMarkdown`, `mountSettingsRows`, `openDialog`, `openMenu`, `highlightCode` |
+| `ui/widgets.svelte.ts`, `ui/plugin-*.svelte` | `pluginUi`: `mountButton`, `mountBadge`, `mountSelect`, `mountMarkdown`, `mountSettingsRows`, `openDialog`, `openMenu`, `highlightCode` |
 | `lib/components/settings-plugins.svelte` | Settings → Plugins |
 | `routes/(lesson)/plugin/[id]/[view]/+page.svelte` | a plugin view's route; the layout draws its top bar |
 
@@ -366,9 +366,15 @@ the running plugin.
 
 The [MCP Servers plugin](../../backend/src/verstehen/core_plugins/mcp-servers/README.md) is built
 into the desktop app. An earlier manual installation keeps its enable choice and server settings.
-Its settings page discovers tools from local stdio commands and saves the launch settings and
-per-agent tool selections in `mcp-servers/data/servers.json`. **Select all** and **Clear all** apply to
-the selected agent across the current tool catalog. Tool discovery lists metadata without invoking tools.
+Its settings page lets the learner switch servers via a chip strip, paste either a shell command
+or a README `mcpServers`/`servers`/command JSON snippet (with a live parsed preview and auto-filled
+server name and environment variables), manage environment variables as key/value rows, and inspect
+real server errors plus collapsible captured stderr on failed `test_connection` calls. Discovered
+tools are assigned in a 4-column agent matrix (**Prober**, **Teacher**, **Practice**, **Chat**)
+with per-column select-all/indeterminate headers applying across the current tool catalog (matching
+the `n/total` counts, not only filtered rows), 2-line clamped expandable descriptions, a
+zero-tools warning banner, and saved launch settings and selections in `mcp-servers/data/servers.json`.
+Tool discovery lists metadata without invoking tools.
 
 On each agent run, the plugin resolves the saved configuration into run-owned toolsets and
 starts only the servers with tools selected for that agent. A server that fails to start or list

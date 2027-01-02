@@ -56,6 +56,7 @@ import {
 	type DockDraft
 } from './composer-drafts.js';
 import { isLeaving } from './leaving-sessions.js';
+import { PRELOAD_FRESH_MS, type PreloadedSession } from './preload.js';
 import { SessionFilesController } from '#lib/files/store.svelte.js';
 import { SessionNotesController } from '#lib/files/notes.svelte.js';
 import { CodeDemosController } from '#lib/code/demos.svelte.js';
@@ -267,8 +268,12 @@ export class SessionController {
 		return lessonFocus.watch(() => (this.record && !this.isCode ? this.id : null));
 	}
 
+	private preloaded: boolean;
+	private preloadedAt: number | null;
+
 	constructor(
 		readonly id: string,
+		initial?: SessionDetail | PreloadedSession,
 		private pollMs = 500,
 		private waitMaxMs = 30_000
 	) {
@@ -295,6 +300,14 @@ export class SessionController {
 		this.lastSavedDraft = composerDraftSignature(
 			savedDraft ?? { text: '', references: [], images: [] }
 		);
+		const initialRecord = initial && 'record' in initial ? initial.record : initial;
+		this.preloaded = initialRecord !== undefined;
+		this.preloadedAt = initial ? ('record' in initial ? initial.loadedAt : Date.now()) : null;
+		if (initialRecord) {
+			this.adoptRecord(initialRecord);
+			this.applyLoadedTurn(initialRecord);
+			this.loading = false;
+		}
 		this.stopDraftSync = $effect.root(() => {
 			$effect(() => {
 				this.persistDraft();
@@ -717,13 +730,27 @@ export class SessionController {
 		}
 	}
 
+	private applyLoadedTurn(record: SessionDetail): void {
+		if (record.kind === 'code') return;
+		this.busy = record.turn_in_flight;
+		if (!this.busy) this.runAcceptsImages = null;
+		this.error = record.turn_error ?? this.savedFailure(record);
+	}
+
 	async load(): Promise<void> {
 		try {
-			const record = await this.refresh();
-			if (record.kind === 'code') return;
-			this.busy = record.turn_in_flight;
-			if (!this.busy) this.runAcceptsImages = null;
-			this.error = record.turn_error ?? this.savedFailure(record);
+			if (this.preloaded) {
+				const stale = this.preloadedAt !== null && Date.now() - this.preloadedAt > PRELOAD_FRESH_MS;
+				this.preloaded = false;
+				if (stale) {
+					if (!this.isCode && this.busy) void this.attach();
+					void this.synchronize();
+					return;
+				}
+			} else {
+				this.applyLoadedTurn(await this.refresh());
+			}
+			if (this.isCode) return;
 			if (this.busy) void this.attach();
 		} catch (error) {
 			this.fail(error);

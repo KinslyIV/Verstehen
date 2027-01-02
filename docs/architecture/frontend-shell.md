@@ -13,6 +13,11 @@ Capture requires the requesting window to be active and showing that lesson.
 Only audio capture on the active desktop app origin can be approved. The prompt defaults
 to No. The lesson shell owns the WebRTC peer for the lifetime of the lesson view.
 
+Session route loads fetch the destination record before the keyed thread changes. The controller
+applies the saved record at construction so the transcript, top bar, and Plan can update together.
+If preload fails, the thread tries through its usual load path and displays the error inline.
+Form dropdowns share the Bits UI Select component, with a ghost trigger for toolbars.
+
 ## Code map
 
 `app/`:

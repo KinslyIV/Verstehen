@@ -33,16 +33,33 @@ test('custom-endpoint', async ({ page }) => {
 		await form.screenshot({ path: test.info().outputPath('endpoint-form.png') });
 		await form.getByRole('button', { name: 'Save endpoint' }).click();
 		const endpoint = section.getByRole('article', { name: 'Local classroom' });
+		await endpoint.getByRole('button', { name: 'local-small', exact: true }).click();
 		await expect(endpoint.getByText('Context size 32,768 (reported)')).toBeVisible();
+		await endpoint.getByRole('button', { name: 'local-teacher', exact: true }).click();
 		await expect(endpoint.getByText('Context size unknown, using 8,192')).toBeVisible();
-		const teacher = endpoint.locator('div.space-y-2').filter({ hasText: 'local-teacher' });
-		await teacher.getByRole('spinbutton', { name: 'Context correction' }).fill('120000');
-		await teacher.getByRole('button', { name: 'Save context' }).click();
-		await expect(teacher.getByText('Context size 120,000 (set by you)')).toBeVisible();
+		await endpoint.getByRole('spinbutton', { name: 'Context correction' }).fill('120000');
+		await endpoint.getByRole('button', { name: 'Save context' }).click();
+		await expect(endpoint.getByText('Context size 120,000 (set by you)')).toBeVisible();
 		await section.screenshot({ path: test.info().outputPath('endpoint-section.png') });
-		await page.getByRole('button', { name: 'Models', exact: true }).click();
-		await page.getByRole('button', { name: 'Choose Main model' }).click();
+
+		const small = endpoint.getByRole('checkbox', { name: 'Enable local-small' });
+		const models = page.getByRole('button', { name: 'Models', exact: true });
+		const choose = page.getByRole('button', { name: 'Choose Main model' });
 		const menu = page.getByRole('group', { name: 'Model menu' });
+		await small.click();
+		await expect(small).not.toBeChecked();
+		await expect(small).toBeEnabled();
+		await models.click();
+		await choose.click();
+		await expect(menu.getByRole('button', { name: 'local-teacher', exact: true })).toBeVisible();
+		await expect(menu.getByRole('button', { name: 'local-small', exact: true })).toHaveCount(0);
+		await accounts.click();
+		await small.click();
+		await expect(small).toBeChecked();
+		await expect(small).toBeEnabled();
+		await models.click();
+		await choose.click();
+		await expect(menu.getByRole('button', { name: 'local-small', exact: true })).toBeVisible();
 		await expect(menu.getByText('Local classroom')).toBeVisible();
 		await menu.screenshot({ path: test.info().outputPath('endpoint-model-menu.png') });
 		await menu.getByRole('button', { name: 'local-teacher', exact: true }).click();
@@ -65,6 +82,7 @@ test('custom-endpoint', async ({ page }) => {
 
 		await page.goto('/settings');
 		await accounts.click();
+		await endpoint.getByRole('button', { name: 'local-teacher', exact: true }).click();
 		await expect(endpoint.getByText('Context size 120,000 (set by you)')).toBeVisible();
 		await endpoint.getByRole('button', { name: 'Edit', exact: true }).click();
 		const editor = section.getByRole('form', { name: 'Edit endpoint' });

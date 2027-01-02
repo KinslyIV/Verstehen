@@ -144,8 +144,18 @@ export function renderSettings(container, signal, store, ui) {
     const maintenance = element(root, "details", "maintenance");
     element(maintenance, "summary", "label", "Notebook maintenance");
     element(maintenance, "p", "muted", "Download a copy first. Turn off local Python to stop all kernels before maintenance.");
-    const choose = element(maintenance, "select", "notebook-select");
-    choose.setAttribute("aria-label", "Saved notebook to delete");
+    let selected = "";
+    const choose = ui.mountSelect(element(maintenance, "div", "notebook-select"), {
+        "aria-label": "Saved notebook to delete",
+        placeholder: "Choose a notebook",
+        options: [],
+        value: selected,
+        onValueChange(value) {
+            selected = value;
+            choose.update({ value });
+            reset();
+        },
+    }, { signal });
     const status = element(maintenance, "p", "muted");
     status.setAttribute("role", "status");
     let armed = "", changing = false, signature = "";
@@ -159,7 +169,7 @@ export function renderSettings(container, signal, store, ui) {
         const state = store.state;
         if (signal.aborted || changing || !state.loaded || state.loading || state.error || state.settings.trustLocalPython || state.runtime.phase !== "idle")
             return;
-        const item = state.visualizers.find(v => v.id === choose.value);
+        const item = state.visualizers.find(v => v.id === selected);
         if (kind === "delete" && !item)
             return;
         const key = kind === "prune" ? "prune" : `${item.id}/${item.revision}`;
@@ -196,24 +206,25 @@ export function renderSettings(container, signal, store, ui) {
     }
     const remove = button(maintenance, "Delete…", signal, () => void perform("delete"));
     const prune = button(maintenance, "Keep last five revisions per notebook…", signal, () => void perform("prune"));
-    choose.addEventListener("change", reset, { signal });
     maintenance.addEventListener("toggle", () => { if (!maintenance.open)
         reset(); }, { signal });
     function draw(state) {
         const key = JSON.stringify(state.visualizers.map(v => [v.id, v.revision]));
         if (key !== signature) {
-            const selected = choose.value;
             signature = key;
-            choose.replaceChildren();
             reset();
-            for (const v of state.visualizers)
-                element(choose, "option", "item", `${v.title} · r${v.revision} · ${v.id.slice(-6)}`).value = v.id;
-            if (state.visualizers.some(v => v.id === selected))
-                choose.value = selected;
+            if (!state.visualizers.some(v => v.id === selected))
+                selected = state.visualizers[0]?.id ?? "";
+            choose.update({
+                options: state.visualizers.map(v => ({
+                    value: v.id, label: `${v.title} · r${v.revision} · ${v.id.slice(-6)}`,
+                })),
+                value: selected,
+            });
         }
         prune.disabled = changing || !state.loaded || state.loading || !!state.error || state.settings.trustLocalPython || state.runtime.phase !== "idle";
-        choose.disabled = prune.disabled;
-        remove.disabled = prune.disabled || !choose.value;
+        choose.update({ disabled: prune.disabled || !state.visualizers.length });
+        remove.disabled = prune.disabled || !selected;
         if (prune.disabled && armed)
             reset();
     }

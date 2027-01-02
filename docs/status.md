@@ -1,5 +1,13 @@
 # Status
 
+MCP Servers settings now accept a shell command or pasted README JSON config, manage environment
+variables as key/value rows, surface captured stderr on connection failures and timeouts, and assign
+tools in a 4-column Prober/Teacher/Practice/Chat matrix with expandable descriptions and a
+zero-tools warning. See [MCP Servers plugin](architecture/plugins.md#mcp-servers-plugin).
+
+Switching lessons now keeps the open transcript, heading, and Plan visible until the destination
+loads. App settings and built-in plugin pickers share a styled, keyboard-accessible Select.
+
 Long lessons opened at the bottom stay pinned while older messages fill and settle, even if the
 composer grows. Idle height measurement starts nearest the viewport and pauses during scrolling,
 including smooth jumps from the minimap or **Scroll to bottom**. See
@@ -109,8 +117,11 @@ mounted or laid out.
   `marimo-code` is written but have not been run. Not yet checked with a
   real Claude Code, Codex or pi, an installed app, or on the laptop's desktop window.
 - **[Custom endpoints](plans/custom-endpoints.md)** are available in desktop Settings → Accounts.
-  Add multiple OpenAI-compatible servers, correct model metadata, and select their models in
-  Main, Cheap, or Vision. Address edits keep model picks and rotate the reasoning identity. See [providers](architecture/providers.md#custom-endpoints).
+  Add multiple OpenAI-compatible servers and use a searchable checklist to choose which models
+  appear in Main, Cheap, and Vision. Selections update immediately, and saves and catalog
+  refreshes continue after leaving Accounts. Open a row to correct context or thinking support.
+  Hiding a listed model keeps existing picks usable. Address edits keep picks and rotate the
+  reasoning identity. See [providers](architecture/providers.md#custom-endpoints).
 - Code terminals render inline images (SIXEL, iTerm2 IIP, and alpha Kitty direct graphics) via
   `@xterm/addon-image` with no new setting; `DESKTOP_CSP` adds `'wasm-unsafe-eval'` for its
   WebAssembly Base64 and QOI decoders ([terminal](architecture/terminal.md)).

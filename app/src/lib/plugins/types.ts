@@ -1,3 +1,5 @@
+import type { SelectOption } from '#lib/components/ui/select/index.js';
+
 export type Cleanup = () => void | Promise<void>;
 export type PluginSession = 'teaching' | 'practice' | 'chat';
 /** The session kinds a side-panel tab can belong to; `code` only on a local desktop Code session. */
@@ -126,7 +128,7 @@ export type SettingsRow =
 	| (SettingsRowBase & {
 			type: 'dropdown';
 			value: string;
-			options: { value: string; label: string }[];
+			options: SelectOption[];
 			onChange(value: string): void | Promise<void>;
 			validate?(value: string): string | undefined;
 	  })
@@ -228,6 +230,20 @@ export interface CodeRun {
 	dark?: string;
 }
 
+export interface SelectProps {
+	value: string;
+	options: SelectOption[];
+	onValueChange(value: string): void;
+	variant?: 'field' | 'ghost';
+	disabled?: boolean;
+	placeholder?: string;
+	id?: string;
+	'aria-label'?: string;
+	'aria-labelledby'?: string;
+	'aria-describedby'?: string;
+	'data-testid'?: string;
+}
+
 export interface PluginUi {
 	highlightCode(text: string, language: string): Promise<CodeRun[]>;
 	mountButton(
@@ -240,6 +256,11 @@ export interface PluginUi {
 		props: BadgeProps,
 		options: WidgetOptions
 	): WidgetHandle<BadgeProps>;
+	mountSelect(
+		container: HTMLElement,
+		props: SelectProps,
+		options: WidgetOptions
+	): WidgetHandle<SelectProps>;
 	mountMarkdown(
 		container: HTMLElement,
 		props: MarkdownProps,

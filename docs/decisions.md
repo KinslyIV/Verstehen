@@ -1375,7 +1375,9 @@ the brief was silent ([as built](architecture/frontend-shell.md#desktop-processe
 
 - **Desktop custom endpoints** ([plan](plans/custom-endpoints.md)). LearnHarness has one
   endpoint with a separate credential binding. Verstehen supports several accounts and keeps
-  address and key in one atomic private record. Every listed model is vision-selectable,
+  address and key in one atomic private record. The desktop checklist controls which models
+  appear in menus while saved picks can still use any listed model. New lists over ten
+  models initially enable only typed IDs. Every enabled model is vision-selectable,
   requests omit an output cap, and corrections cover runtime context and thinking support.
   Context falls back to 8,192 when unreported. Compaction, side chat, and note edits reserve
   at most half of a small context. The server has no custom endpoint accounts or keys.

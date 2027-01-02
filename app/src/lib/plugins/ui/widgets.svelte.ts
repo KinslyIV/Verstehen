@@ -5,6 +5,7 @@ import PluginButton from './plugin-button.svelte';
 import PluginDialog from './plugin-dialog.svelte';
 import PluginMarkdown from './plugin-markdown.svelte';
 import PluginMenu from './plugin-menu.svelte';
+import PluginSelect from './plugin-select.svelte';
 import PluginSettingsRows from './plugin-settings-rows.svelte';
 import { highlightCode } from '#lib/markdown/code-highlight.js';
 import type {
@@ -15,6 +16,7 @@ import type {
 	MarkdownProps,
 	MenuProps,
 	PluginUi,
+	SelectProps,
 	SettingsRowsProps,
 	WidgetHandle,
 	WidgetOptions
@@ -75,6 +77,42 @@ function checkMarkdown(props: MarkdownProps) {
 	if (typeof props.text !== 'string') throw new TypeError('text must be text');
 }
 
+function checkSelectOptions(options: SelectProps['options'], what: string) {
+	if (!Array.isArray(options)) throw new TypeError(`${what} needs options`);
+	const values = new SvelteSet<string>();
+	for (const option of options) {
+		if (!option || typeof option.value !== 'string' || typeof option.label !== 'string')
+			throw new TypeError(`${what} options need string value and label`);
+		if (option.disabled !== undefined && typeof option.disabled !== 'boolean')
+			throw new TypeError(`${what} option disabled must be boolean`);
+		if (values.has(option.value))
+			throw new TypeError(`${what} has duplicate option value: ${option.value}`);
+		values.add(option.value);
+	}
+}
+
+function checkSelect(props: SelectProps) {
+	if (typeof props.value !== 'string') throw new TypeError('value must be text');
+	if (typeof props.onValueChange !== 'function')
+		throw new TypeError('onValueChange must be a function');
+	if (props.variant !== undefined && props.variant !== 'field' && props.variant !== 'ghost')
+		throw new TypeError(`Unknown select variant: ${props.variant}`);
+	if (props.disabled !== undefined && typeof props.disabled !== 'boolean')
+		throw new TypeError('disabled must be boolean');
+	for (const key of [
+		'placeholder',
+		'id',
+		'aria-label',
+		'aria-labelledby',
+		'aria-describedby',
+		'data-testid'
+	] as const) {
+		if (props[key] !== undefined && typeof props[key] !== 'string')
+			throw new TypeError(`${key} must be text`);
+	}
+	checkSelectOptions(props.options, 'Select');
+}
+
 export function checkRows(props: SettingsRowsProps) {
 	if (!props || typeof props !== 'object' || !Array.isArray(props.rows))
 		throw new TypeError('rows must be a list');
@@ -104,20 +142,7 @@ export function checkRows(props: SettingsRowsProps) {
 		if (typeof row.value !== valueType || (valueType === 'number' && !Number.isFinite(row.value)))
 			throw new TypeError(`Row ${row.key} needs a ${valueType} value`);
 		if (row.type === 'dropdown') {
-			if (!Array.isArray(row.options)) throw new TypeError(`Row ${row.key} needs options`);
-			const values = new SvelteSet<string>();
-			for (const option of row.options) {
-				if (
-					!option ||
-					typeof option !== 'object' ||
-					typeof option.value !== 'string' ||
-					typeof option.label !== 'string'
-				)
-					throw new TypeError(`Row ${row.key} options need string value and label`);
-				if (values.has(option.value))
-					throw new TypeError(`Row ${row.key} has duplicate option value: ${option.value}`);
-				values.add(option.value);
-			}
+			checkSelectOptions(row.options, `Row ${row.key}`);
 		} else if (row.type === 'number' || row.type === 'slider') {
 			for (const bound of ['min', 'max', 'step'] as const) {
 				if (
@@ -263,6 +288,15 @@ function widgetsFor(activation?: AbortSignal): PluginUi {
 				options,
 				activation,
 				check: checkBadge
+			}),
+		mountSelect: (target, props, options) =>
+			mountWidget({
+				component: PluginSelect,
+				target,
+				props,
+				options,
+				activation,
+				check: checkSelect
 			}),
 		mountMarkdown: (target, props, options) =>
 			mountWidget({

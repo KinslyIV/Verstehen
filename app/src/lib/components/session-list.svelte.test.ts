@@ -23,7 +23,7 @@ const mockApi = vi.hoisted(() => ({
 }));
 
 vi.mock('$app/navigation', () => ({ goto: mockGoto }));
-vi.mock('$app/state', () => ({ page: mockPage }));
+vi.mock('$app/state', () => ({ page: mockPage, navigating: { to: null } }));
 vi.mock('#lib/api/client.js', async (importOriginal) => {
 	const actual = await importOriginal<typeof import('#lib/api/client.js')>();
 	return {
@@ -307,4 +307,10 @@ test('hovering_the_search_row_still_brightens_its_placeholder', async () => {
 	const resting = color();
 	await search.hover();
 	await expect.poll(color).not.toBe(resting);
+});
+
+test('sidebar_lesson_links_only_preload_on_tap', async () => {
+	render(SessionList);
+	const link = page.getByRole('link', { name: /Linear Algebra/ });
+	await expect.element(link).toHaveAttribute('data-sveltekit-preload-data', 'tap');
 });

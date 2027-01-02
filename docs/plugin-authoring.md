@@ -238,5 +238,9 @@ The full example is [`code-notebook`](../backend/tests/fixtures/plugins/code-not
   `(container, signal)` mount returning an optional sync/async cleanup), `openMenu` (each returns
   `{ update(props), dispose() }`). Pass `{ signal }`; aborting it disposes the widget.
   `highlightCode(text, language)` resolves to colored runs `{ text, light, dark }`.
+- `ctx.ui.mountSelect(container, props, { signal })` mounts the app's single-choice picker.
+  Pass a string `value`, `options` with `{ value, label, disabled? }`, an accessible label, and
+  `onValueChange(value)`. Use the handle's `update({ value })` to commit a choice, and use
+  `variant: 'ghost'` for toolbar pickers.
 - Files load from `/api/plugins/<id>/files/...`: `main`, `styles`, and `assets/` (served from the
   bytes snapshotted when the plugin was first activated).

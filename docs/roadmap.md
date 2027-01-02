@@ -156,6 +156,16 @@ are known gaps until a milestone ports them or a decision records the difference
 
 ## Known gaps
 
+- **Scoped checks under load (2027-01-02).** After merging the lesson-switch and dropdown branch
+  with `origin/dev` at `9cb5c185`, `settings`, `folder-syllabus`, and `code-terminal-settings`
+  reached their 30-second limit in the batch and passed individually. The four-worker backend
+  check passed 2,188 tests and failed 18 across session, desktop startup, plugins, and providers.
+  All 18 passed serially with their original assertions and deadlines.
+
+- **Marimo server cleanup under load.** While a frontend build and four pytest workers ran on
+  Pixal, `test_a_clean_stop_still_ends_what_the_server_left_in_its_group` observed a child still
+  alive immediately after `stop_all()`. The test passed in isolation and the timing remains open.
+
 - **Codex lesson verification under CPU contention.** While the scoped pytest run was active on
   Pixal, `codex-lessons` spent 14.3 seconds in fixture startup and hit Playwright's 30-second test
   limit after reaching the final research screenshot. Run the browser flows and scoped checks

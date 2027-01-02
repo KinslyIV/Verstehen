@@ -2670,6 +2670,23 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/accounts/custom/{account_id}/enabled-models': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		/** Set Enabled Models */
+		put: operations['set_enabled_models_api_accounts_custom__account_id__enabled_models_put'];
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -3224,6 +3241,11 @@ export interface components {
 			/** Enabled */
 			enabled: boolean;
 		};
+		/** EnabledModelsInput */
+		EnabledModelsInput: {
+			/** Models */
+			models: string[];
+		};
 		/**
 		 * EndpointInput
 		 * @description The form. A blank key keeps the saved one, unless the address changed.
@@ -3250,6 +3272,8 @@ export interface components {
 		EndpointModel: {
 			/** Id */
 			id: string;
+			/** Enabled */
+			enabled: boolean;
 			/** Context Limit */
 			context_limit: number;
 			/**
@@ -16631,6 +16655,68 @@ export interface operations {
 		requestBody: {
 			content: {
 				'application/json': components['schemas']['OverrideInput'];
+			};
+		};
+		responses: {
+			/** @description Successful Response */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['CustomEndpoint'];
+				};
+			};
+			/** @description Bad Request */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Not Found */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Validation Error */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HTTPValidationError'];
+				};
+			};
+			/** @description Bad Gateway */
+			502: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	set_enabled_models_api_accounts_custom__account_id__enabled_models_put: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				account_id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['EnabledModelsInput'];
 			};
 		};
 		responses: {

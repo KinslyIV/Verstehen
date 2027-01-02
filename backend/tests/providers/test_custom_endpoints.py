@@ -17,10 +17,11 @@ from verstehen.cli import mint_device_token
 from verstehen.config import Settings
 from verstehen.providers.accounts import Account, AccountsService, AccountUnavailable
 from verstehen.providers.catalog_store import AccountCatalog, ModelCatalogStore
-from verstehen.providers.credentials import CredentialsStore
+from verstehen.providers.credentials import CredentialsStore, StoredEndpoint
 from verstehen.providers.custom import discovery
 from verstehen.providers.custom.adapter import (
     CustomEndpointAdapter,
+    EnabledModelsInput,
     EndpointInput,
     EndpointRefused,
     OverrideInput,
@@ -158,6 +159,69 @@ async def test_a_list_with_sizes_is_never_asked_again(tmp_path: Path, fake: Fake
     fake.models = {"data": [{"id": "a", "context_length": 5_000}, {"id": "b"}]}
     await adapter_for(tmp_path).add(form(fake))
     assert [request["path"] for request in fake.requests] == ["/v1/models"]
+
+
+@pytest.mark.parametrize(
+    ("count", "typed", "expected"),
+    [(10, "", None), (11, "", []), (11, "typed", ["typed"])],
+)
+async def test_auto_enable_depends_on_list_size(
+    tmp_path: Path, fake: Fake, count: int, typed: str, expected: list[str] | None
+):
+    fake.models = [{"id": f"model-{i}", "context_length": 32768} for i in range(count)]
+    adapter = adapter_for(tmp_path)
+    added = await adapter.add(form(fake, model_ids=typed))
+    assert adapter.endpoint(added.id).enabled_models == expected
+    assert {model.id for model in added.models if model.enabled} == (
+        {model.id for model in added.models} if expected is None else set(expected)
+    )
+
+
+async def test_legacy_endpoint_keeps_all_models_enabled_through_same_address_edits(
+    tmp_path: Path, fake: Fake
+):
+    adapter = adapter_for(tmp_path)
+    legacy = StoredEndpoint.model_validate(
+        {
+            "id": "custom:legacy",
+            "name": "Legacy",
+            "base_url": fake.base_url,
+            "reasoning_identity": "legacy",
+            "models": [{"id": "old"}],
+        }
+    )
+    adapter.credentials_store.save_endpoint(legacy)
+    assert adapter.listing()[0].models[0].enabled
+    fake.models = [f"model-{i}" for i in range(11)]
+    updated = await adapter.update(legacy.id, form(fake))
+    assert len(updated.models) == 11
+    assert all(model.enabled for model in updated.models)
+    assert adapter.endpoint(legacy.id).enabled_models is None
+
+
+async def test_edit_preserves_enabled_models_at_the_same_address_and_resets_at_a_new_one(
+    tmp_path: Path, fake: Fake, second: Fake
+):
+    fake.models = ["keep", "gone", "hidden"]
+    adapter = adapter_for(tmp_path)
+    added = await adapter.add(form(fake, model_ids="old-typed"))
+    await adapter.set_enabled_models(
+        added.id, EnabledModelsInput(models=["keep", "gone"])
+    )
+    fake.models = ["keep", "hidden", "new"]
+    updated = await adapter.update(
+        added.id, form(fake, model_ids="old-typed hidden new-typed")
+    )
+    assert {model.id for model in updated.models if model.enabled} == {
+        "keep",
+        "hidden",
+        "new-typed",
+    }
+
+    second.models = ["keep", *[f"model-{i}" for i in range(10)]]
+    moved = await adapter.update(added.id, form(second, model_ids="new-typed"))
+    assert {model.id for model in moved.models if model.enabled} == {"new-typed"}
+    assert adapter.endpoint(added.id).enabled_models == ["new-typed"]
 
 
 async def test_a_keyless_probe_sends_no_authorization(tmp_path: Path, fake: Fake):
@@ -607,6 +671,59 @@ def test_the_api_never_returns_logs_or_saves_the_key_outside_credentials(
         }
 
 
+def test_enabled_models_api_filters_the_catalog_and_keeps_saved_picks_working(
+    tmp_path: Path, fake: Fake
+):
+    fake.models = [{"id": "hide", "context_length": 32768}, {"id": "a"}, {"id": "b"}]
+    app = create_app(Settings(tmp_path, fake_model_script=script(tmp_path)))
+    with TestClient(app, base_url="http://localhost") as client:
+        added = client.post("/api/accounts/custom", json=form(fake).model_dump())
+        assert added.status_code == 200
+        account_id = added.json()["id"]
+        pick = {"account": account_id, "model": "hide"}
+        assert client.put("/api/settings/models/strong", json=pick).status_code == 200
+        assert client.post("/api/models/refresh").status_code == 204
+        path = f"/api/accounts/custom/{account_id}/enabled-models"
+        assert client.put(path, json={"models": ["unknown"]}).status_code == 400
+        assert client.get("/api/accounts/custom").json() == [added.json()]
+        assert (
+            client.put(
+                "/api/accounts/custom/custom:missing/enabled-models",
+                json={"models": []},
+            ).status_code
+            == 404
+        )
+
+        updated = client.put(path, json={"models": ["b", "a", "b"]})
+        assert updated.status_code == 200
+        assert {
+            model["id"]: model["enabled"] for model in updated.json()["models"]
+        } == {"a": True, "b": True, "hide": False}
+        adapter = app.state.custom_adapter
+        assert adapter.endpoint(account_id).enabled_models == ["b", "a"]
+        assert app.state.provider_service.catalog_store.get(account_id) is None
+        assert client.post("/api/models/refresh").status_code == 204
+        catalog = client.get("/api/models").json()
+        entry = next(
+            entry
+            for entry in catalog["accounts"]
+            if entry["account"]["id"] == account_id
+        )
+        assert [model["id"] for model in entry["models"]] == ["a", "b"]
+        assert client.put("/api/settings/models/cheap", json=pick).status_code == 503
+
+        assert client.portal is not None
+        built = client.portal.call(resolved, adapter, ModelPick(**pick))
+        assert (built.model.model_name, built.context_limit) == ("hide", 32768)
+        dispatched = client.portal.call(
+            app.state.provider_service.resolver_service.resolve_slot, "strong"
+        )
+        assert (dispatched.model.model_name, dispatched.context_limit) == (
+            "hide",
+            32768,
+        )
+
+
 def test_server_mode_refuses_custom_endpoints(tmp_path: Path, fake: Fake):
     token = asyncio.run(mint_device_token("Laptop", tmp_path))["token"]
     ModelCatalogStore(tmp_path).write(
@@ -623,6 +740,7 @@ def test_server_mode_refuses_custom_endpoints(tmp_path: Path, fake: Fake):
         for method, path, body in (
             ("GET", "/api/accounts/custom", None),
             ("POST", "/api/accounts/custom", {"name": "a", "base_url": fake.base_url}),
+            ("PUT", "/api/accounts/custom/custom:x/enabled-models", {"models": []}),
             ("DELETE", "/api/accounts/custom/custom:x", None),
         ):
             response = client.request(method, path, json=body, headers=headers)

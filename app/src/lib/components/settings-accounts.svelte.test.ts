@@ -15,6 +15,7 @@ vi.mock('#lib/api/client.js', async (original) => ({
 	listChatGPTAccounts: vi.fn(),
 	listCustomEndpoints: vi.fn(),
 	saveCustomEndpoint: vi.fn(),
+	setCustomEndpointEnabledModels: vi.fn(),
 	updateCustomModel: vi.fn(),
 	getClaudeCode: vi.fn(),
 	getCodexStatus: vi.fn(),
@@ -265,6 +266,7 @@ test('adding_a_custom_endpoint_submits_the_form_and_shows_context_sources', asyn
 		models: [
 			{
 				id: 'typed',
+				enabled: true,
 				context_limit: 8192,
 				context_source: 'default',
 				context_override: null,
@@ -274,6 +276,7 @@ test('adding_a_custom_endpoint_submits_the_form_and_shows_context_sources', asyn
 			},
 			{
 				id: 'reported',
+				enabled: true,
 				context_limit: 32768,
 				context_source: 'reported',
 				context_override: null,
@@ -309,13 +312,43 @@ test('adding_a_custom_endpoint_submits_the_form_and_shows_context_sources', asyn
 		},
 		id: undefined
 	});
+	await expect.element(section.getByText('Ready · All 2 models enabled')).toBeVisible();
+	const typed = section.getByRole('button', { name: 'typed', exact: true });
+	const reported = section.getByRole('button', { name: 'reported', exact: true });
+	const correction = section.getByRole('spinbutton', { name: 'Context correction' });
+	await expect.element(typed).toHaveAttribute('aria-expanded', 'false');
+	await expect.element(typed.getByText('8k default', { exact: true })).toBeVisible();
+	await expect.element(reported.getByText('32k', { exact: true })).toBeVisible();
+	await expect.element(reported.getByText('Thinking', { exact: true })).toBeVisible();
+	await expect.element(correction).not.toBeInTheDocument();
+	await typed.click();
 	await expect.element(section.getByText('Context size unknown, using 8,192')).toBeVisible();
+	await expect.element(section.getByText(/instructions alone need more than 8,192/)).toBeVisible();
+	await expect.element(typed).toHaveAttribute('aria-expanded', 'true');
+	await reported.click();
+	await expect.element(typed).toHaveAttribute('aria-expanded', 'false');
 	await expect.element(section.getByText('Context size 32,768 (reported)')).toBeVisible();
+	const thinking = section.getByRole('switch', { name: 'Supports thinking for reported' });
+	await expect.element(thinking).toBeChecked();
+	vi.mocked(api.updateCustomModel).mockResolvedValue({
+		...endpoint,
+		models: endpoint.models.map((model) =>
+			model.id === 'reported' ? { ...model, thinking: false, thinking_override: false } : model
+		)
+	});
+	await thinking.click();
+	expect(api.updateCustomModel).toHaveBeenCalledWith(endpoint.id, {
+		model: 'reported',
+		context_limit: null,
+		thinking: false
+	});
+	await expect.element(thinking).not.toBeChecked();
 });
 
 test('a_blank_context_correction_restores_the_reported_size_and_keeps_thinking', async () => {
 	const model: api.CustomEndpoint['models'][number] = {
 		id: 'local-model',
+		enabled: true,
 		context_limit: 64000,
 		context_source: 'set',
 		context_override: 64000,
@@ -338,6 +371,7 @@ test('a_blank_context_correction_restores_the_reported_size_and_keeps_thinking',
 	});
 	await render(SettingsAccounts);
 	const section = page.getByRole('region', { name: 'Custom endpoints' });
+	await section.getByRole('button', { name: 'local-model', exact: true }).click();
 	await expect.element(section.getByText('Context size 64,000 (set by you)')).toBeVisible();
 	await section.getByRole('spinbutton', { name: 'Context correction' }).fill('');
 	await section.getByRole('button', { name: 'Save context' }).click();
@@ -358,6 +392,7 @@ function endpointWithModels(count: number, name = 'Local'): api.CustomEndpoint {
 		model_ids: [],
 		models: Array.from({ length: count }, (_, i) => ({
 			id: `model-${i}`,
+			enabled: true,
 			context_source: 'reported',
 			context_limit: 32768,
 			context_override: null,
@@ -368,18 +403,163 @@ function endpointWithModels(count: number, name = 'Local'): api.CustomEndpoint {
 	};
 }
 
-test('filtering_a_model_out_preserves_its_unsaved_context_correction', async () => {
+test('filtering_and_collapsing_preserve_an_unsaved_context_correction', async () => {
 	vi.mocked(api.listCustomEndpoints).mockResolvedValue([endpointWithModels(11)]);
 	await render(SettingsAccounts);
 	const section = page.getByRole('article', { name: 'Local' });
 	const filter = section.getByRole('textbox', { name: 'Filter models' });
+	const row = section.getByRole('button', { name: 'model-10', exact: true });
 	const correction = section.getByRole('spinbutton', { name: 'Context correction' });
 	await filter.fill('model-10');
+	await row.click();
 	await correction.fill('64000');
+	await row.click();
+	await expect.element(correction).not.toBeInTheDocument();
+	await row.click();
+	await expect.element(correction).toHaveValue(64000);
 	await filter.fill('model-9');
-	expect((correction.element() as HTMLInputElement).value).toBe('');
+	await expect.element(correction).not.toBeInTheDocument();
 	await filter.fill('model-10');
 	await expect.element(correction).toHaveValue(64000);
+});
+
+test('the_enabled_filter_and_disable_all_follow_checkbox_changes_and_keep_drafts', async () => {
+	const endpoint = endpointWithModels(2);
+	vi.mocked(api.listCustomEndpoints).mockResolvedValue([endpoint]);
+	vi.mocked(api.setCustomEndpointEnabledModels).mockImplementation(async (_id, ids) => ({
+		...endpoint,
+		models: endpoint.models.map((model) => ({ ...model, enabled: ids.includes(model.id) }))
+	}));
+	await render(SettingsAccounts);
+	const item = page.getByRole('article', { name: 'Local' });
+	const row = item.getByRole('button', { name: 'model-0', exact: true });
+	const checkbox = item.getByRole('checkbox', { name: 'Enable model-0' });
+	const correction = item.getByRole('spinbutton', { name: 'Context correction' });
+	await row.click();
+	await correction.fill('64000');
+	await expect.element(checkbox).toBeChecked();
+	await checkbox.click();
+	await expect.element(checkbox).not.toBeChecked();
+	expect(api.setCustomEndpointEnabledModels).toHaveBeenLastCalledWith(endpoint.id, ['model-1']);
+	expect(api.refreshModels).toHaveBeenCalledWith(false);
+	await expect.element(correction).toHaveValue(64000);
+
+	await item.getByRole('button', { name: 'Enabled (1)' }).click();
+	await expect.element(row).not.toBeInTheDocument();
+	await expect.element(item.getByText('1 model shown.')).toBeVisible();
+	await item.getByRole('button', { name: 'Disable all' }).click();
+	await expect.element(item.getByText('0 models shown.')).toBeVisible();
+	expect(api.setCustomEndpointEnabledModels).toHaveBeenLastCalledWith(endpoint.id, []);
+	await item.getByRole('button', { name: 'All (2)' }).click();
+	await expect.element(correction).toHaveValue(64000);
+	await checkbox.click();
+	await expect.element(checkbox).toBeChecked();
+	await expect.element(item.getByText('Ready · 1 of 2 models enabled')).toBeVisible();
+	expect(api.setCustomEndpointEnabledModels).toHaveBeenLastCalledWith(endpoint.id, ['model-0']);
+});
+
+test('rapid_model_changes_are_saved_in_order_while_the_catalog_refreshes', async () => {
+	const endpoint = endpointWithModels(4);
+	const firstRefresh = Promise.withResolvers<void>();
+	const secondWrite = Promise.withResolvers<api.CustomEndpoint>();
+	const withEnabled = (ids: string[]) => ({
+		...endpoint,
+		models: endpoint.models.map((model) => ({ ...model, enabled: ids.includes(model.id) }))
+	});
+	vi.mocked(api.listCustomEndpoints).mockResolvedValue([endpoint]);
+	vi.mocked(api.refreshModels).mockReturnValueOnce(firstRefresh.promise);
+	vi.mocked(api.setCustomEndpointEnabledModels)
+		.mockResolvedValueOnce(withEnabled(['model-1', 'model-2', 'model-3']))
+		.mockReturnValueOnce(secondWrite.promise)
+		.mockImplementation(async (_id, ids) => withEnabled(ids));
+	await render(SettingsAccounts);
+	const item = page.getByRole('article', { name: 'Local' });
+	const checkbox = (i: number) => item.getByRole('checkbox', { name: `Enable model-${i}` });
+
+	await checkbox(0).click();
+	await expect.poll(() => vi.mocked(api.refreshModels).mock.calls).toEqual([[false]]);
+
+	await checkbox(1).click();
+	await checkbox(2).click();
+	await checkbox(3).click();
+	for (const i of [1, 2, 3]) await expect.element(checkbox(i)).not.toBeChecked();
+	await expect.element(item.getByRole('button', { name: 'Edit', exact: true })).toBeDisabled();
+	await expect.element(item.getByRole('button', { name: 'Remove', exact: true })).toBeDisabled();
+	expect(vi.mocked(api.setCustomEndpointEnabledModels).mock.calls).toEqual([
+		[endpoint.id, ['model-1', 'model-2', 'model-3']],
+		[endpoint.id, ['model-2', 'model-3']]
+	]);
+
+	secondWrite.resolve(withEnabled(['model-2', 'model-3']));
+	await expect.element(item.getByRole('button', { name: 'Edit', exact: true })).toBeEnabled();
+	expect(api.setCustomEndpointEnabledModels).toHaveBeenCalledTimes(3);
+	expect(api.setCustomEndpointEnabledModels).toHaveBeenLastCalledWith(endpoint.id, []);
+	expect(api.refreshModels).toHaveBeenCalledOnce();
+	firstRefresh.resolve();
+	await expect.poll(() => vi.mocked(api.refreshModels).mock.calls).toEqual([[false], [false]]);
+});
+
+test('queued_model_changes_and_catalog_refreshes_finish_after_leaving_accounts', async () => {
+	const endpoint = endpointWithModels(2);
+	const firstWrite = Promise.withResolvers<api.CustomEndpoint>();
+	const secondWrite = Promise.withResolvers<api.CustomEndpoint>();
+	const firstRefresh = Promise.withResolvers<void>();
+	const saved = {
+		...endpoint,
+		models: endpoint.models.map((model) => ({ ...model, enabled: false }))
+	};
+	vi.mocked(api.listCustomEndpoints).mockResolvedValueOnce([endpoint]).mockResolvedValue([saved]);
+	vi.mocked(api.setCustomEndpointEnabledModels)
+		.mockReturnValueOnce(firstWrite.promise)
+		.mockReturnValueOnce(secondWrite.promise);
+	vi.mocked(api.refreshModels).mockReturnValueOnce(firstRefresh.promise);
+	const accounts = await render(SettingsAccounts);
+	await page.getByRole('checkbox', { name: 'Enable model-0' }).click();
+	await page.getByRole('checkbox', { name: 'Enable model-1' }).click();
+	expect(api.setCustomEndpointEnabledModels).toHaveBeenCalledExactlyOnceWith(endpoint.id, [
+		'model-1'
+	]);
+	await accounts.unmount();
+
+	firstWrite.resolve({ ...endpoint, models: [saved.models[0], endpoint.models[1]] });
+	await expect
+		.poll(() => vi.mocked(api.setCustomEndpointEnabledModels).mock.calls)
+		.toEqual([
+			[endpoint.id, ['model-1']],
+			[endpoint.id, []]
+		]);
+	expect(api.refreshModels).toHaveBeenCalledExactlyOnceWith(false);
+
+	await render(SettingsAccounts);
+	expect(api.listCustomEndpoints).toHaveBeenCalledOnce();
+	secondWrite.resolve(saved);
+	await expect.element(page.getByRole('checkbox', { name: 'Enable model-1' })).not.toBeChecked();
+	expect(api.refreshModels).toHaveBeenCalledOnce();
+	firstRefresh.resolve();
+	await expect.poll(() => vi.mocked(api.refreshModels).mock.calls).toEqual([[false], [false]]);
+});
+
+test('a_failed_model_change_restores_the_confirmed_selection_and_shows_the_error', async () => {
+	const endpoint = endpointWithModels(2);
+	const failedWrite = Promise.withResolvers<api.CustomEndpoint>();
+	vi.mocked(api.listCustomEndpoints).mockResolvedValue([endpoint]);
+	vi.mocked(api.setCustomEndpointEnabledModels)
+		.mockResolvedValueOnce({
+			...endpoint,
+			models: [{ ...endpoint.models[0], enabled: false }, endpoint.models[1]]
+		})
+		.mockReturnValueOnce(failedWrite.promise);
+	await render(SettingsAccounts);
+	const first = page.getByRole('checkbox', { name: 'Enable model-0' });
+	const second = page.getByRole('checkbox', { name: 'Enable model-1' });
+	await first.click();
+	await second.click();
+	await expect.element(second).not.toBeChecked();
+	failedWrite.reject(new Error('Could not save model selection'));
+	await expect.element(page.getByRole('alert')).toHaveTextContent('Could not save model selection');
+	await expect.element(first).not.toBeChecked();
+	await expect.element(second).toBeChecked();
+	expect(api.refreshModels).toHaveBeenCalledOnce();
 });
 
 test('a_filter_stays_clearable_when_an_edit_shrinks_the_model_list', async () => {
@@ -395,21 +575,23 @@ test('a_filter_stays_clearable_when_an_edit_shrinks_the_model_list', async () =>
 	await expect.element(item.getByText('model-10', { exact: true })).not.toBeInTheDocument();
 	await expect.element(filter).toHaveValue('model-10');
 	await filter.fill('');
-	await expect.element(filter).not.toBeInTheDocument();
+	await expect.element(filter).toHaveValue('');
 	await expect.element(item.getByText('model-1', { exact: true })).toBeVisible();
 });
 
-test('long_model_lists_render_at_most_fifty_matching_rows', async () => {
-	vi.mocked(api.listCustomEndpoints).mockResolvedValue([endpointWithModels(61)]);
+test('long_model_lists_render_at_most_one_hundred_matching_rows', async () => {
+	vi.mocked(api.listCustomEndpoints).mockResolvedValue([endpointWithModels(111)]);
 	await render(SettingsAccounts);
 	const item = page.getByRole('article', { name: 'Local' });
 	await expect
-		.element(item.getByText('11 more models. Use the filter to find them.'))
+		.element(item.getByText('Showing first 100 of 111 matches — search to narrow.'))
 		.toBeVisible();
-	expect(item.getByRole('spinbutton', { name: 'Context correction' }).all()).toHaveLength(50);
-	await item.getByRole('textbox', { name: 'Filter models' }).fill('model-60');
-	await expect.element(item.getByText('model-60', { exact: true })).toBeVisible();
-	expect(item.getByRole('spinbutton', { name: 'Context correction' }).all()).toHaveLength(1);
+	expect(item.getByRole('checkbox').all()).toHaveLength(100);
+	const filter = item.getByRole('textbox', { name: 'Filter models' });
+	await expect.element(filter).toHaveAttribute('placeholder', 'Search 111 models…');
+	await filter.fill('MODEL-110');
+	await expect.element(item.getByRole('checkbox', { name: 'Enable model-110' })).toBeVisible();
+	expect(item.getByRole('checkbox').all()).toHaveLength(1);
 });
 
 test('an_open_endpoint_form_disables_account_actions_until_cancelled', async () => {
@@ -446,9 +628,12 @@ test('changing_the_address_drops_unsaved_context_corrections', async () => {
 	await render(SettingsAccounts);
 	const item = page.getByRole('article', { name: 'Local' });
 	const correction = item.getByRole('spinbutton', { name: 'Context correction' });
+	const row = item.getByRole('button', { name: 'model-0', exact: true });
+	await row.click();
 	await correction.fill('64000');
 	await item.getByRole('button', { name: 'Edit', exact: true }).click();
 	await page.getByRole('button', { name: 'Save endpoint' }).click();
 	await expect.element(item.getByText('http://localhost:9000/v1')).toBeVisible();
-	expect((correction.element() as HTMLInputElement).value).toBe('');
+	await row.click();
+	await expect.element(correction).toHaveValue(null);
 });

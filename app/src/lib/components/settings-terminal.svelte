@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { Select } from '#lib/components/ui/select/index.js';
 	import { onMount } from 'svelte';
 	import SettingsSwitch from './settings-switch.svelte';
 	import {
@@ -116,11 +117,6 @@
 		return result;
 	}
 
-	/** Save a picked option; the select shows the saved one again when that fails. */
-	async function pick(select: HTMLSelectElement, patch: Partial<Terminal>, saved: () => string) {
-		if (!(await save(patch))) select.value = saved();
-	}
-
 	async function commitSize() {
 		const text = sizeText;
 		sizeText = undefined;
@@ -165,21 +161,19 @@
 				Installed monospace fonts; applies to open terminals at once
 			</p>
 		</div>
-		<select
-			class="h-9 w-56 rounded-md border bg-background px-2 text-sm disabled:opacity-50"
+		<Select
+			class="w-56"
 			aria-labelledby="terminal-font"
 			aria-describedby="terminal-font-hint"
 			data-testid="terminal-font-select"
 			disabled={!current || saving}
 			value={terminal.font_family ?? ''}
-			onchange={({ currentTarget: select }) =>
-				void pick(select, { font_family: select.value || null }, () => terminal.font_family ?? '')}
-		>
-			<option value="">System default</option>
-			{#each fontOptions as family (family)}
-				<option value={family}>{family}</option>
-			{/each}
-		</select>
+			onValueChange={(value) => void save({ font_family: value || null })}
+			options={[
+				{ value: '', label: 'System default' },
+				...fontOptions.map((family) => ({ value: family, label: family }))
+			]}
+		/>
 	</div>
 	<div
 		data-testid="terminal-row-size"
@@ -218,22 +212,16 @@
 				How heavy bold text is, in fonts that have the weight
 			</p>
 		</div>
-		<select
-			class="h-9 w-32 rounded-md border bg-background px-2 text-sm disabled:opacity-50"
+		<Select
+			class="w-32"
 			aria-labelledby="terminal-bold-weight"
 			aria-describedby="terminal-bold-weight-hint"
 			data-testid="terminal-bold-weight-select"
 			disabled={!current || saving}
 			value={String(terminal.bold_weight)}
-			onchange={({ currentTarget: select }) =>
-				void pick(select, { bold_weight: Number(select.value) as BoldWeight }, () =>
-					String(terminal.bold_weight)
-				)}
-		>
-			{#each BOLD_WEIGHTS as weight (weight.value)}
-				<option value={String(weight.value)}>{weight.label}</option>
-			{/each}
-		</select>
+			onValueChange={(value) => void save({ bold_weight: Number(value) as BoldWeight })}
+			options={BOLD_WEIGHTS.map((weight) => ({ value: String(weight.value), label: weight.label }))}
+		/>
 	</div>
 	<div
 		data-testid="terminal-row-bright-bold"
@@ -343,24 +331,20 @@
 			{#if terminal.colors}
 				<TerminalSwatches colors={terminal.colors} />
 			{/if}
-			<select
-				class="h-9 w-56 rounded-md border bg-background px-2 text-sm disabled:opacity-50"
+			<Select
+				class="w-56"
 				aria-labelledby="terminal-colors"
 				aria-describedby="terminal-colors-hint"
 				data-testid="terminal-colors-select"
 				disabled={!current || saving}
 				value={schemeName}
-				onchange={({ currentTarget: select }) =>
-					void pick(select, { colors: schemeColors(select.value) }, () => schemeName)}
-			>
-				<option value={APP_SCHEME}>Verstehen theme</option>
-				{#each TERMINAL_SCHEMES as scheme (scheme.name)}
-					<option value={scheme.name}>{scheme.name}</option>
-				{/each}
-				{#if customColors}
-					<option value={CUSTOM_SCHEME}>Custom</option>
-				{/if}
-			</select>
+				onValueChange={(value) => void save({ colors: schemeColors(value) })}
+				options={[
+					{ value: APP_SCHEME, label: 'Verstehen theme' },
+					...TERMINAL_SCHEMES.map((scheme) => ({ value: scheme.name, label: scheme.name })),
+					...(customColors ? [{ value: CUSTOM_SCHEME, label: 'Custom' }] : [])
+				]}
+			/>
 		</div>
 	</div>
 	{#if terminal.colors}
