@@ -16,7 +16,6 @@ from .runtime import MAX_CODE_BYTES
 from .service import MarimoService
 
 CHECK_STAGES = ("syntax", "marimo", "layout", "runtime")
-IDLE_MINUTES = 15
 TRUST_OFF_FOR_CODE = (
     "Trust local Python execution is off, so no notebook runs. The learner turns it on in "
     "Settings → Plugins → Marimo Visualizer. Call this tool again once it is on."
@@ -235,8 +234,8 @@ class CodeNotebookService:
         if not self.ctx.window_open():
             lines.append(
                 f"No Verstehen window is open. This private link shows it in a browser: {shown.url} "
-                f"The server runs while a notebook page is open and stops about {IDLE_MINUTES} "
-                "minutes after the last one closes."
+                "Open it soon: with no page or window open, Verstehen stops the server after "
+                "about a minute of inactivity, unless it is kept running in the background."
             )
         return "\n".join(lines)
 

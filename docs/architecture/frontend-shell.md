@@ -278,7 +278,7 @@ browser-only runs are unrelated and have neither.
 | | Window process | Backend process |
 |---|---|---|
 | Entry | `launch.launch_desktop`, then `shell.run_desktop` | `local.server.main`: `-P -m verstehen.local.server`, or the packaged app run with `--local-backend` |
-| Owns | the window and web profile, native dialogs, demo checks | the listener and tokens, the app (`create_app`), the database, turns, jobs, terminals |
+| Owns | the window and web profile, native dialogs, demo checks | the listener and tokens, the app (`create_app`), the database, turns, jobs, terminals, the tray icon |
 | Never loads | the app, uvicorn, the store (`cli.py` imports them only for the modes that need them) | Qt |
 | Log | `logs/desktop.log` | `logs/verstehen.log` (crash output in `logs/backend-stderr.log`) |
 
@@ -341,15 +341,49 @@ browser-only runs are unrelated and have neither.
 - **Backend death.** The window stays and shows **The server stopped** with **Reload**, which starts
   or attaches to a backend and returns to the same page. It also reloads by itself once another
   client has started a healthy backend; it never starts one unasked. A failed start says why.
-- **Closing the window** (after notes are saved) only detaches. When the last window detaches, or is
-  killed, the backend closes every terminal. Turns and jobs carry on.
-- **Idle shutdown.** The backend exits after 15 minutes (`VERSTEHEN_IDLE_MINUTES`) with no window,
-  no request in flight (an open demo link is one) and no unfinished turn, compaction, job, extraction, side chat, note edit,
-  title, syllabus refresh or server install (`app.state.busy` in `app.py`). Any request or new
-  client restarts the clock. A new kind of background work must join `busy`.
+- **Closing the window** (after notes are saved) only detaches, so the window process and its memory
+  are gone. When the last window detaches, or is killed, the backend closes every terminal. Turns
+  and jobs carry on.
+- **Idle shutdown.** The backend exits after 1 minute (`VERSTEHEN_IDLE_MINUTES`) with no window, no
+  request in flight (an open demo link is one) and no unfinished turn, compaction, job, extraction,
+  side chat, note edit, title, syllabus refresh or server install (`app.state.unfinished` in
+  `app.py`, which names each one). Any request or new client restarts the clock. A new kind of
+  background work must join that list.
 - **Upgrades.** A caller asks a backend from another build (`build_id`) with no other window to
   stop, and starts a new one. The backend refuses while a request or background work is
-  unfinished, and the caller then uses it as it is.
+  unfinished, and the caller then uses it as it is. A kept backend is replaced the same way.
+
+### Keep running, the tray and quitting
+
+Linux desktop only (`local/background.py`); the switch is **Settings → Appearance**, and its value
+(`keep_running` in the settings table) stays on this device. `/api/background` answers
+`available: false` everywhere else, and the switch is hidden.
+
+- **Kept.** While the switch is on, the idle countdown does not run. Turning it off starts a fresh
+  minute. The backend reads the switch when it starts, so a backend started by an agent is kept too.
+- **Tray** (`local/tray.py`): a StatusNotifierItem with a `com.canonical.dbusmenu` menu, spoken with
+  `dbus-fast` on the backend's event loop, with an icon name and pixels. `dbus-fast` is imported only
+  when the switch is on. It registers with each `org.kde.StatusNotifierWatcher` that appears, so a
+  restarted bar gets the icon back. With no watcher or no session bus nothing fails: Settings says
+  no tray was found and offers **Quit Verstehen completely**. A window that attaches retries.
+- **Menu.** **Open Verstehen** (also the left click) and **Quit Verstehen**. While work is
+  unfinished: a line naming it, **Quit when finished** and **Quit now**; while waiting, **Don't
+  quit**. The menu is rebuilt when the bar asks for it and when a quit changes, never by polling.
+- **Opening** (`local/window_launcher.py`). An open window is asked to come forward (`raise-window`,
+  with the bar's activation token); otherwise `verstehen desktop` starts as a clean process with the
+  last window's environment. A second click within 30 s of a start that has not attached yet does
+  nothing. With no display, the compositor's socket in `XDG_RUNTIME_DIR` is used, else a
+  notification says the window cannot be opened.
+- **Quitting** (`local/quitting.py`). Every window is asked to close (`close-window`) and saves its
+  notes as for a normal close; one whose note cannot be saved stays, comes forward, and the quit is
+  given up, even a forced one. If a window never answers within 60 s, a forced quit stops the backend anyway (an unresponsive window process is left alone). Opening a window calls off a waiting quit.
+- **Outside the app.** The desktop entry's **Quit Verstehen** action runs `verstehen quit --notify`
+  (`verstehen quit [--force]`). It refuses while work is unfinished unless forced, and never starts
+  a backend. Quitting does not disable anything: the next external client starts a backend again.
+- **Releasing memory** (`local/release.py`). 60 s after the last window, once no request or work is
+  left, the backend stops the idle `codex app-server` (about 97 MB) and `agy` processes, shrinks
+  SQLite and trims the heap (`app.state.release_idle_memory`). Both processes start again by
+  themselves. This happens with the switch on or off.
 
 ## Workspace controls
 

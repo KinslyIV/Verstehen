@@ -721,6 +721,29 @@ def test_a_question_keeps_its_old_process_until_it_is_answered(fake_codex):
     assert len(fake_codex.requests("thread/start")) == 2
 
 
+def test_releasing_idle_threads_keeps_one_a_question_waits_on(fake_codex):
+    fake_codex.script({"text": "Hi"}, {"calls": [CALL]}, {"text": "Right."})
+
+    async def scenario(model):
+        await ask(model, [opening("idle")], "idle")
+        history: list[ModelMessage] = [opening()]
+        history.append(await ask(model, history))
+        process = model.client.current
+        await model.pool.close_unheld()
+        await model.client.stop_if_unused()
+        assert list(model.pool.conversations) == ["lesson"]
+        assert process.alive
+        history.append(ModelRequest(parts=[result()]))
+        assert (await ask(model, history)).text == "Right."
+        # Nothing waits any more, so Codex stops, and the next request starts it again.
+        await model.pool.close_unheld()
+        await model.client.stop_if_unused()
+        await until(lambda: not process.alive)
+        assert model.client.current is None
+
+    run(fake_codex, scenario)
+
+
 def test_an_agent_runs_its_tools_on_one_thread(fake_codex):
     fake_codex.script({"calls": [{**CALL, "args": {}}]}, {"text": "Finished."})
 

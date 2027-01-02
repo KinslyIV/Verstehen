@@ -238,6 +238,39 @@ def test_desktop_close_waits_for_notes_and_stays_open_on_conflict(tmp_path: Path
 
 
 @pytest.mark.slow
+def test_the_backend_can_raise_and_close_the_window_but_not_over_unsaved_notes(
+    tmp_path: Path,
+):
+    spa = tmp_path / "spa"
+    spa.mkdir()
+    (spa / "index.html").write_text(
+        "<body>notes<script>"
+        "window.saveNotesForClose = () => window.resolved ? 'ready' : 'blocked';"
+        "</script></body>"
+    )
+    result = run_probe(PROBE, tmp_path, spa, "1", "notes", PROBE_BACKEND_ASKS="1")
+    assert result["close_answer"] is False
+    assert result["kept_open"] is True
+    assert result["minimized"] is False
+    assert result["token_left"] is False
+
+
+@pytest.mark.slow
+def test_cancelling_a_backend_close_keeps_a_saving_window_open(tmp_path: Path):
+    spa = tmp_path / "spa"
+    spa.mkdir()
+    (spa / "index.html").write_text(
+        "<body>notes<script>"
+        "window.saveNotesForClose = () => window.saved ? 'ready' : 'saving';"
+        "</script></body>"
+    )
+    result = run_probe(PROBE, tmp_path, spa, "1", "notes", PROBE_CANCEL_CLOSE="1")
+    assert result["close_cancelled"] is True
+    assert result["kept_open_after_save"] is True
+    assert result["checking_notes"] is False
+
+
+@pytest.mark.slow
 def test_the_window_loads_the_app_with_the_token_cookie(tmp_path: Path):
     spa = tmp_path / "spa"
     spa.mkdir()

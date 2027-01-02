@@ -23,6 +23,15 @@ def parse_arguments(argv: list[str] | None = None) -> argparse.Namespace:
     )
     authorizing.add_argument("device_id")
     commands.add_parser("desktop", help="open the desktop window")
+    quitting = commands.add_parser(
+        "quit", help="stop the desktop's background backend, closing its windows"
+    )
+    quitting.add_argument(
+        "--force", action="store_true", help="quit although work is unfinished"
+    )
+    quitting.add_argument(
+        "--notify", action="store_true", help="say why it didn't in a notification"
+    )
     agents = ("claude", "codex", "pi", "omp")
     mcp = commands.add_parser("mcp", help="serve local Verstehen tools over MCP stdio")
     mcp.add_argument(
@@ -55,6 +64,8 @@ def parse_arguments(argv: list[str] | None = None) -> argparse.Namespace:
         "agent-native-hook",
     }:
         parser.error("external integrations are local only")
+    if arguments.server and arguments.command == "quit":
+        parser.error("a server is stopped by its service, not by quit")
     if arguments.server and arguments.command == "desktop":
         parser.error("the desktop window cannot be combined with server mode")
     return arguments

@@ -236,6 +236,23 @@ export async function pairDevice(
 export async function health(): Promise<{ status: string; desktop?: boolean }> {
 	return requestJson('/api/health');
 }
+
+export type BackgroundStatus = components['schemas']['BackgroundStatus'];
+export type QuitMode = components['schemas']['QuitRequest']['mode'];
+
+export async function getBackground(): Promise<BackgroundStatus> {
+	return requestJson('/api/background');
+}
+export async function setKeepRunning(keep_running: boolean): Promise<BackgroundStatus> {
+	return requestJson('/api/background', { method: 'PUT', json: { keep_running } });
+}
+/** Quits the background backend, closing its windows; `if-finished` only when nothing is unfinished. */
+export async function quitBackground(mode: QuitMode): Promise<BackgroundStatus> {
+	return requestJson('/api/background/quit', { method: 'POST', json: { mode } });
+}
+export async function cancelQuit(): Promise<BackgroundStatus> {
+	return requestJson('/api/background/quit', { method: 'DELETE' });
+}
 export async function listSessions(signal?: AbortSignal): Promise<SessionItem[]> {
 	return (await requestJson<{ sessions: SessionItem[] }>('/api/sessions', { signal })).sessions;
 }

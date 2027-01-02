@@ -27,6 +27,8 @@ from verstehen.local.messages import (
     FromBackend,
     Hello,
     Kept,
+    Quit,
+    QuitRefused,
     Request,
     StartFailed,
     Stop,
@@ -35,6 +37,8 @@ from verstehen.local.messages import (
 
 START_TIMEOUT_SECONDS = 30
 KILL_TIMEOUT_SECONDS = 5
+# Quitting closes windows, which may be saving, and then shuts the server down.
+QUIT_TIMEOUT_SECONDS = 90
 POLL_SECONDS = 0.05
 # Another backend holds the data directory while it starts or stops; try again after this.
 RESPAWN_SECONDS = 0.3
@@ -80,6 +84,7 @@ class ControlLink:
         self.reply: Welcome | StartFailed | None = None
         self._answered = threading.Event()
         self._kept = threading.Event()
+        self._refusal: str | None = None
         self._on_message = on_message
         self._on_close = on_close
         self.channel = Channel(sock, FROM_BACKEND, self._received, self._closed)
@@ -92,6 +97,9 @@ class ControlLink:
                 self.reply = message
                 self._answered.set()
             case Kept():
+                self._kept.set()
+            case QuitRefused():
+                self._refusal = message.reason
                 self._kept.set()
             case Request() | Cancel():
                 if self._on_message:
@@ -119,6 +127,17 @@ class ControlLink:
             if self._kept.is_set() or time.monotonic() >= deadline:
                 return False
         return True
+
+    def quit_backend(self, force: bool, timeout: float) -> str | None:
+        """Ask the backend to quit; None once it hung up, else why it has not."""
+        self.channel.send(Quit(force=force))
+        deadline = time.monotonic() + timeout
+        while not self.channel.closed.wait(POLL_SECONDS):
+            if self._kept.is_set():
+                return self._refusal
+            if time.monotonic() >= deadline:
+                return "Verstehen did not stop in time."
+        return self._refusal
 
     def close(self) -> None:
         self.channel.close()
@@ -263,6 +282,29 @@ def find_backend() -> bool:
     reply = link.wait(time.monotonic() + START_TIMEOUT_SECONDS, threading.Event())
     link.close()
     return isinstance(reply, Welcome)
+
+
+def quit_backend(force: bool = False) -> str | None:
+    """Quit the running backend, closing its windows. None once none runs, else why it stays.
+    Never starts one."""
+    try:
+        link = ControlLink(shared_data_dir(), Hello(role="client"))
+    except ConnectionRefusedError:
+        return None
+    except OSError as error:
+        return str(error)
+    try:
+        reply = link.wait(time.monotonic() + START_TIMEOUT_SECONDS, threading.Event())
+        if isinstance(reply, StartFailed):
+            return None
+        if reply is None:
+            return "Verstehen did not answer."
+        if refusal := link.quit_backend(force, QUIT_TIMEOUT_SECONDS):
+            return refusal
+    finally:
+        link.close()
+    # A backend from before this command hangs up on it and stays.
+    return "This Verstehen is too old to be quit this way." if find_backend() else None
 
 
 def connect_backend(timeout: float = START_TIMEOUT_SECONDS) -> BackendConnection:

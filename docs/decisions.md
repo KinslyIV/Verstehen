@@ -26,6 +26,28 @@ alternative, and the consequence, until the user reviews them at the end of the 
   A layout sized in `vh` is photographed at the new height.
 - The builder's final verification asks for no screenshot: its model never sees that run.
 
+**Keep running in the background** ([how it works](architecture/frontend-shell.md#keep-running-the-tray-and-quitting);
+LearnHarness has no desktop app). Choices made where the brief was silent:
+
+- The switch sits in **Settings → Appearance** and is never synced. Alternative: its own System
+  section. Consequence: no new section for one row.
+- **Quit now** overrides unfinished work but never an unsaved note: a window that cannot save stays
+  and the quit is given up. Alternative: force everything. Consequence: a second step after a
+  conflict. If a window never answers within 60 s, a forced quit stops the backend anyway (leaving that unresponsive window process to be closed by the user).
+- A waiting quit can be called off (**Don't quit**), and opening a window calls it off.
+  Alternative: final once chosen. Consequence: reopening the app never gets closed under the learner.
+- The desktop action passes `--notify`, so a refusal shows as a notification. Alternative: silent.
+- A Quit click on a menu drawn before work began only redraws the menu. Alternative: refuse with a
+  notification. Consequence: the learner picks from the busy choices.
+- The menu is rebuilt when the bar asks and when a quit changes, not on each change of work.
+  Alternative: poll. Consequence: a bar that caches the menu may show stale lines until reopened.
+- Memory is released 60 s after the last window: idle Codex and Antigravity processes, SQLite and
+  the heap. HTTP clients (closing three returned nothing), lazy MCP apps and lesson runtimes are
+  kept. Alternative: at once, or release everything. Consequence: a reopen within a minute stays
+  warm; a later first Codex or Antigravity message starts the process again.
+- The opened window gets the last window's environment. Alternative: the backend's own.
+  Consequence: an agent-started backend with no window yet uses the agent's environment.
+
 **Demos tab in lessons ([plan](plans/code-demos.md#demos-tab-in-lessons-as-built)).** Approved difference
 from LearnHarness (it has no side panel tab for demos; the cards stay as in LearnHarness). Implementer's
 choices, waiting for review:
@@ -101,8 +123,10 @@ Approved difference from LearnHarness (see its entry below). Implementer's choic
   `sessionTtlSeconds` are read when a server starts only.
 - The server's working directory is the project folder; whether a notebook's own relative paths work
   is marimo's behavior and was not verified. uv's own configuration is not disabled (mirrors work).
-- `keep_alive` is held while a server is up and not idle for 15 minutes (so also during the grace
-  period). Force-stopping a server marks the runtime's descendants uncertain: its data stays locked
+- `keep_alive` is held only while a page is open or a check or open is in flight, so an unused
+  server ends with an idle backend (1 minute), not 15 minutes later. Alternative: hold it for the
+  server's 15 idle minutes. Consequence: a notebook link returned with no window open must be opened
+  within about a minute unless Verstehen is kept running. Force-stopping a server marks the runtime's descendants uncertain: its data stays locked
   until the next start.
 - The tab reuses the lesson consent card and **Open Settings** for **Trust local Python execution**.
 - With no usable venv or no uv, the plugin's own venv is bootstrapped (`Runtime.ensure_environment`)
@@ -318,9 +342,10 @@ before its transcript exists. Capture starts once the file is available, so a cl
 persists a transcript cannot supply historical prose. Codex uses its native `$verstehen` skill
 syntax and requires the learner to trust the hooks. Other clients use `/verstehen`.
 
-- Use `VERSTEHEN_IDLE_MINUTES` for the configurable timeout. This avoids another Settings
-  control and takes effect on the next backend start. Closing the last window ends embedded
-  terminals, including pending launches. Other work continues. Window-only actions such as
+- The idle timeout is 1 minute (`VERSTEHEN_IDLE_MINUTES`, read at backend start); staying longer
+  is the visible **Keep running in the background** switch. Alternative: 15 minutes, silently.
+  Consequence: demo and notebook links nobody has open die after about a minute with it off.
+  Closing the last window ends embedded terminals, including pending launches. Other work continues. Window-only actions such as
   demo checks need the desktop open.
 - Reconnect to a shared backend and prefer the existing local port to preserve browser storage.
   A new build keeps the old backend while another window or unfinished work still needs it.
@@ -1264,7 +1289,7 @@ the brief was silent ([as built](architecture/frontend-shell.md#desktop-processe
 
 - **[Local external agents](plans/external-agents.md), approved.** Claude Code, Codex, pi and
   Oh My Pi share the on-demand desktop backend. Keep embedded terminals. Shut down after
-  15 idle minutes (configurable) once work finishes and the desktop closes. Manage installation
+  1 idle minute (configurable) once work finishes and the desktop closes, unless kept running. Manage installation
   and repair through Settings and CLI, automatically updating enabled integrations while
   preserving personal configuration and reporting conflicts.
 - Enabled clients always have read-only knowledge tools. Activate by command or natural language,

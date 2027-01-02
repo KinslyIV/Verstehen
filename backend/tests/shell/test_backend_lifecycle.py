@@ -58,6 +58,7 @@ class Desktop:
             self.window.pick_folder,
             self.window.pick_files,
             self.window,
+            self.window,
         )
         self.link = BackendLink(host, self._lost, **options)
 
@@ -349,7 +350,7 @@ def test_what_the_backend_asks_before_the_window_exists_waits_for_it(
         time.sleep(0.5)
         assert answers == []
         host = NativeHost(
-            window.demo_runner, window.pick_folder, window.pick_files, window
+            window.demo_runner, window.pick_folder, window.pick_files, window, window
         )
         link.serve(host, lambda: None)
         asking.join(10)
@@ -391,7 +392,9 @@ def test_a_request_from_before_the_window_never_hides_that_its_backend_went(
         assert pid is not None
         os.kill(pid, signal.SIGKILL)
         wait_for(lambda: not link.attached, 10)
-        host = NativeHost(window.demo_runner, pick_folder, window.pick_files, window)
+        host = NativeHost(
+            window.demo_runner, pick_folder, window.pick_files, window, window
+        )
         link.serve(host, lambda: None)
         time.sleep(0.5)
         assert asked == []
@@ -420,7 +423,9 @@ def test_a_request_cancelled_before_the_window_exists_never_runs(
     environment: Path, monkeypatch: pytest.MonkeyPatch
 ):
     window = Window()
-    host = NativeHost(window.demo_runner, window.pick_folder, window.pick_files, window)
+    host = NativeHost(
+        window.demo_runner, window.pick_folder, window.pick_files, window, window
+    )
     chosen = Connection()
 
     def reach(hello, on_message, on_close, **_):
@@ -445,7 +450,9 @@ def test_a_window_arriving_while_a_backend_is_replaced_runs_nothing_for_the_old_
     environment: Path, monkeypatch: pytest.MonkeyPatch
 ):
     window = Window()
-    host = NativeHost(window.demo_runner, window.pick_folder, window.pick_files, window)
+    host = NativeHost(
+        window.demo_runner, window.pick_folder, window.pick_files, window, window
+    )
     old, new = Connection(), Connection()
     link = BackendLink()
 

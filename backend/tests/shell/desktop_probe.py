@@ -1,8 +1,10 @@
 """Runs the desktop shell offscreen, probes the page, and prints the result as JSON."""
 
+import asyncio
 import json
 import os
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -134,9 +136,61 @@ def main() -> int:
         result["saved"] = {
             file.name: file.read_text() for file in sorted(SAVE_DIR.iterdir())
         }
+        if os.environ.get("PROBE_BACKEND_ASKS"):
+            shell.view.showMinimized()
+            ask_to_close()
+            QTimer.singleShot(100, wait_for_refusal)
+            return
+        if os.environ.get("PROBE_CANCEL_CLOSE"):
+            cancel_pending_close()
+            QTimer.singleShot(100, wait_for_cancel)
+            return
         shell.view.close()
         if os.environ.get("PROBE_NOTE_CONFLICT"):
             QTimer.singleShot(500, resolve_note)
+
+    def ask_to_close() -> None:
+        async def ask() -> None:
+            await shell.window_controls.bring_forward("probe-token")
+            result["close_answer"] = await shell.window_controls.close()
+
+        threading.Thread(target=asyncio.run, args=(ask(),), daemon=True).start()
+
+    def cancel_pending_close() -> None:
+        async def run() -> None:
+            task = asyncio.create_task(shell.window_controls.close())
+            await asyncio.sleep(0.2)
+            task.cancel()
+            try:
+                await task
+            except asyncio.CancelledError:
+                result["close_cancelled"] = True
+            await shell.window_controls.bring_forward("cancel-token")
+
+        threading.Thread(target=asyncio.run, args=(run(),), daemon=True).start()
+
+    def wait_for_cancel() -> None:
+        if not result.get("close_cancelled"):
+            QTimer.singleShot(100, wait_for_cancel)
+            return
+
+        def finish_after_save() -> None:
+            result["kept_open_after_save"] = shell.view.isVisible()
+            result["checking_notes"] = shell.view._checking_notes
+            shell.view.close()
+
+        shell.page.runJavaScript(
+            "window.saved = true", lambda _: QTimer.singleShot(300, finish_after_save)
+        )
+
+    def wait_for_refusal() -> None:
+        if "close_answer" not in result:
+            QTimer.singleShot(100, wait_for_refusal)
+            return
+        result["kept_open"] = shell.view.isVisible()
+        result["minimized"] = shell.view.isMinimized()
+        result["token_left"] = "XDG_ACTIVATION_TOKEN" in os.environ
+        shell.page.runJavaScript("window.resolved = true", lambda _: ask_to_close())
 
     def resolve_note() -> None:
         result["kept_open"] = shell.view.isVisible()

@@ -59,7 +59,8 @@ from verstehen.desktop.outline import (
     saved_theme,
 )
 from verstehen.desktop.pages import failure_page, server_stopped_page, stopped_page
-from verstehen.local import WINDOW_COOKIE
+from verstehen.desktop.window_controls import WindowControls
+from verstehen.local import WINDOW_COOKIE, icons_directory
 from verstehen.local.client import BackendUnavailable, find_backend
 
 WINDOW_SIZE = (1280, 800)
@@ -82,15 +83,12 @@ APP_FRAME_SCRIPT = (
     " return window.verstehenPainted === true; })()"
 )
 THEME_SCRIPT = "localStorage.getItem('mode-watcher-mode')"
-REPOSITORY_ICONS_DIR = Path(__file__).resolve().parents[4] / "packaging" / "icons"
 logger = logging.getLogger(__name__)
 
 
 def window_icon() -> QIcon:
-    """The app icon from VERSTEHEN_ICONS_DIR, else the repository's packaging/icons."""
-    directory = Path(os.environ.get("VERSTEHEN_ICONS_DIR", REPOSITORY_ICONS_DIR))
     icon = QIcon()
-    for file in sorted(directory.glob("*.png")):
+    for file in sorted(icons_directory().glob("*.png")):
         icon.addFile(str(file))
     return icon
 
@@ -199,6 +197,7 @@ class ShellView(QWidget):
         self._shell = shell
         self._checking_notes = False
         self._notes_saved = False
+        self._close_attempt = 0
         self._silence = QTimer(self)
         self._silence.setSingleShot(True)
         self._silence.setTimerType(Qt.TimerType.PreciseTimer)
@@ -208,6 +207,8 @@ class ShellView(QWidget):
         self._outline_limit.timeout.connect(self.hide_starting_overlay)
         self.starting_overlay: StartingOutline | None = None
         self.web: QWebEngineView | None = None
+        # Told False when unsaved notes keep the window open after a close.
+        self.close_refused: list[Callable[[], None]] = []
 
     def show_first_frame(self) -> None:
         """Show the window and paint it now, ahead of the slow start of the web engine."""
@@ -288,11 +289,25 @@ class ShellView(QWidget):
             event.ignore()
             if not self._checking_notes:
                 self._checking_notes = True
+                self._close_attempt += 1
                 self._shell.remember_theme()
-                self._check_notes()
+                self._check_notes(self._close_attempt)
             return
         self._shell.close()
         super().closeEvent(event)
+
+    @property
+    def is_closing(self) -> bool:
+        return self._notes_saved or self._shell.closing
+
+    def cancel_close(self) -> None:
+        """Abort a pending close while it still waits for notes to finish saving."""
+        if not self._checking_notes or self._notes_saved:
+            return
+        self._close_attempt += 1
+        self._silence.stop()
+        self._checking_notes = False
+        self.close_refused.clear()
 
     def stop_waiting_for_notes(self) -> None:
         """Finish a close that waits on a page which can no longer answer."""
@@ -309,24 +324,36 @@ class ShellView(QWidget):
         self._notes_saved = True
         self.close()
 
-    def _check_notes(self) -> None:
-        if self._notes_saved:
+    def _check_notes(self, attempt: int) -> None:
+        if (
+            self._notes_saved
+            or not self._checking_notes
+            or attempt != self._close_attempt
+        ):
             return
         self._silence.start(int(NOTES_SILENCE_SECONDS * 1000))
         self._shell.page.runJavaScript(
-            "window.saveNotesForClose?.() ?? 'ready'", self._notes_status
+            "window.saveNotesForClose?.() ?? 'ready'",
+            partial(self._notes_status, attempt),
         )
 
-    def _notes_status(self, status: object) -> None:
-        if self._notes_saved:
+    def _notes_status(self, attempt: int, status: object) -> None:
+        if (
+            self._notes_saved
+            or not self._checking_notes
+            or attempt != self._close_attempt
+        ):
             return
         self._silence.stop()
         if status == "saving":
-            QTimer.singleShot(50, self._check_notes)
+            QTimer.singleShot(50, partial(self._check_notes, attempt))
         elif status == "ready":
             self._finish_close()
         else:
             self._checking_notes = False
+            refused, self.close_refused = self.close_refused, []
+            for tell in refused:
+                tell()
 
 
 class DevToolsView(QWebEngineView):
@@ -380,8 +407,13 @@ class DesktopShell(QObject):
         self.folder_picker = DesktopFolderPicker(self.view)
         self.file_picker = DesktopFilePicker(self.view)
         self.note_picker = DesktopNotePicker(self.view)
+        self.window_controls = WindowControls(self.view)
         native_host = NativeHost(
-            self.demo_runner, self.folder_picker, self.file_picker, self.note_picker
+            self.demo_runner,
+            self.folder_picker,
+            self.file_picker,
+            self.note_picker,
+            self.window_controls,
         )
         self.page = ShellPage(self.profile, self)
         self.page.renderProcessTerminated.connect(self._renderer_ended)

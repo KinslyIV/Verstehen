@@ -21,6 +21,10 @@ CLIENT_TOKEN = "client-token-" * 6
 TIMEOUT = 0.2
 
 
+async def never_kept() -> bool:
+    return False
+
+
 def test_the_backend_stays_while_work_runs_or_a_request_is_being_served(
     tmp_path: Path,
 ):
@@ -29,7 +33,7 @@ def test_the_backend_stays_while_work_runs_or_a_request_is_being_served(
 
     async def watch() -> None:
         idle = asyncio.create_task(
-            wait_until_idle(control, activity, lambda: work[0], TIMEOUT)
+            wait_until_idle(control, activity, lambda: work[0], TIMEOUT, never_kept)
         )
         await asyncio.sleep(TIMEOUT * 3)
         assert not idle.done()
@@ -39,6 +43,30 @@ def test_the_backend_stays_while_work_runs_or_a_request_is_being_served(
         activity.in_flight = 0
         await asyncio.wait_for(idle, 5)
         assert not control.stop_if_no_window()
+
+    asyncio.run(watch())
+
+
+def test_a_kept_backend_stays_and_then_gets_the_whole_idle_time(tmp_path: Path):
+    control = Control(tmp_path / "control.sock", Windows(), "build")
+    activity, released = Activity(), asyncio.Event()
+
+    async def wait_while_kept() -> bool:
+        if released.is_set():
+            return False
+        await released.wait()
+        return True
+
+    async def watch() -> None:
+        idle = asyncio.create_task(
+            wait_until_idle(control, activity, lambda: False, TIMEOUT, wait_while_kept)
+        )
+        await asyncio.sleep(TIMEOUT * 3)
+        assert not idle.done()
+        released.set()
+        await asyncio.sleep(TIMEOUT / 2)
+        assert not idle.done()
+        await asyncio.wait_for(idle, 5)
 
     asyncio.run(watch())
 
