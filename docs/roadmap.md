@@ -177,6 +177,13 @@ are known gaps until a milestone ports them or a decision records the difference
   test also found its backend still running at the deadline. All three passed in isolation.
   The cause under load remains open. No timeouts or assertions were relaxed.
 
+- **MCP plugin fixture init timeout under load (2027-01-02).** During full `make check` on Pixal
+  with four pytest workers,
+  `backend/tests/plugins/test_agent_hooks.py::test_a_toolset_tool_clashing_with_an_earlier_plugin_is_dropped_with_a_warning`
+  failed to activate the `mcp-tools` fixture (`Client failed to connect: Failed to initialize server session`),
+  hitting `MCPToolset`'s default 5-second `init_timeout` while spawning `server.py`. Passed in
+  isolation (4.02 s). Untouched by this milestone; no timeouts or assertions were relaxed.
+
 Open problems found along the way. Each is fixed or decided before the milestone that touches it
 merges.
 
