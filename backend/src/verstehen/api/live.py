@@ -10,7 +10,7 @@ from verstehen.providers.codex.client import Message
 from verstehen.providers.codex.errors import CodexError
 from verstehen.providers.codex.live import CodexLiveCall
 from verstehen.sidechat.inputs import SideAskInput, clip, valid_id
-from verstehen.sidechat.live import LiveLesson, live_context_bytes
+from verstehen.sidechat.live import LIVE_REWOUND, LiveLesson, live_context_bytes
 from verstehen.sidechat.service import SideChatRefused, SideChatService
 from verstehen.store.entries import Transcript
 
@@ -105,18 +105,25 @@ class LessonVoice:
         request_id = f"live_{uuid4().hex}"
         try:
             while self.connected and not self.ending:
-                thread = await self.service.ask(
-                    session_id,
-                    SideAskInput(
-                        anchor=lesson.anchor,
-                        text="Live consultation\n\n" + clip(text, 7600),
-                        request_id=request_id,
-                        share_with_tutor=self.sharing.get(lesson.anchor.entry_id, True),
-                    ),
-                    live_revision=lesson.revision,
-                )
+                async with self.sharing_lock:
+                    if not self.connected or self.ending:
+                        return
+                    thread = await self.service.ask(
+                        session_id,
+                        SideAskInput(
+                            anchor=lesson.anchor,
+                            text="Live consultation\n\n" + clip(text, 7600),
+                            request_id=request_id,
+                        ),
+                        live_revision=lesson.revision,
+                        live_share=lambda: self.sharing.get(
+                            lesson.anchor.entry_id, True
+                        ),
+                    )
                 if not isinstance(thread, SideChatRefused):
                     break
+                if thread.reason.get("error") == LIVE_REWOUND:
+                    raise ValueError(LIVE_REWOUND)
                 if not thread.busy or thread.thread_id is None:
                     await self.call.speak("Side Chat could not take that request.")
                     return
@@ -189,8 +196,8 @@ class LessonVoice:
                 and valid_id(segment)
                 and isinstance(share := frame.get("shareWithTutor"), bool)
             ):
+                self.sharing[segment] = share
                 async with self.sharing_lock:
-                    self.sharing[segment] = share
                     session_id = self.lesson.session_id
                     thread = await self.service.side_chats_store.for_segment(
                         session_id, segment

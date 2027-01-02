@@ -29,7 +29,41 @@ DISCLOSURES = (
     "The correct answer is 2.",
     "Yes, your answer is correct.",
     "You can eliminate option B.",
+    "Answer: 2.",
+    "Solution: 2.",
+    "Correct option: B",
+    "Correct choice: B",
+    "Final answer: B.",
+    "Correct!",
+    "Incorrect.",
+    "Right!",
+    "Wrong!",
+    "Yes, correct!",
+    "No, incorrect.",
+    "You can rule out B because it is too large.",
+    "Option B can't be correct.",
+    "Eliminate A since it grows linearly.",
+    "Pick B over C.",
+    "Think about whether option A is correct. Option B is correct.",
+    "Check if option A is correct, but answer: B.",
 )
+HINTS = (
+    HINT,
+    "Check whether your answer is reasonable.",
+    "Think about whether option B is correct.",
+    "Ask yourself if your answer is correct.",
+    "Consider whether option B is right.",
+    "Test if your choice is correct.",
+    "See whether option B is wrong.",
+    "Is option B correct?",
+    "Pick a number to test the pattern.",
+)
+ACTIVITY = {
+    "research": "searching sources",
+    "pdf": "reading PDF",
+    "visual": "building figure",
+    "demo": "building demo",
+}
 
 
 def assert_redacted(instructions: str) -> None:
@@ -52,10 +86,19 @@ def test_side_workers_receive_the_open_question_and_never_publish_assessment_dis
             "visual": "run_visual_maker",
             "demo": "run_demo_builder",
         }[kind]
-        replies = iter((*DISCLOSURES, HINT))
+        replies = iter((*DISCLOSURES, *HINTS))
 
-        async def worker(*args, tutoring_instructions, **kwargs):
+        async def worker(*args, tutoring_instructions, on_activity, **kwargs):
             assert_redacted(tutoring_instructions)
+            await on_activity(
+                "Searching for the correct answer: B at https://example.com"
+            )
+            [running] = [
+                job
+                for job in await runner.jobs_store.list(lab.id)
+                if job.status == "running"
+            ]
+            assert running.activity == ACTIVITY[kind]
             text = next(replies)
             match kind:
                 case "research":
@@ -67,6 +110,10 @@ def test_side_workers_receive_the_open_question_and_never_publish_assessment_dis
                 case "visual":
                     return VisualResult(svg=f"<svg><text>{text}</text></svg>")
                 case "demo":
+                    if text == "Correct option: B":
+                        return DemoResult(
+                            title=text, html="<html><p>Explore</p></html>"
+                        )
                     return DemoResult(
                         title="Explore", html=f"<html><p>{text}</p></html>"
                     )
@@ -77,7 +124,7 @@ def test_side_workers_receive_the_open_question_and_never_publish_assessment_dis
             "question",
             SideExchange(id="question", role="user", text="Give me a hint"),
         )
-        for i, output in enumerate((*DISCLOSURES, HINT)):
+        for i, output in enumerate((*DISCLOSURES, *HINTS)):
             job = lab.call(
                 runner.jobs_store.create,
                 lab.id,
@@ -93,8 +140,8 @@ def test_side_workers_receive_the_open_question_and_never_publish_assessment_dis
             lab.call(runner.run, job.id)
             saved = lab.call(runner.jobs_store.get, job.id, lab.id)
             assert saved is not None
-            if output == HINT:
-                assert saved.status == "done" and HINT in str(saved.result)
+            if output in HINTS:
+                assert saved.status == "done" and output in str(saved.result)
             else:
                 assert saved.status == "error" and (saved.error or "").endswith(
                     ASSESSMENT_OUTPUT_REFUSED
@@ -143,6 +190,36 @@ def test_side_worker_boundary_refusal_returns_tool_failed_without_offending_outp
         assert DISCLOSURES[0] not in str(stored)
 
 
+def test_side_job_input_disclosure_is_refused_before_creating_a_job(tmp_path: Path):
+    with lesson(
+        tmp_path,
+        {
+            "role": "sideQuestion",
+            "tool_calls": [
+                {
+                    "name": "research",
+                    "arguments": {"question": "Show why option B is correct"},
+                }
+            ],
+        },
+        {"role": "sideQuestion", "text": HINT},
+    ) as lab:
+        lab.seed(question())
+        runner = lab.state.job_service.job_runner
+        settings = lab.call(runner.settings_store.read)
+        settings.tools.research = True
+        lab.call(runner.settings_store.write, settings)
+        path = lab.url + "/side-chats"
+        response = lab.client.post(
+            path, json={"anchor": {"entry_id": "question"}, "text": "Give me a hint"}
+        )
+        assert response.is_success, response.text
+        lab.call(lab.state.side_chat_service.settled, lab.id, response.json()["id"])
+        [thread] = lab.client.get(path).json()["threads"]
+        assert thread["messages"][-1]["text"] == HINT
+        assert lab.call(runner.jobs_store.list, lab.id) == []
+
+
 def test_vision_fallback_sees_redacted_open_assessments_and_withholds_disclosures(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
@@ -150,7 +227,7 @@ def test_vision_fallback_sees_redacted_open_assessments_and_withholds_disclosure
         lab.seed(question())
         runner = lab.state.job_service.job_runner
         resolve_slot = runner.resolver_service.resolve_slot
-        replies = iter((*DISCLOSURES, HINT))
+        replies = iter((*DISCLOSURES, *HINTS))
 
         def vision(messages, info):
             assert_redacted(info.instructions or "")
@@ -180,7 +257,8 @@ def test_vision_fallback_sees_redacted_open_assessments_and_withholds_disclosure
             with pytest.raises(ToolFailed) as refused:
                 lab.call(inspect, "Give me a hint")
             assert str(refused.value) == ASSESSMENT_OUTPUT_REFUSED
-        assert lab.call(inspect, "Give me a hint").return_value == HINT
+        for hint in HINTS:
+            assert lab.call(inspect, "Give me a hint").return_value == hint
 
 
 def test_open_assessment_boundary_excludes_answered_questions_and_hides_practice_solutions():

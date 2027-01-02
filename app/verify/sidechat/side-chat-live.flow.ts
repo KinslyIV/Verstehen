@@ -19,6 +19,7 @@ test('side-chat-live', async ({ page, request }, testInfo) => {
 			id,
 			role,
 			text,
+			model: 'codex-live',
 			stopped: false,
 			pending: false
 		});
@@ -36,7 +37,8 @@ test('side-chat-live', async ({ page, request }, testInfo) => {
 								'live-a',
 								'assistant',
 								'A tangent matches the slope of the curve at that point.'
-							)
+							),
+							exchange('live-follow-up', 'user', 'Let me sketch that first.')
 						]
 					}
 				],
@@ -107,7 +109,13 @@ test('side-chat-live', async ({ page, request }, testInfo) => {
 	probe = await liveProbe(page);
 	expect([probe.micStopped, probe.peerClosed, probe.socketClosed]).toEqual([true, true, true]);
 	expect(reloadsAfterHangUp).toBeGreaterThan(0);
-	await expect(thread.getByTestId('side-learner-message')).toContainText('What is a tangent?');
+	await expect(thread.getByTestId('side-learner-message').first()).toContainText(
+		'What is a tangent?'
+	);
+	await expect(thread.getByTestId('side-learner-message').last()).toContainText(
+		'Let me sketch that first.'
+	);
+	await expect(thread.getByRole('button', { name: 'Retry answer' })).toHaveCount(0);
 	await expect(thread.getByTestId('side-helper-message')).toContainText(
 		'A tangent matches the slope of the curve at that point.'
 	);

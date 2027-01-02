@@ -30,6 +30,13 @@ test('side-chat-work', async ({ page, request, appendEntries }, testInfo) => {
 	expect(entries).toEqual(before.entries);
 	await page.screenshot({ path: testInfo.outputPath('side-chat-demo.png') });
 
+	await page.getByRole('tab', { name: 'Jobs' }).click();
+	const job = page.getByTestId('job-row');
+	await expect(job).toContainText('Explore two changes');
+	await expect(job).toContainText('Finished');
+	await page.screenshot({ path: testInfo.outputPath('side-chat-jobs.png') });
+	await page.getByRole('tab', { name: 'Side chat' }).click();
+
 	await demo.getByRole('button', { name: 'Move to panel' }).click();
 	const tab = page.getByTestId('lesson-demos-panel');
 	await expect(tab).toBeVisible();

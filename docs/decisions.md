@@ -22,8 +22,10 @@ alternative, and the consequence, until the user reviews them at the end of the 
   direct image input or the Vision slot. A runtime profile check would allow the provider to
   pick the route but can disagree with the capability Verstehen shows for the selected model.
 - Side Chat workers and Vision receive the redacted open assessments and apply a deterministic
-  check for explicit disclosures before presenting output. Prompt instructions alone would
-  allow a generated artifact or Vision response to bypass the tutoring boundary.
+  check for explicit disclosures before presenting output. Side Chat job inputs go through the
+  same check before a job becomes visible, and progress during an open assessment uses generic
+  worker activity. Prompt instructions alone would allow an artifact, progress update, or Vision
+  response to bypass the tutoring boundary.
 
 **Demo testing ([plan](plans/demo-testing.md)).** Choices made where the plan was silent:
 

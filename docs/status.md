@@ -4,8 +4,9 @@ Desktop lessons can keep a **Codex Live** call across teaching steps and panel c
 Completed speech is saved in each step's Side Chat, where Live consultations and typed requests
 can also use history, research, PDF, figure and demo tools. Sharing changes during connection
 setup carry into the call. Cancelled captions are discarded, and Live consultations wait for
-active typed answers. Workers and Vision receive redacted open assessments and withhold explicit
-answer disclosures. Real subscription access, microphone and interruption timing, and desktop
+active typed answers. Turning off sharing during consultation setup keeps the new thread private.
+Local and synced rewinds invalidate the call. Workers and Vision receive redacted open assessments,
+and the Jobs panel keeps progress neutral during an open assessment. Real subscription access, microphone and interruption timing, and desktop
 capture still need a device check. See
 [Live voice](architecture/sidechat.md#live-voice).
 

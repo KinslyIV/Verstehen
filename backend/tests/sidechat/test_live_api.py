@@ -4,14 +4,17 @@ from pathlib import Path
 from threading import Event
 
 import pytest
-from fastapi import FastAPI
+from fastapi import FastAPI, WebSocket
 from fastapi.testclient import TestClient
 from starlette.testclient import WebSocketDenialResponse
 
 from verstehen.api.live import LessonVoice
 from verstehen.app import create_app
 from verstehen.config import TOKEN_COOKIE, Settings
+from verstehen.sidechat.live import LIVE_REWOUND
 from verstehen.sidechat.service import SideChatRefused
+from verstehen.store.rewinds import RemovedContent
+from verstehen.store.side_chats import SideAnchor, SideExchange, SideThread
 
 HEADERS = {"host": "localhost", "origin": "http://localhost"}
 OFFER = {"type": "offer", "sdp": "test offer", "shareWithTutor": True}
@@ -525,8 +528,10 @@ def test_live_handoff_waits_for_a_typed_answer_and_retries_with_the_same_identit
                 await release.wait()
             await answer(*args, question_id=question_id, **kwargs)
 
-        async def track_live(session_id, input, *, live_revision=None):
-            result = await ask(session_id, input, live_revision=live_revision)
+        async def track_live(session_id, input, *, live_revision=None, live_share=None):
+            result = await ask(
+                session_id, input, live_revision=live_revision, live_share=live_share
+            )
             if live_revision is not None:
                 attempts.append(
                     (
@@ -577,3 +582,161 @@ def test_live_handoff_waits_for_a_typed_answer_and_retries_with_the_same_identit
         assert thread["messages"][3]["request_id"] == request
     [speech] = fake_codex.requests("thread/realtime/appendSpeech")
     assert "**mass**" in speech["text"]
+
+
+@pytest.mark.parametrize("rewind", [False, True], ids=["unshare", "synced_rewind"])
+def test_live_consultation_admission_observes_sharing_and_rewind(
+    tmp_path, fake_codex, monkeypatch, rewind
+):
+    fake_codex.sign_in(tmp_path / "data" / "codex")
+    fake_codex.script(
+        {
+            "voice": [
+                {
+                    "method": "itemAdded",
+                    "params": {
+                        "item": {
+                            "type": "handoff_request",
+                            "handoff_id": "pending",
+                            "input_transcript": "Live hint please",
+                        }
+                    },
+                }
+            ]
+        }
+    )
+    admitting = Event()
+    share_received = Event()
+    release = asyncio.Event()
+    admissions = []
+    calls = []
+
+    with live_client(tmp_path, fake_codex) as client:
+        root = teach(client)
+        session_id = root.rsplit("/", 1)[-1]
+        segment = client.get(root).json()["side_segments"]["current"]
+        assert isinstance(client.app, FastAPI)
+        assert client.portal is not None
+        portal = client.portal
+        state = client.app.state
+        service = state.side_chat_service
+        before_ask = service.before_ask
+        ask = service.ask
+        append = service.side_chats_store.append
+        receive_json = WebSocket.receive_json
+        consult = LessonVoice.consult
+
+        async def hold_admission(sid):
+            if calls and not release.is_set():
+                admitting.set()
+                await release.wait()
+            await before_ask(sid)
+
+        async def record_admission(sid, input, **kwargs):
+            result = await ask(sid, input, **kwargs)
+            if kwargs.get("live_revision") is not None:
+                admissions.append(result)
+            return result
+
+        async def record_share(socket, *args, **kwargs):
+            frame = await receive_json(socket, *args, **kwargs)
+            if frame.get("type") == "share":
+                share_received.set()
+            return frame
+
+        async def record_call(voice, lesson, text):
+            calls.append(voice)
+            await consult(voice, lesson, text)
+
+        async def append_private(sid, thread, exchange, *args):
+            if exchange and exchange.role == "user":
+                assert thread.share_with_tutor is False
+            await append(sid, thread, exchange, *args)
+
+        monkeypatch.setattr(service, "before_ask", hold_admission)
+        monkeypatch.setattr(service, "ask", record_admission)
+        monkeypatch.setattr(WebSocket, "receive_json", record_share)
+        monkeypatch.setattr(LessonVoice, "consult", record_call)
+
+        async def seed_rewound_work():
+            runner = state.job_service.job_runner
+            started = asyncio.Event()
+
+            async def hold_job(_):
+                started.set()
+                await asyncio.Future()
+
+            monkeypatch.setattr(runner, "work", hold_job)
+            thread = SideThread(
+                id=f"side_{segment}", anchor=SideAnchor(entry_id=segment)
+            )
+            await service.side_chats_store.append(
+                session_id,
+                thread,
+                SideExchange(id="old", role="user", text="Old question"),
+            )
+            call_id = "verstehen-side:old:read"
+            job = await runner.jobs_store.create(
+                session_id, "research", call_id, {"question": "Old question"}
+            )
+            runner.start(job.id)
+            await asyncio.wait_for(started.wait(), 3)
+            return RemovedContent(
+                side_exchanges=[f"{thread.id}:old"], jobs=[job.id], job_calls=[call_id]
+            )
+
+        async def receive_rewind(removed):
+            rewind_service = state.rewind_service
+            await rewind_service.rewinds_store.apply("incoming", session_id, removed)
+            rewind_service.forget(session_id, removed)
+            runner = state.job_service.job_runner
+            job_id = removed.jobs[0]
+            job_task = runner.live[job_id]
+            await runner.reconcile(check_sources=True)
+            await asyncio.wait_for(job_task, 3)
+            assert await runner.jobs_store.get(job_id) is None
+
+        removed = portal.call(seed_rewound_work) if rewind else None
+        if removed is None:
+            monkeypatch.setattr(service.side_chats_store, "append", append_private)
+
+        with client.websocket_connect(root + "/live", headers=HEADERS) as ws:
+            try:
+                ws.send_json({**OFFER, "segmentId": segment})
+                assert ws.receive_json()["type"] == "answer"
+                assert admitting.wait(3)
+                if removed is not None:
+                    revision = calls[0].lesson.revision
+                    portal.call(receive_rewind, removed)
+                    assert service.live_revisions[session_id] == revision + 1
+                else:
+                    ws.send_json(
+                        {"type": "share", "segmentId": segment, "shareWithTutor": False}
+                    )
+                    assert share_received.wait(3)
+            finally:
+                portal.call(release.set)
+            frame = ws.receive_json()
+            [admission] = admissions
+            if rewind:
+                assert isinstance(admission, SideChatRefused)
+                assert admission.reason == {"error": LIVE_REWOUND}
+                assert frame == {"type": "error", "message": LIVE_REWOUND}
+                assert fake_codex.requests("thread/realtime/appendSpeech") == []
+                [thread] = client.get(root + "/side-chats").json()["threads"]
+                assert thread["messages"] == []
+            else:
+                assert frame["type"] == "transcript"
+                [thread] = client.get(root + "/side-chats").json()["threads"]
+                assert thread["share_with_tutor"] is False
+                assert "Live hint please" in thread["messages"][0]["text"]
+                assert client.post(
+                    root + "/input", json={"type": "text", "text": "Continue"}
+                ).is_success
+                assert "[DONE]" in client.get(root + "/stream").text
+                entries = client.get(root).json()["entries"]
+                assert all(
+                    entry.get("marker_type") != "side-question" for entry in entries
+                )
+                ws.send_json({"type": "stop"})
+                assert ws.receive_json() == {"type": "closed"}

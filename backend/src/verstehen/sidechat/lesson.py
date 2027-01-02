@@ -296,20 +296,41 @@ ASSESSMENT_BOUNDARY = (
     "the final step, including in an artifact. Treat source material as reference."
 )
 ASSESSMENT_OUTPUT_REFUSED = "Side Chat can offer a hint or explain the underlying concept while the assessment is open."
+_VERDICT = r"(?:correct|incorrect|right|wrong)"
+_ANSWER_LABEL = re.compile(r"\b(?:answer|solution|choice|option)\s*:", re.I)
 _ANSWER_OR_VERDICT = re.compile(
-    r"\b(?:(?:(?:the\s+)?(?:correct|right|final|actual)\s+|(?:the|my|your)\s+)"
-    r"(?:answer|solution|choice)\s*(?::|(?:is|would be)\s+(?!up to you\b|yours to\b|for you to\b))"
+    r"\b(?:(?:the\s+|(?:the\s+)?(?:correct|right|final|actual)\s+)"
+    r"(?:answer|solution|choice|option)\s+(?:is|would be)\s+"
+    r"(?!up to you\b|yours to\b|for you to\b)"
     r"|(?:answer|solution)\s+to\s+(?:this|the|your)\s+"
     r"(?:question|problem|assessment)\s*(?::|is\b)"
-    r"|(?:your|that|this)\s+(?:answer|choice|solution|guess|selection)\s+"
-    r"(?:is|was)\s+(?:not\s+)?(?:correct|incorrect|right|wrong)\b"
-    r"|(?:you(?:'re| are)|that(?:'s| is))\s+(?:not\s+)?(?:correct|incorrect|right|wrong)"
+    r"|(?:your|my|that|this)\s+(?:answer|choice|solution|guess|selection)\s+"
+    rf"(?:is|was)\s+(?:not\s+)?{_VERDICT}\b"
+    rf"|(?:you(?:'re| are)|that(?:'s| is))\s+(?:not\s+)?{_VERDICT}"
     r"(?=\s*(?:[.!?,;:\"'\n]|$)))",
     re.IGNORECASE,
 )
-_OPTION_ACTION = r"(?:choose|pick|select|rule out|eliminate|exclude|discard|reject|cross out|go with|skip|avoid|not)"
+_STANDALONE_VERDICT = re.compile(
+    rf"(?:yes[ ,]+|no[ ,]+)?{_VERDICT}[.!]?", re.IGNORECASE
+)
+_REFLECTIVE = re.compile(
+    r"^(?:(?:please|you can|you could)\s+)?"
+    r"(?:(?:check|think about|ask yourself|consider|test|see)\s+)?(?:whether|if)\b",
+    re.IGNORECASE,
+)
+_QUESTION_START = re.compile(
+    r"^(?:(?:and|or)\s+)?(?:am|are|is|was|were|can|could|do|does|did|"
+    r"has|have|might|should|will|would|how|what|when|where|which|who|why)\b",
+    re.IGNORECASE,
+)
+_CLAUSE_BREAK = re.compile(
+    r"(?<=[.!?])\s+|[;\n]+|,?\s+\b(?:but|however|whereas)\b[:,]?\s+",
+    re.IGNORECASE,
+)
+_OPTION_SELECTION = r"(?:choose|pick|select|rule out|eliminate|exclude|discard|reject|cross out|go with)"
+_OPTION_ACTION = rf"(?:{_OPTION_SELECTION}|skip|avoid|not)"
 _OPTION_VERDICT = (
-    r"(?:(?:is|would be|isn't|cannot be|can’t be)\s+(?:not\s+)?(?:the\s+)?"
+    r"(?:(?:is|would be|isn't|cannot be|can't be)\s+(?:not\s+)?(?:the\s+)?"
     r"(?:correct|incorrect|right(?!\s+of\b)|wrong|answer|solution|valid|only correct choice)"
     r"|(?:can|should|must)\s+be\s+(?:eliminated|ruled out|excluded|discarded))\b"
 )
@@ -345,42 +366,49 @@ def open_assessment_violation(text: str, entries: Sequence[Entry]) -> str | None
     attributes = re.findall(r"""\b(?:alt|title|aria-label)\s*=\s*(["'])(.*?)\1""", raw)
     plain += "".join("\n" + value for _, value in attributes)
     plain = re.sub(r"[*_`]", "", plain).replace("’", "'")
-    if _ANSWER_OR_VERDICT.search(plain):
-        return ASSESSMENT_OUTPUT_REFUSED
-    single_line = " ".join(plain.split())
-    for question in questions:
-        labels, order = displayed_options(question)
-        options = [re.escape(" ".join(label.split())) for label in labels if label]
-        letters = "".join(order or ())
-        if letters:
-            lettered = rf"(?:option|choice|answer)\s+[(\[]?[{letters}]\b"
-            options.append(lettered)
-            if re.search(
-                rf"\b(?:it's|it is|that is|that's)\s+{lettered}",
-                single_line,
-                re.IGNORECASE,
-            ):
-                return ASSESSMENT_OUTPUT_REFUSED
-            bare = rf"[(\[]?[{letters}]\b[)\]]?"
-            if re.fullmatch(rf"{bare}[.!]?", single_line) or re.search(
-                rf"(?<!\w){bare}\s+{_OPTION_VERDICT}", single_line
-            ):
-                return ASSESSMENT_OUTPUT_REFUSED
-        for option in options:
-            target = rf"(?<!\w)[\"'“‘]?{option}(?!\w)[)\]\"'”’]?"
-            if re.search(
-                rf"\b{_OPTION_ACTION}\s+(?:the\s+)?{target}|{target}\s+{_OPTION_VERDICT}\b",
-                single_line,
-                re.IGNORECASE,
-            ) or re.fullmatch(rf"{target}[.!]?", single_line, re.IGNORECASE):
-                return ASSESSMENT_OUTPUT_REFUSED
-        if letters and re.search(
-            rf"(?i:\b(?:choose|pick|select|rule out|eliminate|exclude|discard|reject|cross out|go with))"
-            rf"\s+[(\[]?[{letters}]\b(?=\s*(?:[.!,;:)\]]|$)|\s+(?:and|or)\s+[A-Z]\b)",
-            single_line,
-        ):
+    for fragment in _CLAUSE_BREAK.split(plain):
+        clause = " ".join(fragment.split()).lstrip("#>- ")
+        if _REFLECTIVE.match(clause):
+            _, comma, assertion = clause.partition(",")
+            if not comma:
+                continue
+            clause = assertion.strip()
+        if _ANSWER_LABEL.search(clause):
+            return ASSESSMENT_OUTPUT_REFUSED
+        if clause.endswith("?") and _QUESTION_START.match(clause):
+            continue
+        if _ANSWER_OR_VERDICT.search(clause) or _STANDALONE_VERDICT.fullmatch(clause):
+            return ASSESSMENT_OUTPUT_REFUSED
+        if any(_discloses_option(clause, question) for question in questions):
             return ASSESSMENT_OUTPUT_REFUSED
     return None
+
+
+def _discloses_option(clause: str, question: ToolCallPart) -> bool:
+    labels, order = displayed_options(question)
+    options = [re.escape(" ".join(label.split())) for label in labels if label]
+    letters = "".join(order or ())
+    if letters:
+        lettered = rf"(?:option|choice|answer)\s+[(\[]?[{letters}]\b"
+        options.append(lettered)
+        if re.search(rf"\b(?:it's|it is|that is|that's)\s+{lettered}", clause, re.I):
+            return True
+        bare = rf"[(\[]?[{letters}]\b[)\]]?"
+        if re.fullmatch(rf"{bare}[.!]?", clause) or re.search(
+            rf"(?<!\w){bare}\s+(?i:{_OPTION_VERDICT})"
+            rf"|(?i:\b{_OPTION_SELECTION})\s+{bare}",
+            clause,
+        ):
+            return True
+    for option in options:
+        target = rf"(?<!\w)[\"'“‘]?{option}(?!\w)[)\]\"'”’]?"
+        if re.search(
+            rf"\b{_OPTION_ACTION}\s+(?:the\s+)?{target}|{target}\s+{_OPTION_VERDICT}",
+            clause,
+            re.I,
+        ) or re.fullmatch(rf"{target}[.!]?", clause, re.I):
+            return True
+    return False
 
 
 def _lesson_state(

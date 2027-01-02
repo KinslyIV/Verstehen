@@ -369,11 +369,14 @@ def create_app(
             )
             jobs_store = JobsStore(database)
 
-            async def side_tutoring(session_id: str) -> str:
+            async def side_tutoring(session_id: str) -> tuple[str, bool]:
                 assessments = open_assessments_markdown(
                     await entries_store.list(session_id)
                 )
-                return "\n\n".join(filter(None, (ASSESSMENT_BOUNDARY, assessments)))
+                instructions = "\n\n".join(
+                    filter(None, (ASSESSMENT_BOUNDARY, assessments))
+                )
+                return instructions, bool(assessments)
 
             async def side_output_violation(session_id: str, output: str) -> str | None:
                 return open_assessment_violation(

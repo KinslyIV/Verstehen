@@ -34,7 +34,8 @@ table cell).
 
 In a desktop lesson, **Ctrl+Shift+L** starts or ends Live. Side Chat has the start button,
 captions and mute. The header shows the call even with the panel closed. It stays connected across
-steps and panel changes. Leaving the lesson, rewinding or deleting it ends the call. In Settings →
+steps and panel changes. Leaving the lesson, rewinding locally or through sync, or deleting the
+lesson ends the call. In Settings →
 Lesson, **Live inactivity timeout** defaults to five minutes without captions. Zero disables it
 for future calls. Muting keeps the call connected and can consume the Codex allowance.
 
@@ -55,7 +56,8 @@ The store keeps completed text, without audio or partial captions. A cancellatio
 interrupted caption and releases the assistant's step association. While Main works between steps,
 speech remains with the previous step. The sharing switch governs forwarding to Main. Live carries
 per-step choices through microphone and socket setup, after pending sharing saves settle. During
-the call the socket persists changes, including when a caption has just created a thread.
+the call the socket persists changes. A new consultation thread takes the latest sharing choice
+when the question is saved, including a change received while resolving the helper.
 Recalled private history can surface in a later shared answer. Voice gives hints on open
 assessments. The learner submits answers and controls their own view.
 
@@ -69,7 +71,8 @@ Side Chat model's catalog entry does not support image input. The PDF reader use
 open PDF tab within lesson attachments and
 starts from its saved page. No volatile UI material is sent at startup. The Vision fallback receives
 the open question and problem text with keys and rationales hidden. It runs the same output check
-as Side Chat workers before returning text.
+as Side Chat workers before returning text. The check allows reflective prompts and inspects
+each clause for explicit answers, verdicts and option eliminations.
 
 Research, figures, demos, and PDF briefs use the existing workers. Side Chat shows work next to
 its originating question. Stop ends the helper and cancels its active workers. The helper can list
@@ -149,7 +152,8 @@ stays in Side Chat and in the delivery ledger.
   uses the saved output-token floor for same-model signed ChatGPT thinking.
 - **Tool calls and Retry.** The helper streams model requests through tool execution to the final
   answer. Retrying a failed answer uses its originating question and attaches new worker jobs to
-  it, even when the thread acquired Live speech while the failed answer ran.
+  it across repeated failures, even when completed captions arrive during the answer. Ordinary Live
+  captions have no Retry action. The consultation question and each retry keep distinct IDs.
 - **The helper's own size check** runs only when the model's context limit is known and uses
   the same reserve as delivery.
 

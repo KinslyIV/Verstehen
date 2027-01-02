@@ -44,6 +44,12 @@ export function jobTitle(job: JobRecord): string {
 	const input = asObject(job.input);
 	if (job.kind === 'pdf' && typeof input?.path === 'string')
 		return input.path.split(/[\\/]/).pop() || workerLabel.pdf;
+	if (sideJobQuestion(job)) {
+		const title = job.kind === 'demo' && job.status === 'done' && asObject(job.result)?.title;
+		return typeof title === 'string' && title.trim()
+			? title.trim()
+			: `Side Chat · ${workerLabel[job.kind]}`;
+	}
 	const text = input?.title ?? input?.question ?? input?.brief;
 	return typeof text === 'string' && text.trim() ? text.trim() : workerLabel[job.kind];
 }

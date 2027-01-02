@@ -20,7 +20,6 @@ from verstehen.providers.resolve import (
     ResolverService,
 )
 from verstehen.providers.usage import usage_record
-from verstehen.sidechat.delivery import is_live_exchange
 from verstehen.sidechat.helper import (
     SideAnswerResult,
     compose_side_chat_instructions,
@@ -93,10 +92,13 @@ class SideStreamEvent(BaseModel):
 class SideRun:
     """Own one helper task and broadcast replaceable text to reattaching views."""
 
-    def __init__(self, model: str, request_id: str | None, question_id: str):
-        self.answer_id = uuid4().hex
+    def __init__(self, model: str, input: SideAskInput, question_id: str):
+        self.usage_id = uuid4().hex
+        self.answer_id = (
+            input.request_id if input.retry and input.request_id else uuid4().hex
+        )
         self.model = model
-        self.request_id = request_id
+        self.request_id = input.request_id
         self.question_id = question_id
         self.text = ""
         self.updated_at = datetime.now(UTC)
@@ -479,6 +481,7 @@ class SideChatService:
         input: SideAskInput,
         *,
         live_revision: int | None = None,
+        live_share: Callable[[], bool] | None = None,
     ) -> SideThread | SideChatRefused:
         await self.before_ask(session_id)
         session = await self.sessions_store.get(session_id)
@@ -504,6 +507,7 @@ class SideChatService:
                 return SideChatRefused(409, {"error": LIVE_REWOUND})
             entries = await self.entries_store.list(session_id)
             target = None
+            new_thread = False
             if input.thread_id:
                 target = await self.side_chats_store.get(session_id, input.thread_id)
                 if target is None:
@@ -519,6 +523,7 @@ class SideChatService:
                     )
                 target = await self.side_chats_store.for_segment(session_id, segment)
                 if target is None:
+                    new_thread = True
                     target = SideThread(
                         id=f"side_{segment}",
                         anchor=segment_anchor(entries, segment),
@@ -558,7 +563,7 @@ class SideChatService:
                     users = [
                         (index, message)
                         for index, message in enumerate(target.messages)
-                        if message.role == "user"
+                        if message.role == "user" and message.model != "codex-live"
                     ]
                     last_user = next(
                         (
@@ -569,20 +574,13 @@ class SideChatService:
                         None,
                     )
                     if last_user is None and users:
-                        last_user = next(
-                            (
-                                index
-                                for index, message in reversed(users)
-                                if not is_live_exchange(message)
-                            ),
-                            users[-1][0],
-                        )
+                        last_user = users[-1][0]
                     if last_user is None:
                         return SideChatRefused(409, {"error": "Nothing to retry"})
                     model_thread = target.model_copy(
                         update={"messages": target.messages[: last_user + 1]}
                     )
-                elif last is None or last.role != "user":
+                elif last is None or last.role != "user" or last.model == "codex-live":
                     return SideChatRefused(409, {"error": "Nothing to retry"})
             else:
                 question = SideExchange(
@@ -615,11 +613,11 @@ class SideChatService:
                     return SideChatRefused(
                         400, {"error": "An attached image was not found"}
                     )
+                if new_thread and live_share is not None:
+                    target.share_with_tutor = thread.share_with_tutor = live_share()
                 await self.side_chats_store.append(session_id, target, question)
             self.snapshots[key] = snapshot
-            run = SideRun(
-                f"{resolved.kind}:{resolved.pick.model}", input.request_id, active_id
-            )
+            run = SideRun(f"{resolved.kind}:{resolved.pick.model}", input, active_id)
             self.runs[key] = run
             run.task = asyncio.create_task(
                 self.answer(
@@ -677,12 +675,12 @@ class SideChatService:
                 stopped=result.outcome == "aborted",
                 error=result.error,
                 model=run.model,
-                request_id=run.request_id or run.question_id,
+                request_id=run.question_id,
             )
             usage = []
             for index, response in enumerate(result.responses):
                 request_id = (
-                    run.answer_id if index == 0 else f"{run.answer_id}#{index + 1}"
+                    run.usage_id if index == 0 else f"{run.usage_id}#{index + 1}"
                 )
                 usage.append(
                     usage_record(
@@ -783,7 +781,7 @@ class SideChatService:
                         role="assistant",
                         text=run.text,
                         model=run.model,
-                        request_id=run.request_id or run.question_id,
+                        request_id=run.question_id,
                         pending=True,
                         created_at=run.updated_at,
                     )
@@ -809,6 +807,9 @@ class SideChatService:
         """Keep questions out of these threads, and the threads out of tutor updates, until released.
         Hold the session lock."""
         self.reservations[session_id] = reservation
+        self.invalidate_live(session_id)
+
+    def invalidate_live(self, session_id: str) -> None:
         if session_id in self.live_revisions:
             self.live_revisions[session_id] += 1
 

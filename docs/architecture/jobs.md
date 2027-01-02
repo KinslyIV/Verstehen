@@ -79,7 +79,10 @@ native MuPDF errors to their built-in Python base type without importing the lib
   re-enables End. Finished, failed
   and cancelled attempts follow, newest start first. Expand a row for details or the failure
   message. Pending results show their delivery gate, and the teacher sees current job status on
-  its next turn. Graph extractions remain live only.
+  its next turn. Side Chat rows use worker labels, a PDF filename, or a finished demo's checked
+  title. Side Chat tools check titles, questions and briefs before creating a job during an open
+  assessment. The panel shows neutral progress labels while that assessment is open. Graph
+  extractions remain live only.
 - **Failure display.** A failed worker row expands to its error and the recorded model when
   available. The transcript skips a failed result card only for a matching job ID, kind and
   acknowledged call with a readable error. Missing job history keeps the delivery card. Successful

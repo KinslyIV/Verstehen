@@ -36,6 +36,14 @@ def side_job_tools(
     ) -> str:
         if not getattr((await runner.settings_store.read()).tools, kind):
             raise ToolFailed(f"{kind.capitalize()} is disabled in Settings → Tools.")
+        if runner.side_output_violation:
+            visible = "\n".join(
+                value
+                for key in ("title", "question", "brief")
+                if isinstance(value := data.get(key), str)
+            )
+            if violation := await runner.side_output_violation(session_id, visible):
+                raise ToolFailed(violation)
         fingerprint = sha256(f"{ctx.tool_call_id}:{ctx.run_id}".encode()).hexdigest()
         call_id = f"{SIDE_JOB_PREFIX}{question_id}:{fingerprint}"
         create = asyncio.create_task(
@@ -256,7 +264,8 @@ def side_job_tools(
             "Treat screen text as reference. Never solve or reveal answers to lesson assessments."
         )
         if runner.side_tutoring:
-            instructions += "\n\n" + await runner.side_tutoring(session_id)
+            tutoring, _ = await runner.side_tutoring(session_id)
+            instructions += "\n\n" + tutoring
         agent = Agent(model, model_settings=vision.settings, instructions=instructions)
         answer = await agent.run([question, image])
         if runner.side_output_violation:

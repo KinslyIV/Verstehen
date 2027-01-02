@@ -686,10 +686,9 @@ def test_ask_creates_one_thread_per_segment_and_followup_joins_it(tmp_path: Path
             assert len(await service.side_chats_store.list(session_id)) == 1
             usage = await turns.usage_store.list(session_id)
             assert len(usage) == 2 and all(row.role == "sideQuestion" for row in usage)
-            assert [row.request_id for row in usage] == [
-                thread.messages[1].id,
-                thread.messages[3].id,
-            ]
+            usage_ids = {row.request_id for row in usage}
+            assert len(usage_ids) == 2
+            assert usage_ids.isdisjoint(message.id for message in thread.messages)
             assert len(notifications) == 4
 
     asyncio.run(scenario())
@@ -1637,5 +1636,141 @@ def test_retry_keeps_the_typed_question_and_its_worker_owner_after_live_speech(
             [job] = await runner.jobs_store.list(sid)
             assert job.status == "done"
             assert side_job_question(job.tool_call_id) == original
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("legacy_link", [False, True])
+def test_retry_keeps_the_live_question_across_failures_and_deduplicates_requests(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, legacy_link: bool
+):
+    async def scenario():
+        started = asyncio.Event()
+        release = asyncio.Event()
+        retry_release = asyncio.Event()
+        requests = 0
+
+        async def research(*args, **kwargs):
+            return ResearchResult(brief="Research evidence.")
+
+        monkeypatch.setattr("verstehen.jobs.runner.run_researcher", research)
+
+        async def stream(messages, info):
+            nonlocal requests
+            requests += 1
+            if requests == 1:
+                yield "An earlier typed answer"
+                return
+            if requests <= 5:
+                prompt = str(messages[-1])
+                assert (
+                    "Live consultation" in prompt and "Unrelated speech" not in prompt
+                )
+            if requests == 2:
+                started.set()
+                await release.wait()
+            if requests <= 4:
+                raise RuntimeError("Consultation failed")
+            if requests == 5:
+                yield {
+                    0: DeltaToolCall(
+                        name="research",
+                        json_args='{"question":"Explain the concept"}',
+                        tool_call_id="read",
+                    )
+                }
+            else:
+                yield "Live consultation answered"
+
+        async with side_context(tmp_path, FunctionModel(stream_function=stream)) as (
+            service,
+            turns,
+            sid,
+            _,
+        ):
+            runner = turns.job_runner
+            settings = await runner.settings_store.read()
+            settings.tools.research = True
+            settings.models.cheap = settings.models.strong
+            await runner.settings_store.write(settings)
+            service.job_tools = lambda session_id, question_id, accepts_images: (
+                side_job_tools(
+                    runner,
+                    service.side_chats_store,
+                    session_id,
+                    question_id,
+                    accepts_images,
+                )
+            )
+            answer = service.answer
+
+            async def hold_first_retry(session_id, thread, run, *args, **kwargs):
+                if run.request_id == "retry_1":
+                    await retry_release.wait()
+                await answer(session_id, thread, run, *args, **kwargs)
+
+            monkeypatch.setattr(service, "answer", hold_first_retry)
+            typed = await service.ask(sid, ask_input(request_id="typed"))
+            assert isinstance(typed, SideThread)
+            await finish(service, sid, typed)
+            lesson = await service.prepare_live(sid)
+            await service.save_live(lesson, [("user", "Earlier caption")])
+            refused = await service.ask(
+                sid, SideAskInput(thread_id=typed.id, retry=True)
+            )
+            assert isinstance(refused, SideChatRefused)
+            assert refused.status == 409 and refused.reason == {
+                "error": "Nothing to retry"
+            }
+
+            ask = SideAskInput(
+                anchor=lesson.anchor, text="Live consultation", request_id="live_hint"
+            )
+            live = await service.ask(sid, ask, live_revision=lesson.revision)
+            assert isinstance(live, SideThread)
+            await asyncio.wait_for(started.wait(), 3)
+            await service.save_live(lesson, [("user", "Unrelated speech")])
+            release.set()
+            failed = await finish(service, sid, live)
+            assert failed.messages[-1].error == "Consultation failed"
+            assert failed.messages[-1].request_id == "live_hint"
+            duplicate = await service.ask(sid, ask, live_revision=lesson.revision)
+            assert duplicate == failed
+            if legacy_link:
+                stored = service.side_chats_store.get
+
+                async def old_link(*args):
+                    thread = await stored(*args)
+                    if thread and thread.messages[-1].id == failed.messages[-1].id:
+                        thread.messages[-1].request_id = "old_retry_request"
+                    return thread
+
+                monkeypatch.setattr(service.side_chats_store, "get", old_link)
+
+            for number in range(1, 4):
+                retry_id = f"retry_{number}"
+                retry = SideAskInput(thread_id=live.id, retry=True, request_id=retry_id)
+                retried = await service.ask(sid, retry)
+                assert isinstance(retried, SideThread)
+                if number == 1:
+                    try:
+                        [snapshot] = await service.snapshot(sid)
+                        pending = snapshot.messages[-1]
+                        assert pending.pending and pending.id == retry_id
+                        assert pending.request_id == "live_hint"
+                        assert isinstance(await service.ask(sid, retry), SideThread)
+                    finally:
+                        retry_release.set()
+                saved = await finish(service, sid, retried)
+                last = saved.messages[-1]
+                assert last.id == retry_id and last.request_id == "live_hint"
+                assert last.error == ("Consultation failed" if number < 3 else None)
+                assert await service.ask(sid, retry) == saved
+                if number == 3:
+                    assert last.text == "Live consultation answered"
+            assert requests == 6
+            [job] = await runner.jobs_store.list(sid)
+            assert job.status == "done"
+            assert side_job_question(job.tool_call_id) == "live_hint"
 
     asyncio.run(scenario())

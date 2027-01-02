@@ -79,6 +79,12 @@ KIND_ROLE: dict[JobKind, ModelRole] = {
     "visual": "visualMaker",
     "pdf": "pdfReader",
 }
+SIDE_ASSESSMENT_ACTIVITY: dict[JobKind, str] = {
+    "research": "searching sources",
+    "demo": "building demo",
+    "visual": "building figure",
+    "pdf": "reading PDF",
+}
 PROGRESS_INTERVAL = 5.0
 AbortOutcome = Literal["aborted", "not_found", "not_running", "session_required"]
 
@@ -159,7 +165,7 @@ class JobRunner:
         notify_changed: Callable[[str], None],
         provider_events: bool = False,
         session_files_store: SessionFilesStore | None = None,
-        side_tutoring: Callable[[str], Awaitable[str]] | None = None,
+        side_tutoring: Callable[[str], Awaitable[tuple[str, bool]]] | None = None,
         side_output_violation: Callable[[str, str], Awaitable[str | None]]
         | None = None,
     ):
@@ -311,7 +317,13 @@ class JobRunner:
         await self.save_progress(job, JobPatch(usage=usage))
         await self.changed(job.id)
 
+        side_job = side_job_question(job.tool_call_id) is not None
+
         async def on_activity(activity: str) -> None:
+            if side_job and self.side_tutoring:
+                _, assessment_open = await self.side_tutoring(job.session_id)
+                if assessment_open:
+                    activity = SIDE_ASSESSMENT_ACTIVITY[job.kind]
             if await self.save_progress(job, JobPatch(activity=activity)):
                 await self.changed(job.id)
 
@@ -324,11 +336,9 @@ class JobRunner:
             "on_usage": on_usage,
             "model_settings": resolved.settings,
         }
-        side_job = side_job_question(job.tool_call_id) is not None
         if side_job and self.side_tutoring:
-            callbacks["tutoring_instructions"] = await self.side_tutoring(
-                job.session_id
-            )
+            instructions, _ = await self.side_tutoring(job.session_id)
+            callbacks["tutoring_instructions"] = instructions
         async with model:
             match job.kind:
                 case "research":
