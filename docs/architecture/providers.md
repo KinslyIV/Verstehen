@@ -198,7 +198,8 @@ manual refresh), `components/settings-accounts.svelte`, `components/codex-accoun
 
 `providers/custom/` adapts each saved endpoint to a separate `custom:<uuid>` account. The
 desktop `/api/accounts/custom` routes edit a private atomic record in `credentials.json`
-containing the address, optional key, typed model IDs, discovery snapshot, and corrections.
+containing the address, optional key, typed model IDs, discovery snapshot, model selection, and
+corrections.
 The settings component receives only the key's presence. The routes refuse server mode.
 Requests use direct HTTP connections and omit OpenAI environment headers.
 
@@ -209,14 +210,25 @@ without any context size is completed from `GET <base>/models?client_version=1`,
 Codex-format list where CLIProxyAPI reports sizes; its failure is ignored. A change
 of address drops the saved key and corrections. Corrections can be saved offline.
 
-All listed models are unpriced and can serve Main, Cheap and Vision. Context comes from a
+New endpoints with at most ten models enable every model. Larger lists enable only typed IDs.
+A saved record with an absent or null selection enables all models, including ones discovered on
+later edits at the same address. Explicit selections keep IDs still listed and enable newly typed
+IDs. Changing the address applies the new-endpoint defaults.
+
+Enabled models appear in Main, Cheap, and Vision menus. Existing picks can use any listed model,
+and every model is unpriced. Context comes from a
 correction, reported metadata, or the 8,192 default. Small contexts reserve at most half
 for compaction. Thinking support comes from reported metadata or a correction. Dispatch uses
 a conservative Chat Completions profile and identifies responses by a stored reasoning identity and model. Editing the address rotates
 the reasoning identity while keeping saved picks. There is one background
-consent switch and no native web search. Changes invalidate the saved catalog and the UI
-refreshes it. Dispatch always resolves against the current endpoint record. Settings keeps
-unsaved model corrections during filtering and renders up to 50 matching rows.
+consent switch and no native web search. Changes invalidate the endpoint's catalog entry and
+the UI coalesces background refreshes and reuses other providers' caches.
+Dispatch always resolves against the current endpoint record. Settings uses a
+searchable checklist with All and Enabled views and up to 100 matching rows. Clicking a model
+opens its context and thinking settings, and unsaved context corrections survive filtering,
+collapsing, and changing the enabled selection. Selection changes appear immediately and save
+serially per endpoint, continuing after the learner leaves Accounts. If a save fails, the open
+checklist restores the last confirmed selection.
 
 ## Traps found in M1–M9
 

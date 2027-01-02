@@ -807,6 +807,16 @@ export function updateCustomModel(id: string, body: OverrideInput): Promise<Cust
 	});
 }
 
+export function setCustomEndpointEnabledModels(
+	id: string,
+	models: string[]
+): Promise<CustomEndpoint> {
+	return requestJson(`/api/accounts/custom/${encodeURIComponent(id)}/enabled-models`, {
+		method: 'PUT',
+		json: { models }
+	});
+}
+
 export async function removeCustomEndpoint(id: string): Promise<void> {
 	await requestSettled(`/api/accounts/custom/${encodeURIComponent(id)}`, { method: 'DELETE' });
 }

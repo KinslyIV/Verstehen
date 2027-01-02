@@ -112,8 +112,11 @@ mounted or laid out.
   `marimo-code` is written but have not been run. Not yet checked with a
   real Claude Code, Codex or pi, an installed app, or on the laptop's desktop window.
 - **[Custom endpoints](plans/custom-endpoints.md)** are available in desktop Settings → Accounts.
-  Add multiple OpenAI-compatible servers, correct model metadata, and select their models in
-  Main, Cheap, or Vision. Address edits keep model picks and rotate the reasoning identity. See [providers](architecture/providers.md#custom-endpoints).
+  Add multiple OpenAI-compatible servers and use a searchable checklist to choose which models
+  appear in Main, Cheap, and Vision. Selections update immediately, and saves and catalog
+  refreshes continue after leaving Accounts. Open a row to correct context or thinking support.
+  Hiding a listed model keeps existing picks usable. Address edits keep picks and rotate the
+  reasoning identity. See [providers](architecture/providers.md#custom-endpoints).
 - Code terminals render inline images (SIXEL, iTerm2 IIP, and alpha Kitty direct graphics) via
   `@xterm/addon-image` with no new setting; `DESKTOP_CSP` adds `'wasm-unsafe-eval'` for its
   WebAssembly Base64 and QOI decoders ([terminal](architecture/terminal.md)).
