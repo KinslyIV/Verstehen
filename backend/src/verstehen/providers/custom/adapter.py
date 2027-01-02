@@ -29,6 +29,7 @@ if TYPE_CHECKING:
     from pydantic_ai.models import Model
 
 DEFAULT_CONTEXT_LIMIT = 8192
+AUTO_ENABLE_LIMIT = 10
 THINKING_LEVELS: list[ThinkingEffort] = ["minimal", "low", "medium", "high"]
 REMOVED_REASON = "The custom endpoint was removed."
 
@@ -58,8 +59,13 @@ class OverrideInput(BaseModel):
     thinking: bool | None = None
 
 
+class EnabledModelsInput(BaseModel):
+    models: list[str]
+
+
 class EndpointModel(BaseModel):
     id: str
+    enabled: bool
     context_limit: int
     context_source: Literal["default", "set", "reported"]
     context_override: int | None
@@ -83,6 +89,22 @@ def listed_models(endpoint: StoredEndpoint) -> list[ReportedModel]:
     return merge_manual_models(endpoint.models, endpoint.manual_models)
 
 
+def is_model_enabled(endpoint: StoredEndpoint, model_id: str) -> bool:
+    return endpoint.enabled_models is None or model_id in endpoint.enabled_models
+
+
+def enabled_models_after_edit(
+    kept: StoredEndpoint | None, listed: set[str], manual: list[str]
+) -> list[str] | None:
+    if kept is None:
+        return None if len(listed) <= AUTO_ENABLE_LIMIT else list(manual)
+    if kept.enabled_models is None:
+        return None
+    previously_enabled = [model for model in kept.enabled_models if model in listed]
+    new_manual = [model for model in manual if model not in kept.manual_models]
+    return list(dict.fromkeys([*previously_enabled, *new_manual]))
+
+
 def endpoint_model(endpoint: StoredEndpoint, model: ReportedModel) -> EndpointModel:
     """Context: the learner's value, then the endpoint's, then 8,192. Thinking likewise."""
     override = endpoint.overrides.get(model.id, ModelOverride())
@@ -94,6 +116,7 @@ def endpoint_model(endpoint: StoredEndpoint, model: ReportedModel) -> EndpointMo
         limit, source = model.context_limit, "reported"
     return EndpointModel(
         id=model.id,
+        enabled=is_model_enabled(endpoint, model.id),
         context_limit=limit,
         context_source=source,
         context_override=override.context_limit,
@@ -179,7 +202,20 @@ class CustomEndpointAdapter:
 
     async def models(self, account: Account) -> list[CatalogModel]:
         endpoint = self.endpoint(account.id)
-        return [catalog_model(endpoint, model) for model in listed_models(endpoint)]
+        return [
+            catalog_model(endpoint, model)
+            for model in listed_models(endpoint)
+            if is_model_enabled(endpoint, model.id)
+        ]
+
+    def model_for_dispatch(
+        self, account: Account, model_id: str
+    ) -> CatalogModel | None:
+        endpoint = self.endpoint(account.id)
+        for model in listed_models(endpoint):
+            if model.id == model_id:
+                return catalog_model(endpoint, model)
+        return None
 
     def forget_models(self) -> None:
         """Models come from the saved record; only saving an endpoint discovers again."""
@@ -238,6 +274,17 @@ class CustomEndpointAdapter:
                 overrides[form.model] = override
             return self.store(endpoint.model_copy(update={"overrides": overrides}))
 
+    async def set_enabled_models(
+        self, account_id: str, form: EnabledModelsInput
+    ) -> CustomEndpoint:
+        async with self.lock:
+            endpoint = self.existing(account_id)
+            listed = {model.id for model in listed_models(endpoint)}
+            if not listed.issuperset(form.models):
+                raise EndpointRefused("The endpoint has no such model.")
+            enabled = list(dict.fromkeys(form.models))
+            return self.store(endpoint.model_copy(update={"enabled_models": enabled}))
+
     def existing(self, account_id: str) -> StoredEndpoint:
         try:
             return self.endpoint(account_id)
@@ -285,6 +332,7 @@ class CustomEndpointAdapter:
                 if kept
                 else f"custom:{uuid4()}",
                 manual_models=manual,
+                enabled_models=enabled_models_after_edit(kept, listed, manual),
                 overrides={k: v for k, v in overrides.items() if k in listed},
                 models=discovered,
             )

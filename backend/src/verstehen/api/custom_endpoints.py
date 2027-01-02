@@ -7,6 +7,7 @@ from verstehen.api.sessions import ApiError, ApiRefusal
 from verstehen.providers.custom.adapter import (
     CustomEndpoint,
     CustomEndpointAdapter,
+    EnabledModelsInput,
     EndpointInput,
     EndpointRefused,
     OverrideInput,
@@ -61,6 +62,18 @@ async def set_model_override(
 ):
     try:
         return await adapter.set_override(account_id, body)
+    except EndpointRefused as error:
+        raise refused(error) from None
+
+
+@router.put(
+    "/api/accounts/custom/{account_id}/enabled-models", response_model=CustomEndpoint
+)
+async def set_enabled_models(
+    account_id: str, body: EnabledModelsInput, adapter: CustomAdapterDependency
+):
+    try:
+        return await adapter.set_enabled_models(account_id, body)
     except EndpointRefused as error:
         raise refused(error) from None
 

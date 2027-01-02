@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { ChevronRight } from '@lucide/svelte';
 	import { onMount, type Snippet } from 'svelte';
 	import { SvelteMap } from 'svelte/reactivity';
 	import SettingsSwitch from './settings-switch.svelte';
@@ -7,6 +8,7 @@
 	import {
 		listCustomEndpoints,
 		saveCustomEndpoint,
+		setCustomEndpointEnabledModels,
 		removeCustomEndpoint,
 		updateCustomModel,
 		type CustomEndpoint,
@@ -20,7 +22,11 @@
 	let endpoints = $state<CustomEndpoint[]>([]);
 	let editing = $state<CustomEndpoint | null | undefined>();
 	let form = $state<EndpointInput>({ name: '', base_url: '', remove_key: false, model_ids: '' });
+	const MODEL_ROW_LIMIT = 100;
+	const contextSize = new Intl.NumberFormat('en', { notation: 'compact' });
 	let filter = $state<Record<string, string>>({});
+	const enabledOnly = new SvelteMap<string, boolean>();
+	const openModels = new SvelteMap<string, string>();
 	const contextDrafts = new SvelteMap<string, string>();
 	let busy = $state(false);
 	let error = $state('');
@@ -95,18 +101,50 @@
 		void change(async () => {
 			const endpoint = await saveCustomEndpoint(form, editing?.id);
 			if (editing) {
-				if (endpoint.base_url !== editing.base_url) dropDrafts(editing);
+				if (endpoint.base_url !== editing.base_url) {
+					dropDrafts(editing);
+					openModels.delete(editing.id);
+				}
 				replace(endpoint);
 			} else endpoints = [...endpoints, endpoint];
 			closeForm();
 		});
 	}
 
-	function remove(id: string) {
+	function remove(endpoint: CustomEndpoint) {
 		void change(async () => {
-			await removeCustomEndpoint(id);
-			endpoints = endpoints.filter((item) => item.id !== id);
+			await removeCustomEndpoint(endpoint.id);
+			endpoints = endpoints.filter((item) => item.id !== endpoint.id);
+			dropDrafts(endpoint);
+			openModels.delete(endpoint.id);
+			enabledOnly.delete(endpoint.id);
+			delete filter[endpoint.id];
 		});
+	}
+
+	function saveEnabled(id: string, ids: string[]) {
+		void change(async () => replace(await setCustomEndpointEnabledModels(id, ids)));
+	}
+
+	function toggleEnabled(
+		checkbox: HTMLInputElement,
+		endpoint: CustomEndpoint,
+		model: CustomEndpoint['models'][number]
+	) {
+		checkbox.checked = model.enabled;
+		const enabled = endpoint.models.filter((item) =>
+			item.id === model.id ? !item.enabled : item.enabled
+		);
+		saveEnabled(
+			endpoint.id,
+			enabled.map((item) => item.id)
+		);
+	}
+
+	function contextLabel(model: CustomEndpoint['models'][number]): string {
+		const limit = model.context_limit;
+		const size = limit % 1024 === 0 ? `${limit / 1024}k` : contextSize.format(limit).toLowerCase();
+		return model.context_source === 'reported' ? size : `${size} ${model.context_source}`;
 	}
 
 	function correct(id: string, input: OverrideInput, draftKey?: string) {
@@ -206,8 +244,12 @@
 	{#if error}<p role="alert" class="text-sm text-destructive">{error}</p>{/if}
 	{#each endpoints as endpoint (endpoint.id)}
 		{@const query = filter[endpoint.id] ?? ''}
-		{@const matching = endpoint.models.filter((model) =>
-			model.id.toLowerCase().includes(query.toLowerCase())
+		{@const enabledCount = endpoint.models.filter((model) => model.enabled).length}
+		{@const count = endpoint.models.length}
+		{@const onlyEnabled = enabledOnly.get(endpoint.id) ?? false}
+		{@const matching = endpoint.models.filter(
+			(model) =>
+				(!onlyEnabled || model.enabled) && model.id.toLowerCase().includes(query.toLowerCase())
 		)}
 		<article class="space-y-3 rounded-lg border p-4" aria-label={endpoint.name}>
 			<div class="flex items-start justify-between gap-2">
@@ -215,7 +257,13 @@
 					<h4 class="text-sm font-medium wrap-anywhere">{endpoint.name}</h4>
 					<p class="text-xs wrap-anywhere text-muted-foreground">{endpoint.base_url}</p>
 					<p class="text-xs text-muted-foreground">
-						{endpoint.models.length ? 'Ready' : 'No models available'}
+						{#if count === 0}
+							No models available
+						{:else if enabledCount === count}
+							Ready · All {count} models enabled
+						{:else}
+							Ready · {enabledCount} of {count} models enabled
+						{/if}
 					</p>
 				</div>
 				<div class="flex gap-1">
@@ -231,75 +279,160 @@
 						variant="ghost"
 						size="sm"
 						disabled={busy || editing !== undefined}
-						onclick={() => remove(endpoint.id)}
+						onclick={() => remove(endpoint)}
 					>
 						Remove
 					</Button>
 				</div>
 			</div>
-			{#if endpoint.models.length > 10 || query}
-				<Input
-					aria-label="Filter models"
-					placeholder="Filter models"
-					bind:value={filter[endpoint.id]}
-				/>
-			{/if}
-			{#each matching.slice(0, 50) as model (model.id)}
-				{@const draftKey = JSON.stringify([endpoint.id, model.id])}
-				<div class="space-y-2 border-t pt-3">
-					<p class="text-sm font-medium wrap-anywhere">{model.id}</p>
-					<p class="text-xs text-muted-foreground">
-						Context size {model.context_source === 'default'
-							? 'unknown, using 8,192'
-							: `${model.context_limit.toLocaleString()} (${model.context_source === 'set' ? 'set by you' : 'reported'})`}
-					</p>
-					{#if model.context_source === 'default'}
-						<p class="text-xs text-muted-foreground">
-							The teacher’s instructions alone need more than 8,192 tokens. Set the context size the
-							server uses.
-						</p>
-					{/if}
-
-					<form
-						class="flex flex-wrap items-end gap-2"
-						onsubmit={(event) => correctContext(event, endpoint, model)}
-					>
-						<label class="block space-y-1 text-xs">
-							<span>Context correction</span>
-							<Input
-								type="number"
-								min="1"
-								step="1"
-								max={Number.MAX_SAFE_INTEGER}
-								name="context"
-								value={contextDrafts.get(draftKey) ?? model.context_override ?? ''}
-								oninput={(event) => contextDrafts.set(draftKey, event.currentTarget.value)}
-								disabled={busy}
-							/>
-						</label>
-						<Button type="submit" variant="outline" size="sm" disabled={busy}>Save context</Button>
-					</form>
-
-					<div class="flex items-center justify-between gap-2 text-sm">
-						<span>Supports thinking</span>
-						<SettingsSwitch
-							aria-label={`Supports thinking for ${model.id}`}
-							checked={model.thinking}
-							disabled={busy}
-							onCheckedChange={(thinking) =>
-								correct(endpoint.id, {
-									model: model.id,
-									context_limit: model.context_override,
-									thinking: thinking === model.reported_thinking ? null : thinking
-								})}
-						/>
+			{#if count > 0}
+				<div class="flex flex-wrap items-center gap-2">
+					<Input
+						class="h-8 min-w-32 flex-1"
+						aria-label="Filter models"
+						placeholder={count > 10 ? `Search ${count} models…` : 'Filter models'}
+						bind:value={filter[endpoint.id]}
+					/>
+					<div class="flex gap-1">
+						<Button
+							class="rounded-full"
+							variant={onlyEnabled ? 'ghost' : 'secondary'}
+							size="sm"
+							aria-pressed={!onlyEnabled}
+							onclick={() => enabledOnly.set(endpoint.id, false)}
+						>
+							All ({count})
+						</Button>
+						<Button
+							class="rounded-full"
+							variant={onlyEnabled ? 'secondary' : 'ghost'}
+							size="sm"
+							aria-pressed={onlyEnabled}
+							onclick={() => enabledOnly.set(endpoint.id, true)}
+						>
+							Enabled ({enabledCount})
+						</Button>
 					</div>
 				</div>
-			{/each}
-			{#if matching.length > 50}
-				<p class="text-sm text-muted-foreground">
-					{matching.length - 50} more models. Use the filter to find them.
+				<p class="text-xs text-muted-foreground">
+					Tick models to include in the model menu. Click a model to edit context size or thinking.
 				</p>
+				<div class="max-h-80 divide-y overflow-y-auto rounded-md border">
+					{#each matching.slice(0, MODEL_ROW_LIMIT) as model (model.id)}
+						{@const draftKey = JSON.stringify([endpoint.id, model.id])}
+						{@const isOpen = openModels.get(endpoint.id) === model.id}
+						<div>
+							<div class="flex items-center gap-2 ps-3">
+								<input
+									type="checkbox"
+									class="size-4 shrink-0 cursor-pointer accent-primary disabled:cursor-default"
+									aria-label={`Enable ${model.id}`}
+									checked={model.enabled}
+									disabled={busy || editing !== undefined}
+									onchange={(event) => toggleEnabled(event.currentTarget, endpoint, model)}
+								/>
+								<button
+									type="button"
+									class="flex min-w-0 flex-1 items-center gap-2 px-2 py-1.5 text-left text-sm hover:bg-muted/50"
+									aria-label={model.id}
+									aria-expanded={isOpen}
+									onclick={() =>
+										isOpen ? openModels.delete(endpoint.id) : openModels.set(endpoint.id, model.id)}
+								>
+									<span class="flex-1 truncate" title={model.id}>{model.id}</span>
+									<span
+										class="shrink-0 rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground"
+										class:text-amber-600={model.context_source === 'default'}
+										class:dark:text-amber-400={model.context_source === 'default'}
+									>
+										{contextLabel(model)}
+									</span>
+									{#if model.thinking}
+										<span
+											class="shrink-0 rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground"
+										>
+											Thinking
+										</span>
+									{/if}
+									<ChevronRight
+										class={`size-3.5 shrink-0 text-muted-foreground transition-transform ${isOpen ? 'rotate-90' : ''}`}
+									/>
+								</button>
+							</div>
+							{#if isOpen}
+								<div class="space-y-2 border-t bg-muted/20 p-3">
+									<p class="text-xs text-muted-foreground">
+										Context size {model.context_source === 'default'
+											? 'unknown, using 8,192'
+											: `${model.context_limit.toLocaleString()} (${model.context_source === 'set' ? 'set by you' : 'reported'})`}
+									</p>
+									{#if model.context_source === 'default'}
+										<p class="text-xs text-muted-foreground">
+											The teacher’s instructions alone need more than 8,192 tokens. Set the context
+											size the server uses.
+										</p>
+									{/if}
+
+									<form
+										class="flex flex-wrap items-end gap-2"
+										onsubmit={(event) => correctContext(event, endpoint, model)}
+									>
+										<label class="block space-y-1 text-xs">
+											<span>Context correction</span>
+											<Input
+												type="number"
+												min="1"
+												step="1"
+												max={Number.MAX_SAFE_INTEGER}
+												name="context"
+												value={contextDrafts.get(draftKey) ?? model.context_override ?? ''}
+												oninput={(event) => contextDrafts.set(draftKey, event.currentTarget.value)}
+												disabled={busy}
+											/>
+										</label>
+										<Button type="submit" variant="outline" size="sm" disabled={busy}>
+											Save context
+										</Button>
+									</form>
+
+									<div class="flex items-center justify-between gap-2 text-sm">
+										<span>Supports thinking</span>
+										<SettingsSwitch
+											aria-label={`Supports thinking for ${model.id}`}
+											checked={model.thinking}
+											disabled={busy}
+											onCheckedChange={(thinking) =>
+												correct(endpoint.id, {
+													model: model.id,
+													context_limit: model.context_override,
+													thinking: thinking === model.reported_thinking ? null : thinking
+												})}
+										/>
+									</div>
+								</div>
+							{/if}
+						</div>
+					{/each}
+				</div>
+				<div class="flex items-center justify-between gap-2">
+					<p class="text-xs text-muted-foreground">
+						{#if matching.length > MODEL_ROW_LIMIT}
+							Showing first {MODEL_ROW_LIMIT} of {matching.length} matches — search to narrow.
+						{:else}
+							{matching.length} {matching.length === 1 ? 'model' : 'models'} shown.
+						{/if}
+					</p>
+					{#if enabledCount > 0}
+						<Button
+							variant="ghost"
+							size="sm"
+							disabled={busy || editing !== undefined}
+							onclick={() => saveEnabled(endpoint.id, [])}
+						>
+							Disable all
+						</Button>
+					{/if}
+				</div>
 			{/if}
 		</article>
 	{/each}
