@@ -6,6 +6,7 @@
 	import { flushSync, onMount, tick, untrack } from 'svelte';
 	import { ArrowRight, ChevronUp, LoaderCircle } from '@lucide/svelte';
 	import * as Scroller from '#lib/components/ui/message-scroller/index.js';
+	import { ScrollView } from '#lib/components/ui/message-scroller/scroll-view.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import AssistantMessage from '#lib/markdown/assistant-message.svelte';
 	import LearnerMessage from '#lib/markdown/learner-message.svelte';
@@ -230,11 +231,11 @@
 	});
 	/** Effects follow this: every streamed update replaces `entries`, mostly at the same length. */
 	const rowCount = $derived(controller.entries.length - shownFrom);
-	const fill = new TranscriptFill({
-		entries: () => controller.entries,
-		from: () => shownFrom,
-		viewport: () => viewport
-	});
+	const scrollView = new ScrollView();
+	const fill = new TranscriptFill(
+		{ entries: () => controller.entries, from: () => shownFrom, viewport: () => viewport },
+		scrollView
+	);
 	let viewport = $state<HTMLDivElement | null>(null);
 	let lesson = $state<HTMLElement | null>(null);
 	let dockBlock = $state<HTMLDivElement | null>(null);
@@ -244,6 +245,8 @@
 	let abortTarget = $state<'turn' | PendingQuestion | ActiveProblem>();
 	/** The learner action waiting for its revert confirmation. */
 	let revertId = $state<string>();
+	// The scroll guard owns bottom pinning during background layout.
+	let measuring = $state(false);
 	let previousHeight = 0;
 	let previousContentHeight = 0;
 	let dockHeight = $state(0);
@@ -314,23 +317,27 @@
 	$effect(() => {
 		if (fill.filling || !viewport) return;
 		void rowCount;
-		return Scroller.measureRows(viewport);
+		measuring = true;
+		return Scroller.measureRows(viewport, scrollView, () => {
+			measuring = false;
+		});
 	});
 
 	function handleScroll() {
 		if (!viewport) return;
-		fill.noteScroll();
+		const corrected = scrollView.noteScroll(viewport);
 		const resized =
 			previousHeight !== viewport.clientHeight || previousContentHeight !== viewport.scrollHeight;
 		previousHeight = viewport.clientHeight;
 		previousContentHeight = viewport.scrollHeight;
-		if (resized) return;
+		if (resized || corrected) return;
 		const distance = viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop;
 		if (distance > 96) expanded = false;
 		if (distance < 16) expanded = true;
 	}
 
 	function handleWheel(event: WheelEvent) {
+		if (event.deltaY !== 0) scrollView.noteScrollIntent();
 		if (
 			!dockExpanded &&
 			event.deltaY > 0 &&
@@ -601,17 +608,19 @@
 			/>
 		{/if}
 		<Scroller.Provider
-			autoScroll={controller.isPractice ||
-				controller.isChat ||
-				controller.questionCalls.length > 0 ||
-				cards.size > 0 ||
-				phase !== 'probe'}
+			autoScroll={(controller.busy || (!fill.filling && !measuring)) &&
+				(controller.isPractice ||
+					controller.isChat ||
+					controller.questionCalls.length > 0 ||
+					cards.size > 0 ||
+					phase !== 'probe')}
 		>
 			<Scroller.Root>
 				<Scroller.Viewport
 					bind:ref={viewport}
 					onscroll={handleScroll}
 					onwheel={handleWheel}
+					ontouchmove={() => scrollView.noteScrollIntent()}
 					aria-label="Conversation"
 				>
 					<Scroller.Content

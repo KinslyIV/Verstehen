@@ -1273,10 +1273,13 @@ async function measured() {
 }
 
 /** The furthest `element` strays from where it is, watched until filled and for a while after. */
-async function drift(element: Element) {
+async function drift(element: Element, sample?: () => void) {
 	const top = topOf(element);
 	let worst = 0;
-	const watch = () => (worst = Math.max(worst, Math.abs(topOf(element) - top)));
+	const watch = () => {
+		worst = Math.max(worst, Math.abs(topOf(element) - top));
+		sample?.();
+	};
 	for (let frame = 0; frame < 600 && waiting(); frame++) {
 		await paintedFrames(1);
 		watch();
@@ -1293,6 +1296,51 @@ const press = (screen: Awaited<ReturnType<typeof renderScrolling>>) =>
 
 const clickTick = (number: number) =>
 	document.querySelector<HTMLElement>(`[aria-label="You: Question number ${number}."]`)!.click();
+
+test('opening_at_the_bottom_holds_the_last_row_through_filling_and_measuring', async () => {
+	const entries = exchanges(20);
+	for (const [index, entry] of entries.entries()) {
+		if (entry.kind === 'assistant' && index % 4 === 1 && index < 28) {
+			entry.parts = [
+				{ type: 'text', text: Array(24).fill('A separate tall paragraph.').join('\n\n') }
+			];
+		}
+	}
+	vi.mocked(api.getSession).mockResolvedValue({ ...teachSession(entries), kind: 'chat' });
+	const target = document.createElement('div');
+	target.style.cssText = 'display:flex;flex-direction:column;height:600px';
+	const style = document.createElement('style');
+	// Fix the composer reserve during this test so its initial resize cannot move the last row.
+	style.textContent = 'section[aria-label="Lesson"] { --dock-reserve: 60px !important; }';
+	target.append(style);
+	document.body.append(target);
+	await render(SessionThread, { target, props: { id: 'one' } });
+	const viewport = conversation();
+	const row = rowOf('a20');
+	const content = viewport.querySelector('[data-slot=message-scroller-content]')!;
+	const bottomGap = () =>
+		Math.abs(content.getBoundingClientRect().bottom - viewport.getBoundingClientRect().bottom);
+	expect(bottomGap()).toBeLessThanOrEqual(0.5);
+	const top = topOf(row);
+	expect(waiting()).toBeGreaterThan(0);
+	let flashes = 0;
+	const observer = new MutationObserver((records) => {
+		flashes += records.filter((record) => record.oldValue === null).length;
+	});
+	observer.observe(viewport, { attributeFilter: ['data-autoscrolling'], attributeOldValue: true });
+	try {
+		const stable = await drift(row, () => {
+			expect(bottomGap()).toBeLessThanOrEqual(0.5);
+		});
+		expect(stable).toBeLessThan(1);
+		expect(waiting()).toBe(0);
+		expect(flashes).toBe(0);
+		expect(viewport.hasAttribute('data-autoscrolling')).toBe(false);
+		expect(Math.abs(topOf(row) - top)).toBeLessThan(1);
+	} finally {
+		observer.disconnect();
+	}
+});
 
 test('the_reading_position_holds_during_a_press_and_the_fill_after_it', async () => {
 	const screen = await atTop(exchanges(60));

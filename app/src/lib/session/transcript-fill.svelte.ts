@@ -1,14 +1,17 @@
 import { flushSync } from 'svelte';
-import { drawRows } from '#lib/components/ui/message-scroller/index.js';
+import { drawRows } from '#lib/components/ui/message-scroller/measure-rows.js';
+import {
+	readingRow,
+	ROW,
+	type ScrollView,
+	visibleRange
+} from '#lib/components/ui/message-scroller/scroll-view.js';
 import type { Entry } from '#lib/api/client.js';
 
 /** Newest entries that mount with their content when a lesson opens. */
 export const FIRST_ROWS = 12;
 /** Script and layout spent filling rows before a frame is painted; at least one row is filled. */
 const FILL_BUDGET_MS = 7;
-/** Filling waits this long after the learner's last scroll. */
-const SCROLL_PAUSE_MS = 150;
-const ROW = '[data-slot=message-scroller-item]';
 
 type Source = {
 	entries: () => Entry[];
@@ -22,9 +25,6 @@ type Source = {
 export class TranscriptFill {
 	private filled = $state<Record<string, boolean>>({});
 	private openedFrom: number | undefined;
-	private scrolledAt = -Infinity;
-	private correctedTop: number | undefined;
-	private held: { row: HTMLElement; top: number } | undefined;
 
 	/** Entries from here on mount with their content: the newest at opening and all appended since.
 	 * A transcript reverted to nothing opens again. */
@@ -47,7 +47,10 @@ export class TranscriptFill {
 			.some((_, offset) => this.isWaiting(from + offset));
 	});
 
-	constructor(private readonly source: Source) {}
+	constructor(
+		private readonly source: Source,
+		private readonly view: ScrollView
+	) {}
 
 	/** Whether entry `index` is older than those that mounted with their content. */
 	isOlder(index: number): boolean {
@@ -57,36 +60,6 @@ export class TranscriptFill {
 	isWaiting(index: number): boolean {
 		const id = this.source.entries()[index]?.entry_id;
 		return this.isOlder(index) && !!id && !this.filled[id];
-	}
-
-	/** Tells the filling that the view moved; its own corrections and reply following don't count. */
-	noteScroll(): void {
-		const viewport = this.source.viewport();
-		if (!viewport || viewport.hasAttribute('data-autoscrolling')) return;
-		if (viewport.scrollTop !== this.correctedTop) this.scrolledAt = performance.now();
-	}
-
-	/** Applies `change` to the rows without moving `anchor`. Native scroll anchoring is off
-	 * meanwhile, so the correction is never applied twice. */
-	private keepingView(anchor: HTMLElement | undefined, change: () => void): void {
-		const viewport = this.source.viewport();
-		if (!viewport || !anchor) return change();
-		const now = anchor.getBoundingClientRect().top;
-		/** Scroll positions are whole pixels: aiming at the same spot stops rounding adding up. */
-		const top =
-			this.held?.row === anchor && Math.abs(this.held.top - now) < 1 ? this.held.top : now;
-		this.held = { row: anchor, top };
-		viewport.style.overflowAnchor = 'none';
-		try {
-			change();
-			const moved = anchor.getBoundingClientRect().top - top;
-			if (Math.abs(moved) >= 0.5) {
-				viewport.scrollTop += moved;
-				this.correctedTop = viewport.scrollTop;
-			}
-		} finally {
-			viewport.style.overflowAnchor = '';
-		}
 	}
 
 	/** Fills the screenful a jump to entry `index` will show, with `above` pixels before it. */
@@ -111,7 +84,7 @@ export class TranscriptFill {
 		if (!viewport) return;
 		const inView = rowsInView(viewport);
 		const seen = this.indexesOf(inView);
-		this.keepingView(readingRow(inView), () => {
+		this.view.keepingView(viewport, readingRow(inView), () => {
 			show();
 			for (const index of seen) this.fillNow(index);
 			let height = 0;
@@ -128,7 +101,7 @@ export class TranscriptFill {
 			frame = requestAnimationFrame(
 				() =>
 					(timer = setTimeout(() => {
-						if (performance.now() - this.scrolledAt >= SCROLL_PAUSE_MS) this.fillForAFrame();
+						if (this.view.scrollPause === 0) this.fillForAFrame();
 						if (this.filling) next();
 					}))
 			);
@@ -151,7 +124,19 @@ export class TranscriptFill {
 		const last = seen.at(-1) ?? first;
 		const distance = (index: number) => Math.max(first - index, index - last, 0);
 		for (const index of this.waiting().sort((a, b) => distance(a) - distance(b))) {
-			this.keepingView(anchor, () => this.fill(index));
+			const id = this.source.entries()[index]!.entry_id!;
+			const active = rowsForEntry(viewport, id).filter(
+				(row) => !inView.includes(row) && row.checkVisibility?.({ contentVisibilityAuto: true })
+			);
+			this.view.keepingView(viewport, anchor, () => {
+				this.fill(index);
+				if (active.length) {
+					// Keep Chromium's nearby rows laid out while it remembers their new height.
+					drawRows(active, (change) => {
+						this.view.keepingView(viewport, readingRow(rowsInView(viewport)), change);
+					});
+				}
+			});
 			if (performance.now() - started >= FILL_BUDGET_MS) return;
 		}
 	}
@@ -173,7 +158,7 @@ export class TranscriptFill {
 		const id = this.source.entries()[index]?.entry_id;
 		const viewport = this.source.viewport();
 		if (!id || !viewport) return 0;
-		const rows = [...viewport.querySelectorAll<HTMLElement>(`[data-entry-id="${CSS.escape(id)}"]`)];
+		const rows = rowsForEntry(viewport, id);
 		drawRows(rows);
 		return rows.reduce((height, row) => height + row.offsetHeight, 0);
 	}
@@ -187,23 +172,13 @@ export class TranscriptFill {
 	}
 }
 
-/** The row to hold still: the first in view with content, else the first in view. */
-function readingRow(inView: HTMLElement[]): HTMLElement | undefined {
-	return inView.find((row) => !row.hasAttribute('data-waiting')) ?? inView[0];
-}
-
 /** The rows reaching into the viewport, top to bottom. */
 function rowsInView(viewport: HTMLElement): HTMLElement[] {
 	const rows = [...viewport.querySelectorAll<HTMLElement>(ROW)];
-	const { top, bottom } = viewport.getBoundingClientRect();
-	let low = 0;
-	let high = rows.length;
-	while (low < high) {
-		const middle = (low + high) >> 1;
-		if (rows[middle]!.getBoundingClientRect().bottom > top) high = middle;
-		else low = middle + 1;
-	}
-	let end = low;
-	while (end < rows.length && rows[end]!.getBoundingClientRect().top < bottom) end++;
-	return rows.slice(low, end);
+	const { first, end } = visibleRange(viewport, rows);
+	return rows.slice(first, end);
+}
+
+function rowsForEntry(viewport: HTMLElement, id: string): HTMLElement[] {
+	return [...viewport.querySelectorAll<HTMLElement>(`[data-entry-id="${CSS.escape(id)}"]`)];
 }

@@ -231,8 +231,10 @@ cards in a preview dialog and displays source selection only when restart needs 
   (`message-scroller-item.svelte`, intrinsic size 10 rem) so a long lesson mounts fast; LearnHarness
   renders every row ([decisions](../decisions.md)). Chromium anchors the scroll position as
   placeholders take their real height. Once every row has content, `measureRows`
-  (`measure-rows.ts`) draws the rows two at a time for one frame in idle time, so each one
-  remembers its real height and the scrollbar stops jumping on the first scroll through a lesson.
+  (`measure-rows.ts`) draws unmeasured off-screen rows nearest the viewport first, bottom-up
+  on a bottom-pinned opening. It skips visible and eager rows, pauses during learner scrolling,
+  and draws at least one row per idle batch with a 7 ms budget. Rows return to automatic
+  visibility after two animation frames so Chromium remembers their real height.
   Demo cards still grow when first seen, because they fill in their content only on screen. The
   newest 12 entries (`DeferredRow` `eager`) skip the placeholder, so the view opens pinned at the
   bottom without a frame where their real heights push it away. They still remember their height,
@@ -248,10 +250,13 @@ cards in a preview dialog and displays source selection only when restart needs 
   (`lib/session/transcript-fill.svelte.ts`) decides which have content. The last 12 entries at
   opening and everything appended since mount filled; older ones are 10rem placeholders, filled
   those nearest the view first, `FILL_BUDGET_MS` worth (at least one) per painted frame, pausing
-  while the learner scrolls. Scrolling never mounts or empties a row. Each fill holds the row being
-  read in place, with native scroll anchoring off so it is corrected only once. Idle drawing
-  (`measureRows`) and the memory cleanup run after filling. Rows older than those first 12 are
-  `aria-live="off"`, so a screen reader hears new replies and not the history filling in.
+  while the learner scrolls. Scrolling never mounts or empties a row. Filling and idle drawing
+  share a scroll guard that holds the reading row or pins the viewport to the bottom before paint.
+  Native anchoring is off during each correction, and the resulting scroll events leave the
+  learner's scroll pause alone. The guard owns bottom pinning during background layout, so a
+  fractional scroll offset cannot trigger the scroller's follow animation. Live reply following
+  still runs during a turn. Idle drawing and memory cleanup run after filling. Rows older than those
+  first 12 are `aria-live="off"`, so a screen reader hears new replies as the history fills in.
 - **Older messages** (experiment): `session-thread.svelte` shows the entries from `shownStart`
   (`lib/session/transcript-window.ts`) on: the newest `OPEN_ROWS`, back to the start of that
   exchange (a typed message, an answered question or a practice action), and further for a pending
