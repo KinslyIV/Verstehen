@@ -168,6 +168,15 @@ test('settings', async ({ page, request }) => {
 		path: test.info().outputPath('settings-session-tools.png'),
 		animations: 'disabled'
 	});
+	const searchEngine = page.getByRole('combobox', { name: 'Search engine' });
+	await searchEngine.click();
+	await expect(page.getByRole('option', { name: 'Tavily' })).toBeDisabled();
+	await expect(page.getByRole('option', { name: 'Brave Search' })).toBeDisabled();
+	await expect(page.getByRole('option', { name: 'Native' })).toHaveAttribute(
+		'aria-selected',
+		'true'
+	);
+	await page.keyboard.press('Escape');
 	const concurrency = page.getByRole('spinbutton', { name: 'Concurrent worker requests' });
 	await concurrency.fill('4');
 	await concurrency.press('Enter');

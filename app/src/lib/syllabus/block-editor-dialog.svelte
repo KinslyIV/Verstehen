@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { Select } from '#lib/components/ui/select/index.js';
 	import { untrack } from 'svelte';
 	import { SvelteSet } from 'svelte/reactivity';
 	import { LoaderCircle } from '@lucide/svelte';
@@ -25,6 +26,7 @@
 
 	let title = $state(untrack(() => block?.title ?? ''));
 	let sources = $state(untrack(() => block?.sources ?? ''));
+	const priorityId = $props.id();
 	let priority = $state<'' | 'high' | 'medium' | 'low'>(untrack(() => block?.priority ?? ''));
 	let targetDate = $state(untrack(() => block?.target_date ?? ''));
 	let optional = $state(untrack(() => block?.optional ?? false));
@@ -111,19 +113,21 @@
 						data-testid="block-editor-sources"
 					/>
 				</label>
-				<label class="flex flex-col gap-1 text-xs font-medium">
-					Priority
-					<select
-						bind:value={priority}
+				<div class="flex flex-col gap-1 text-xs font-medium">
+					<label for={priorityId}>Priority</label>
+					<Select
+						id={priorityId}
+						value={priority}
+						onValueChange={(value) => (priority = value as typeof priority)}
 						data-testid="block-editor-priority"
-						class="h-9 rounded-md border border-input bg-background px-3 text-sm"
-					>
-						<option value="">None</option>
-						<option value="high">High</option>
-						<option value="medium">Medium</option>
-						<option value="low">Low</option>
-					</select>
-				</label>
+						options={[
+							{ value: '', label: 'None' },
+							{ value: 'high', label: 'High' },
+							{ value: 'medium', label: 'Medium' },
+							{ value: 'low', label: 'Low' }
+						]}
+					/>
+				</div>
 			</div>
 			<div class="grid gap-3 sm:grid-cols-2">
 				<label class="flex flex-col gap-1 text-xs font-medium">

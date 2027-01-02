@@ -1,7 +1,9 @@
 import { afterEach, expect, test, vi } from 'vitest';
+import { page as browserPage } from 'vitest/browser';
 import { ABORTED } from '#lib/abort.js';
 import pluginStyles from '../../../../backend/src/verstehen/core_plugins/marimo-visualizer/dist/styles.css?raw';
 import type { PanelMountContext, PanelRegistration } from './types.js';
+import { createPluginUi } from './ui/widgets.svelte.js';
 
 type Activate = (ctx: unknown) => void;
 const mainModule = import.meta.glob<{ activate: Activate }>(
@@ -29,6 +31,8 @@ const painted = async (frames = 4) => {
 	for (let n = 0; n < frames; n++) await new Promise((resolve) => requestAnimationFrame(resolve));
 };
 const tick = (ms = 30) => new Promise((resolve) => setTimeout(resolve, ms));
+const chooser = () => browserPage.getByRole('combobox', { name: 'Choose notebook' });
+const notebookOptions = () => browserPage.getByRole('option');
 
 interface Tool {
 	signal: AbortSignal;
@@ -137,7 +141,7 @@ async function setup(
 	const ctx = {
 		signal: abort.signal,
 		app,
-		ui: { highlightCode: async () => [] },
+		ui: { ...createPluginUi(abort.signal), highlightCode: async () => [] },
 		backend: {
 			request: vi.fn(async ({ op, input }: { op: string; input?: { session: string } }) => {
 				requests.push(op);
@@ -395,9 +399,10 @@ test('choosing_another_notebook_in_the_tab_returns_the_previous_one_to_its_card'
 	card(second, 'nb-2', true);
 	await tick(300);
 	press(first, 'Move to panel');
-	const panel = mountPanel(content);
+	mountPanel(content);
 	await tick(200);
-	panel.select('nb-2');
+	await chooser().click();
+	await browserPage.getByRole('option', { name: 'Notebook nb-2' }).click();
 	await tick(250);
 	expect(iframes().length).toBeLessThanOrEqual(2);
 	expect(content.querySelectorAll('iframe')).toHaveLength(1);
@@ -855,8 +860,10 @@ test('notebooks_above_load_previous_messages_are_listed_in_the_tab_and_open_with
 	await tick(300);
 	press(content, 'Load notebook');
 	await tick(300);
-	const options = [...content.querySelectorAll('option')].map((option) => option.textContent);
-	expect(options).toEqual(['Notebook nb-2', 'Notebook nb-1']);
+	await chooser().click();
+	await expect.element(notebookOptions().nth(0)).toHaveTextContent('Notebook nb-2');
+	await expect.element(notebookOptions().nth(1)).toHaveTextContent('Notebook nb-1');
+	await expect.poll(() => notebookOptions().elements().length).toBe(2);
 	expect(iframes()).toHaveLength(1);
 	expect(content.contains(iframes()[0])).toBe(true);
 	expect(iframes()[0].src).toContain('/nb/nb-2-slug/');
@@ -982,11 +989,14 @@ test('a_deleted_notebook_leaves_the_tab_though_the_lesson_saved_it', async () =>
 	setSaved(['nb-1', 'nb-2', 'nb-9']);
 	mountPanel(content, 'nb-1');
 	await tick(300);
-	const titles = () => [...content.querySelectorAll('option')].map((option) => option.value);
-	expect(titles()).toEqual(['nb-2', 'nb-1']);
+	await chooser().click();
+	await expect.element(notebookOptions().nth(0)).toHaveTextContent('Notebook nb-2');
+	await expect.element(notebookOptions().nth(1)).toHaveTextContent('Notebook nb-1');
+	await expect.poll(() => notebookOptions().elements().length).toBe(2);
 	notify(TOPICS.visualizerDeleted, { id: 'nb-1' });
 	await tick(100);
-	expect(titles().filter(Boolean)).toEqual(['nb-2']);
+	await expect.element(notebookOptions().nth(0)).toHaveTextContent('Notebook nb-2');
+	await expect.poll(() => notebookOptions().elements().length).toBe(1);
 	expect(iframes().filter((frame) => frame.src.includes('nb-1-slug'))).toHaveLength(0);
 	notify(TOPICS.visualizerDeleted, { id: 'nb-2' });
 	await tick(100);

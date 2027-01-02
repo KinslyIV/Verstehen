@@ -322,9 +322,14 @@ function mountLessonPanel(ctx, container, { sessionId, itemId, signal, onSelectI
     const session = lessonSession(ctx, sessionId);
     const root = element(container, "div", "lesson");
     const bar = element(root, "div", "lesson-bar");
-    const choose = element(bar, "select", "lesson-choose");
-    choose.setAttribute("aria-label", "Choose notebook");
-    choose.addEventListener("change", () => session.choose(choose.value), { signal });
+    const choose = ctx.ui.mountSelect(element(bar, "div", "lesson-choose"), {
+        "aria-label": "Choose notebook",
+        placeholder: "Choose a notebook",
+        variant: "ghost",
+        options: [],
+        value: "",
+        onValueChange: id => session.choose(id),
+    }, { signal });
     const back = button(bar, "Move back to conversation", signal, event => {
         const id = session.shownId();
         if (id)
@@ -340,17 +345,10 @@ function mountLessonPanel(ctx, container, { sessionId, itemId, signal, onSelectI
     fillHeight(root, signal);
     function render() {
         const shown = session.shownId();
-        choose.replaceChildren();
-        for (const item of session.ordered()) {
-            const option = element(choose, "option", "lesson-option", item.title);
-            option.value = item.id;
-            option.selected = item.id === shown;
-        }
-        if (!shown) {
-            const none = element(choose, "option", "lesson-option", "Choose a notebook");
-            none.value = "";
-            none.selected = true;
-        }
+        choose.update({
+            options: session.ordered().map(item => ({ value: item.id, label: item.title })),
+            value: shown ?? "",
+        });
         back.disabled = !shown;
         empty.hidden = Boolean(shown);
         stage.hidden = !shown;

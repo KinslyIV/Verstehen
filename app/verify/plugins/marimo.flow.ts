@@ -16,6 +16,14 @@ test('marimo', async ({ page, request }) => {
 	await expect(trust).toBeEnabled();
 	await expect(trust).not.toBeChecked();
 	await expect(page.getByText('Python runtime', { exact: true })).toBeVisible();
+	const appearance = page.getByRole('combobox', { name: 'Appearance' });
+	await appearance.click();
+	await page.getByRole('option', { name: 'Dark', exact: true }).click();
+	await expect(appearance).toHaveText('Dark');
+	await appearance.click();
+	await page.getByRole('option', { name: 'Auto', exact: true }).click();
+	await expect(appearance).toHaveText('Auto');
+
 	await page.screenshot({
 		path: test.info().outputPath('marimo-settings.png'),
 		animations: 'disabled'
@@ -61,6 +69,14 @@ test('marimo', async ({ page, request }) => {
 			'true'
 		);
 		await expect(tools.frameLocator('iframe').getByText('Height at x = 3 is 9')).toBeVisible();
+		const notebooks = tools.getByRole('combobox', { name: 'Choose notebook' });
+		await expect(notebooks).toHaveText('A changing slope');
+		await notebooks.click();
+		await expect(page.getByRole('option', { name: 'A changing slope' })).toHaveAttribute(
+			'aria-selected',
+			'true'
+		);
+		await page.keyboard.press('Escape');
 		await page.screenshot({
 			path: test.info().outputPath('marimo-docked.png'),
 			animations: 'disabled'

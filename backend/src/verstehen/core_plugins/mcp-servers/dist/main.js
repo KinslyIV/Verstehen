@@ -16,12 +16,12 @@ function blankServer() {
 	};
 }
 
-function mount(backend, root, signal) {
+function mount(backend, ui, root, signal) {
 	root.classList.add('mcp-settings');
 	root.innerHTML = `
 		<fieldset class="mcp-settings-controls" disabled>
 			<div class="mcp-server-list">
-				<label>Server <select data-server></select></label>
+				<div data-server-field>Server <div data-server></div></div>
 				<button type="button" data-add>Add server</button>
 			</div>
 			<form>
@@ -42,7 +42,7 @@ function mount(backend, root, signal) {
 				<section data-tool-section hidden>
 					<div class="mcp-tool-heading">
 						<h4>Agent tools</h4>
-						<label>Agent <select data-agent></select></label>
+						<div>Agent <div data-agent></div></div>
 					</div>
 					<div class="mcp-tool-controls">
 						<label>Filter tools <input type="search" data-filter placeholder="Search by name or description"></label>
@@ -71,8 +71,6 @@ function mount(backend, root, signal) {
 	const command = form.elements.namedItem('command');
 	const args = form.elements.namedItem('args');
 	const env = form.elements.namedItem('env');
-	const serverPicker = root.querySelector('[data-server]');
-	const agentPicker = root.querySelector('[data-agent]');
 	const toolSection = root.querySelector('[data-tool-section]');
 	const filter = root.querySelector('[data-filter]');
 	const selectAll = root.querySelector('[data-select-all]');
@@ -89,8 +87,23 @@ function mount(backend, root, signal) {
 	let selections = {};
 	let tested = false;
 
-	for (const [value, label] of agents) agentPicker.add(new Option(label, value));
-	agentPicker.value = 'chat';
+	let agent = 'chat';
+	const serverPicker = ui.mountSelect(root.querySelector('[data-server]'), {
+		'aria-label': 'Server',
+		options: [],
+		value: '',
+		onValueChange: changeServer
+	}, { signal });
+	const agentPicker = ui.mountSelect(root.querySelector('[data-agent]'), {
+		'aria-label': 'Agent',
+		options: agents.map(([value, label]) => ({ value, label })),
+		value: agent,
+		onValueChange(value) {
+			agent = value;
+			agentPicker.update({ value });
+			renderTools();
+		}
+	}, { signal });
 
 	function showStatus(message, error = false, output = status) {
 		output.textContent = message;
@@ -102,7 +115,7 @@ function mount(backend, root, signal) {
 		save.disabled = !tested;
 		selectAll.disabled = clearAll.disabled = catalog.length === 0;
 		const query = filter.value.toLowerCase().trim();
-		const selected = (selections[agentPicker.value] ??= []);
+		const selected = (selections[agent] ??= []);
 		const visible = catalog.filter((tool) =>
 			`${tool.name} ${tool.description}`.toLowerCase().includes(query)
 		);
@@ -121,8 +134,8 @@ function mount(backend, root, signal) {
 			description.textContent = tool.description;
 			input.setAttribute('aria-label', tool.name);
 			input.addEventListener('change', () => {
-				const current = selections[agentPicker.value] ?? [];
-				selections[agentPicker.value] = input.checked
+				const current = selections[agent] ?? [];
+				selections[agent] = input.checked
 					? [...current, tool.name]
 					: current.filter((item) => item !== tool.name);
 			});
@@ -136,9 +149,13 @@ function mount(backend, root, signal) {
 	function edit(serverId) {
 		id = serverId;
 		const server = servers[id] ?? blankServer();
-		serverPicker.replaceChildren(new Option('New server', ''));
-		for (const saved of Object.values(servers)) serverPicker.add(new Option(saved.name, saved.id));
-		serverPicker.value = id;
+		serverPicker.update({
+			options: [
+				{ value: '', label: 'New server' },
+				...Object.values(servers).map((saved) => ({ value: saved.id, label: saved.name }))
+			],
+			value: id
+		});
 		name.value = server.name;
 		command.value = server.command;
 		args.value = server.args.length ? JSON.stringify(server.args) : '';
@@ -162,13 +179,19 @@ function mount(backend, root, signal) {
 
 	async function run(action, output = status) {
 		controls.disabled = true;
+		serverPicker.update({ disabled: true });
+		agentPicker.update({ disabled: true });
 		try {
 			await action();
 		} catch (error) {
 			if (!signal.aborted)
 				showStatus(error instanceof Error ? error.message : String(error), true, output);
 		} finally {
-			if (!signal.aborted) controls.disabled = false;
+			if (!signal.aborted) {
+				controls.disabled = false;
+				serverPicker.update({ disabled: false });
+				agentPicker.update({ disabled: false });
+			}
 		}
 	}
 
@@ -183,7 +206,6 @@ function mount(backend, root, signal) {
 		showStatus('', false, connectionStatus);
 	}
 
-	serverPicker.addEventListener('change', () => changeServer(serverPicker.value));
 	root.querySelector('[data-add]').addEventListener('click', () => {
 		changeServer('');
 		name.focus();
@@ -198,14 +220,13 @@ function mount(backend, root, signal) {
 			renderTools();
 		});
 	}
-	agentPicker.addEventListener('change', renderTools);
 	filter.addEventListener('input', renderTools);
 	selectAll.addEventListener('click', () => {
-		selections[agentPicker.value] = catalog.map((tool) => tool.name);
+		selections[agent] = catalog.map((tool) => tool.name);
 		renderTools();
 	});
 	clearAll.addEventListener('click', () => {
-		selections[agentPicker.value] = [];
+		selections[agent] = [];
 		renderTools();
 	});
 	root.querySelector('[data-test]').addEventListener('click', () =>
@@ -280,7 +301,7 @@ function mount(backend, root, signal) {
 export function activate(ctx) {
 	ctx.registerSettings({
 		mount(container, signal) {
-			mount(ctx.backend, container, signal);
+			mount(ctx.backend, ctx.ui, container, signal);
 		}
 	});
 }

@@ -15,6 +15,15 @@ const bareAbort = {
 		"Pass ABORTED from '#lib/abort.js': abort() without a reason records the caller's stack, which pins its DOM."
 };
 
+const nativeSelect = {
+	selector: [
+		"SvelteElement[name.name='select']",
+		"CallExpression[callee.property.name='createElement'][arguments.0.value='select']",
+		"CallExpression[callee.property.value='createElement'][arguments.0.value='select']"
+	].join(', '),
+	message: 'Use #lib/components/ui/select/ in Svelte or ctx.ui.mountSelect in plugins.'
+};
+
 export default defineConfig(
 	includeIgnoreFile(gitignorePath),
 	globalIgnores(['android/']),
@@ -103,7 +112,7 @@ export default defineConfig(
 	},
 	{
 		files: ['src/lib/api/**/*.{ts,js,svelte}'],
-		rules: { 'no-restricted-syntax': ['error', bareAbort] }
+		rules: { 'no-restricted-syntax': ['error', bareAbort, nativeSelect] }
 	},
 	{
 		files: ['src/**/*.{ts,js,svelte}'],
@@ -119,6 +128,7 @@ export default defineConfig(
 			'no-restricted-syntax': [
 				'error',
 				bareAbort,
+				nativeSelect,
 				{
 					selector:
 						"MemberExpression[property.name='fetch'], MemberExpression[computed=true][property.value='fetch']",

@@ -1,5 +1,8 @@
 # Status
 
+Switching lessons now keeps the open transcript, heading, and Plan visible until the destination
+loads. App settings and built-in plugin pickers share a styled, keyboard-accessible Select.
+
 Long lessons opened at the bottom stay pinned while older messages fill and settle, even if the
 composer grows. Idle height measurement starts nearest the viewport and pauses during scrolling,
 including smooth jumps from the minimap or **Scroll to bottom**. See
