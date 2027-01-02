@@ -227,7 +227,8 @@ Dispatch always resolves against the current endpoint record. Settings uses a
 searchable checklist with All and Enabled views and up to 100 matching rows. Clicking a model
 opens its context and thinking settings, and unsaved context corrections survive filtering,
 collapsing, and changing the enabled selection. Selection changes appear immediately and save
-serially per endpoint. If a save fails, the checklist restores the last confirmed selection.
+serially per endpoint, continuing after the learner leaves Accounts. If a save fails, the open
+checklist restores the last confirmed selection.
 
 ## Traps found in M1–M9
 

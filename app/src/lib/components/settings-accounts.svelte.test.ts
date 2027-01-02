@@ -499,6 +499,46 @@ test('rapid_model_changes_are_saved_in_order_while_the_catalog_refreshes', async
 	await expect.poll(() => vi.mocked(api.refreshModels).mock.calls).toEqual([[false], [false]]);
 });
 
+test('queued_model_changes_and_catalog_refreshes_finish_after_leaving_accounts', async () => {
+	const endpoint = endpointWithModels(2);
+	const firstWrite = Promise.withResolvers<api.CustomEndpoint>();
+	const secondWrite = Promise.withResolvers<api.CustomEndpoint>();
+	const firstRefresh = Promise.withResolvers<void>();
+	const saved = {
+		...endpoint,
+		models: endpoint.models.map((model) => ({ ...model, enabled: false }))
+	};
+	vi.mocked(api.listCustomEndpoints).mockResolvedValueOnce([endpoint]).mockResolvedValue([saved]);
+	vi.mocked(api.setCustomEndpointEnabledModels)
+		.mockReturnValueOnce(firstWrite.promise)
+		.mockReturnValueOnce(secondWrite.promise);
+	vi.mocked(api.refreshModels).mockReturnValueOnce(firstRefresh.promise);
+	const accounts = await render(SettingsAccounts);
+	await page.getByRole('checkbox', { name: 'Enable model-0' }).click();
+	await page.getByRole('checkbox', { name: 'Enable model-1' }).click();
+	expect(api.setCustomEndpointEnabledModels).toHaveBeenCalledExactlyOnceWith(endpoint.id, [
+		'model-1'
+	]);
+	await accounts.unmount();
+
+	firstWrite.resolve({ ...endpoint, models: [saved.models[0], endpoint.models[1]] });
+	await expect
+		.poll(() => vi.mocked(api.setCustomEndpointEnabledModels).mock.calls)
+		.toEqual([
+			[endpoint.id, ['model-1']],
+			[endpoint.id, []]
+		]);
+	expect(api.refreshModels).toHaveBeenCalledExactlyOnceWith(false);
+
+	await render(SettingsAccounts);
+	expect(api.listCustomEndpoints).toHaveBeenCalledOnce();
+	secondWrite.resolve(saved);
+	await expect.element(page.getByRole('checkbox', { name: 'Enable model-1' })).not.toBeChecked();
+	expect(api.refreshModels).toHaveBeenCalledOnce();
+	firstRefresh.resolve();
+	await expect.poll(() => vi.mocked(api.refreshModels).mock.calls).toEqual([[false], [false]]);
+});
+
 test('a_failed_model_change_restores_the_confirmed_selection_and_shows_the_error', async () => {
 	const endpoint = endpointWithModels(2);
 	const failedWrite = Promise.withResolvers<api.CustomEndpoint>();

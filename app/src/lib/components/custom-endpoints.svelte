@@ -1,7 +1,31 @@
+<script module lang="ts">
+	import { SvelteMap, SvelteSet } from 'svelte/reactivity';
+	import { models } from '#lib/models/catalog.svelte.js';
+
+	const selectionWrites = new SvelteSet<Promise<void>>();
+	let refreshRunning = false;
+	let refreshQueued = false;
+
+	async function scheduleCatalogRefresh() {
+		if (refreshRunning) {
+			refreshQueued = true;
+			return;
+		}
+		refreshRunning = true;
+		try {
+			do {
+				refreshQueued = models.refreshing;
+				await models.refresh();
+			} while (refreshQueued);
+		} finally {
+			refreshRunning = false;
+		}
+	}
+</script>
+
 <script lang="ts">
 	import { ChevronRight } from '@lucide/svelte';
 	import { onMount, type Snippet } from 'svelte';
-	import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 	import SettingsSwitch from './settings-switch.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
@@ -15,7 +39,6 @@
 		type EndpointInput,
 		type OverrideInput
 	} from '#lib/api/client.js';
-	import { models } from '#lib/models/catalog.svelte.js';
 	import { onReconnect } from './settings-reconnect.js';
 
 	let { children }: { children?: Snippet } = $props();
@@ -33,11 +56,11 @@
 	let error = $state('');
 	let loaded = false;
 	let disposed = false;
-	let refreshRunning = false;
-	let refreshQueued = false;
 
 	async function load() {
 		try {
+			if (selectionWrites.size) await Promise.all(selectionWrites);
+			if (disposed) return;
 			const list = await listCustomEndpoints();
 			if (disposed) return;
 			endpoints = list;
@@ -70,23 +93,6 @@
 			model_ids: endpoint?.model_ids.join(', ') ?? ''
 		};
 		error = '';
-	}
-
-	async function scheduleCatalogRefresh() {
-		if (disposed) return;
-		if (refreshRunning) {
-			refreshQueued = true;
-			return;
-		}
-		refreshRunning = true;
-		try {
-			do {
-				refreshQueued = models.refreshing;
-				await models.refresh();
-			} while (refreshQueued && !disposed);
-		} finally {
-			refreshRunning = false;
-		}
 	}
 
 	async function change(action: () => Promise<void>) {
@@ -147,27 +153,37 @@
 
 	async function saveEnabled(endpoint: CustomEndpoint, enabled: SvelteSet<string>) {
 		if (busy || editing !== undefined || disposed) return;
-		const { id, base_url } = endpoint;
+		const { id } = endpoint;
 		const saving = pendingSelections.has(id);
 		pendingSelections.set(id, enabled);
 		error = '';
 		if (saving) return;
 
-		const isCurrent = () =>
-			!disposed && endpoints.some((item) => item.id === id && item.base_url === base_url);
+		const write = persistSelection(endpoint, enabled);
+		selectionWrites.add(write);
+		try {
+			await write;
+		} finally {
+			selectionWrites.delete(write);
+		}
+	}
+
+	async function persistSelection(endpoint: CustomEndpoint, enabled: SvelteSet<string>) {
+		const { id, base_url } = endpoint;
+		const isCurrent = () => endpoints.some((item) => item.id === id && item.base_url === base_url);
 		try {
 			let selection = enabled;
 			while (isCurrent()) {
 				const result = await setCustomEndpointEnabledModels(id, [...selection]);
-				if (!isCurrent()) return;
-				replace(result);
 				void scheduleCatalogRefresh();
+				if (!isCurrent() || result.base_url !== base_url) return;
+				if (!disposed) replace(result);
 				const latest = pendingSelections.get(id);
 				if (!latest || latest === selection) return;
 				selection = latest;
 			}
 		} catch (cause) {
-			if (isCurrent()) error = cause instanceof Error ? cause.message : String(cause);
+			if (!disposed && isCurrent()) error = cause instanceof Error ? cause.message : String(cause);
 		} finally {
 			pendingSelections.delete(id);
 		}
